@@ -10,9 +10,10 @@ import (
 
 func serveCmd(parent *cobra.Command, flagConfig *string) {
 	cmd := &cobra.Command{
-		Use:   "serve",
-		Short: "Serve a store as an OCI registry on its own",
-		Args:  cobra.NoArgs,
+		Use:               "serve",
+		Short:             "Serve a store as an OCI registry on its own",
+		Args:              cobra.NoArgs,
+		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runServe(cmd, args, *flagConfig)
 		},

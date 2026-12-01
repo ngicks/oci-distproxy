@@ -24,7 +24,8 @@ import (
 // Config configures the registry server.
 type Config struct {
 	// Driver is the storage driver the registry stores through.
-	Driver   storagedriver.StorageDriver
+	Driver storagedriver.StorageDriver
+	// ReadOnly makes the registry reject every write request.
 	ReadOnly bool
 	// Index is the referrers index. Nil disables the referrers API.
 	Index referrers.Index
@@ -115,8 +116,9 @@ func Start(ctx context.Context, cfg Config, addr string) (*Running, error) {
 	group.Go(func() error {
 		<-groupCtx.Done()
 
-		// ctx is already done here, so the shutdown deadline derives from an
-		// uncancelled copy to give in-flight requests time to finish.
+		// groupCtx ends when ctx ends or Serve fails. The shutdown deadline
+		// derives from an uncancelled copy of ctx to give in-flight requests
+		// time to finish.
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
 
@@ -136,7 +138,8 @@ func (r *Running) Addr() net.Addr {
 	return r.addr
 }
 
-// Wait blocks until the server stops and returns the serve error.
+// Wait blocks until the server stops and returns the error of serving or of
+// the shutdown.
 func (r *Running) Wait() error {
 	return r.group.Wait()
 }
@@ -157,16 +160,12 @@ const (
 	catalogMaxEntries = 1000
 )
 
-// setupOnce is package-level because factory.Register is process-wide and
+// setup is package-level because factory.Register is process-wide and
 // panics on a second registration under the same name.
-var setupOnce sync.Once
-
-func setup() {
-	setupOnce.Do(func() {
-		factory.Register(driverName, injectedDriverFactory{})
-		silenceRegistryLogs()
-	})
-}
+var setup = sync.OnceFunc(func() {
+	factory.Register(driverName, injectedDriverFactory{})
+	silenceRegistryLogs()
+})
 
 // silenceRegistryLogs keeps the embedded registry from writing to stderr.
 //
@@ -177,11 +176,12 @@ func setup() {
 // errors. A caller that wants the registry logs raises the level again with
 // logrus.SetLevel after the first New.
 //
-// This is a dirty workaround: it changes the level of every user of the
+// This is a dirty workaround. It changes the level of every user of the
 // logrus standard logger in the process and overrides a level a caller set
-// before the first New. The scoped alternative recognises the registry's
-// internal logger context key by reflection, which depends on unexported
-// names of the registry.
+// before the first New. It also drops the registry's own reports of
+// failures, including the storage errors behind a 500 response. The scoped
+// alternative recognises the registry's internal logger context key by
+// reflection, which depends on unexported names of the registry.
 func silenceRegistryLogs() {
 	logrus.SetLevel(logrus.PanicLevel)
 }

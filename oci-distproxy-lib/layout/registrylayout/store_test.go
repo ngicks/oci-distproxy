@@ -1,7 +1,6 @@
 package registrylayout_test
 
 import (
-	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -109,12 +108,17 @@ func TestStoreAddReferrerKeepsExistingLink(t *testing.T) {
 		"_referrers", "sha256", subject.Encoded(), "sha256", referrerA.Encoded(), "link",
 	)
 
+	// The past modification time makes any rewrite show up regardless of
+	// the clock granularity of the file system.
+	past := time.Unix(0, 0)
+	if err := os.Chtimes(link, past, past); err != nil {
+		t.Fatalf("Chtimes link: %v", err)
+	}
+
 	before, err := os.Stat(link)
 	if err != nil {
 		t.Fatalf("stat link: %v", err)
 	}
-
-	time.Sleep(20 * time.Millisecond)
 
 	if err := store.AddReferrer(t.Context(), repo, subject, referrerA); err != nil {
 		t.Fatalf("second AddReferrer: %v", err)
@@ -294,7 +298,7 @@ func putManifest(
 ) digest.Digest {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	dgst := digest.FromString(body)
 	hex := dgst.Encoded()
 

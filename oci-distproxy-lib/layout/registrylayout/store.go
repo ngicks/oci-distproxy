@@ -23,9 +23,8 @@ import (
 //
 // The referrers index keeps one link file per subject and referrer at
 //
-//	<root>/docker/registry/v2/repositories/<name>/_referrers/<alg>/<subject hex>/<alg>/<referrer
-//
-// hex>/link
+//	<root>/docker/registry/v2/repositories/<name>/_referrers/
+//	  <alg>/<subject hex>/<alg>/<referrer hex>/link
 //
 // holding the referrer digest. The registry's catalog walk skips directories
 // of a repository whose name starts with an underscore, so the index stays
@@ -66,11 +65,8 @@ func (s *Store) AddReferrer(
 
 	// Any other outcome of the read, including a broken link, leaves the
 	// write to repair the entry.
-	if existing, err := s.driver.GetContent(
-		ctx,
-		link,
-	); err == nil &&
-		bytes.Equal(existing, content) {
+	existing, err := s.driver.GetContent(ctx, link)
+	if err == nil && bytes.Equal(existing, content) {
 		return nil
 	}
 
@@ -273,77 +269,9 @@ func (s *Store) readLink(ctx context.Context, p string) (digest.Digest, bool, er
 	return dgst, true, nil
 }
 
-func subjectDir(repo string, subject digest.Digest) (string, error) {
-	if err := validate(repo, subject); err != nil {
-		return "", err
-	}
-
-	return path.Join(
-		repositoriesRoot, repo, "_referrers", subject.Algorithm().String(), subject.Encoded(),
-	), nil
-}
-
-func referrerDir(repo string, subject, referrer digest.Digest) (string, error) {
-	dir, err := subjectDir(repo, subject)
-	if err != nil {
-		return "", err
-	}
-
-	if err := referrer.Validate(); err != nil {
-		return "", fmt.Errorf("referrer digest: %w", err)
-	}
-
-	return path.Join(dir, referrer.Algorithm().String(), referrer.Encoded()), nil
-}
-
-func revisionLinkPath(repo string, dgst digest.Digest) (string, error) {
-	if err := validate(repo, dgst); err != nil {
-		return "", err
-	}
-
-	return path.Join(
-		repositoriesRoot, repo, "_manifests", "revisions",
-		dgst.Algorithm().String(), dgst.Encoded(), "link",
-	), nil
-}
-
-func tagCurrentLinkPath(repo, tag string) (string, error) {
-	if _, err := reference.WithName(repo); err != nil {
-		return "", fmt.Errorf("repository name: %w", err)
-	}
-
-	// The anchored pattern keeps a tag such as ".." from escaping the tags
-	// directory.
-	if !anchoredTagRegexp.MatchString(tag) {
-		return "", fmt.Errorf("tag %q: %w", tag, reference.ErrTagInvalidFormat)
-	}
-
-	return path.Join(repositoriesRoot, repo, "_manifests", "tags", tag, "current", "link"), nil
-}
-
-// blobDataPath expects a validated digest.
-func blobDataPath(dgst digest.Digest) string {
-	hex := dgst.Encoded()
-	return path.Join(blobsRoot, dgst.Algorithm().String(), hex[:2], hex, "data")
-}
-
-// validate keeps a repository name or digest from escaping the layout once
-// joined into a path.
-func validate(repo string, dgst digest.Digest) error {
-	if _, err := reference.WithName(repo); err != nil {
-		return fmt.Errorf("repository name: %w", err)
-	}
-
-	if err := dgst.Validate(); err != nil {
-		return fmt.Errorf("digest: %w", err)
-	}
-
-	return nil
-}
-
 func isNotFound(err error) bool {
-	var notFound storagedriver.PathNotFoundError
-	return errors.As(err, &notFound)
+	_, ok := errors.AsType[storagedriver.PathNotFoundError](err)
+	return ok
 }
 
 // notFound makes a driver's missing-path error match fs.ErrNotExist, which is

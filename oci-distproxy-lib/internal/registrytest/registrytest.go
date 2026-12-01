@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
 )
 
 const (
@@ -239,12 +240,11 @@ func GetReferrers(t testing.TB, baseUrl, repo, dgst, artifactType string) (*http
 	return Do(t, req)
 }
 
-// Do sends req with the default client and returns the response with its
-// body fully read.
+// Do sends req and returns the response with its body fully read.
 func Do(t testing.TB, req *http.Request) (*http.Response, []byte) {
 	t.Helper()
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", req.Method, req.URL, err)
 	}
@@ -257,6 +257,11 @@ func Do(t testing.TB, req *http.Request) (*http.Response, []byte) {
 
 	return resp, body
 }
+
+// client bounds every request, because the request context of a test only
+// ends after the test returns and a hung server would otherwise stall the
+// test until the go test timeout.
+var client = &http.Client{Timeout: time.Minute}
 
 type manifestJson struct {
 	SchemaVersion int               `json:"schemaVersion"`

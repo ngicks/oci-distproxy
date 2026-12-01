@@ -105,7 +105,7 @@ func TestServeReadOnlyCreatesNoStore(t *testing.T) {
 	cfg.Serve.Addr = "127.0.0.1:0"
 	cfg.Serve.ReadOnly = true
 
-	if err := Serve(t.Context(), cfg, io.Discard); err == nil {
+	if err := Serve(testDeadline(t), cfg, io.Discard); err == nil {
 		t.Error("Serve on a missing read-only store directory = nil, want an error")
 	}
 
@@ -120,7 +120,7 @@ func TestServeNoDir(t *testing.T) {
 
 	var stderr bytes.Buffer
 
-	err := Serve(t.Context(), cfg, &stderr)
+	err := Serve(testDeadline(t), cfg, &stderr)
 	if !errors.Is(err, errNoStoreDir) {
 		t.Fatalf("Serve = %v, want %v", err, errNoStoreDir)
 	}
@@ -146,6 +146,22 @@ var (
 	testLayer = []byte("layer")
 )
 
+// testDeadline bounds a Serve call that is expected to fail before it
+// serves, so that a regression ends as a test failure instead of a hang.
+func testDeadline(t *testing.T) context.Context {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	t.Cleanup(cancel)
+
+	return ctx
+}
+
+// testClient bounds every request, because the request context of a test
+// only ends after the test returns and a hung server would otherwise stall
+// the test until the go test timeout.
+var testClient = &http.Client{Timeout: time.Minute}
+
 // startServe runs Serve on a random port. It returns the base url and a
 // function that stops the server and returns what Serve returned.
 func startServe(t *testing.T, cfg Config) (baseUrl string, stop func() error) {
@@ -154,17 +170,31 @@ func startServe(t *testing.T, cfg Config) (baseUrl string, stop func() error) {
 	cfg.Serve.Addr = "127.0.0.1:0"
 
 	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
 
 	pr, pw := io.Pipe()
-	done := make(chan error, 1)
+	served := make(chan struct{})
+
+	var serveErr error
 
 	go func() {
-		err := Serve(ctx, cfg, pw)
+		serveErr = Serve(ctx, cfg, pw)
 
-		_ = pw.CloseWithError(err)
-		done <- err
+		_ = pw.CloseWithError(serveErr)
+
+		close(served)
 	}()
+
+	// The cleanup keeps Serve from outliving the test when the test fails
+	// before calling stop. The test reports the error of Serve through stop.
+	t.Cleanup(func() {
+		cancel()
+
+		select {
+		case <-served:
+		case <-time.After(15 * time.Second):
+			t.Error("Serve did not return after cancel")
+		}
+	})
 
 	line, err := bufio.NewReader(pr).ReadString('\n')
 	if err != nil {
@@ -182,8 +212,8 @@ func startServe(t *testing.T, cfg Config) (baseUrl string, stop func() error) {
 		cancel()
 
 		select {
-		case err := <-done:
-			return err
+		case <-served:
+			return serveErr
 		case <-time.After(15 * time.Second):
 			return errors.New("Serve did not return after cancel")
 		}
@@ -267,7 +297,7 @@ func send(
 	// The registry answers 404 for an OCI manifest unless the client accepts it.
 	req.Header.Set("Accept", mediaTypeImageManifest)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testClient.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, url, err)
 	}

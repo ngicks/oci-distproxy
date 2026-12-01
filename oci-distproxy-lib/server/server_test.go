@@ -255,6 +255,13 @@ func TestServerReferrersReadOnly(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Start: %v", err)
 		}
+		// A failed push still stops the server before the second one opens
+		// the same directory.
+		defer func() {
+			cancel()
+
+			_ = running.Wait()
+		}()
 
 		baseUrl := "http://" + running.Addr().String()
 		registrytest.Push(t, baseUrl, repo, "latest", img)

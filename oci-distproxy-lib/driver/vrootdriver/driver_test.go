@@ -2,7 +2,6 @@ package vrootdriver_test
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"testing"
 
@@ -49,7 +48,7 @@ func TestDriverSuiteMemFs(t *testing.T) {
 }
 
 func TestDriverReadOnlyFs(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	fsys := newOsFs(t)
 	content := []byte("hello")
 

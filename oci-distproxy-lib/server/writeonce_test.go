@@ -37,9 +37,8 @@ func TestServerWriteOnce(t *testing.T) {
 	t.Run("repeated push writes nothing", func(t *testing.T) {
 		registrytest.Push(t, baseUrl, repo, "v1", imgA)
 
+		backdate(t, dir)
 		before := snapshot(t, dir)
-
-		waitForClock()
 
 		if got := registrytest.Push(t, baseUrl, repo, "v1", imgA); got != imgA.ManifestDigest {
 			t.Errorf("second push: Docker-Content-Digest %q, want %q", got, imgA.ManifestDigest)
@@ -87,9 +86,8 @@ func TestServerWriteOnce(t *testing.T) {
 	})
 
 	t.Run("second repository links shared blobs", func(t *testing.T) {
+		backdate(t, dir)
 		before := snapshot(t, dir)
-
-		waitForClock()
 
 		registrytest.Push(t, baseUrl, otherRepo, "v1", imgA)
 
@@ -115,9 +113,8 @@ func TestServerWriteOnce(t *testing.T) {
 	})
 
 	t.Run("push by digest writes nothing", func(t *testing.T) {
+		backdate(t, dir)
 		before := snapshot(t, dir)
-
-		waitForClock()
 
 		got := registrytest.Push(t, baseUrl, repo, imgA.ManifestDigest, imgA)
 		if got != imgA.ManifestDigest {
@@ -134,9 +131,8 @@ func TestServerWriteOnce(t *testing.T) {
 
 		for i := range 2 {
 			if i == 1 {
+				backdate(t, dir)
 				before = snapshot(t, dir)
-
-				waitForClock()
 			}
 
 			registrytest.PushBlob(t, baseUrl, repo, sbom.Config)
@@ -373,9 +369,24 @@ func slashPath(elem ...string) string {
 	return strings.Join(elem, "/")
 }
 
-// waitForClock makes a rewrite observable as a changed modification time.
-func waitForClock() {
-	time.Sleep(20 * time.Millisecond)
+// backdate sets the modification time of every file under dir far into the
+// past, so that any later rewrite shows up as a changed modification time
+// regardless of the clock granularity of the file system.
+func backdate(t *testing.T, dir string) {
+	t.Helper()
+
+	past := time.Unix(0, 0)
+
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+
+		return os.Chtimes(p, past, past)
+	})
+	if err != nil {
+		t.Fatalf("backdate %s: %v", dir, err)
+	}
 }
 
 type errorsJson struct {
