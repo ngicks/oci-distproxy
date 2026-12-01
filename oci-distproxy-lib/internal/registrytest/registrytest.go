@@ -1,0 +1,221 @@
+// Package registrytest pushes and pulls OCI images over the distribution
+// HTTP API with plain net/http, for tests that exercise a running registry.
+package registrytest
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"testing"
+)
+
+const (
+	MediaTypeImageManifest = "application/vnd.oci.image.manifest.v1+json"
+	MediaTypeImageConfig   = "application/vnd.oci.image.config.v1+json"
+	MediaTypeImageLayer    = "application/vnd.oci.image.layer.v1.tar"
+)
+
+// Image is a single-layer OCI image held in memory.
+type Image struct {
+	Config         []byte
+	Layer          []byte
+	Manifest       []byte
+	ManifestDigest string
+}
+
+// NewImage builds an image whose content is derived from seed, so distinct
+// seeds give distinct digests.
+func NewImage(t testing.TB, seed string) Image {
+	t.Helper()
+
+	config := fmt.Appendf(nil,
+		`{"architecture":"amd64","os":"linux",`+
+			`"rootfs":{"type":"layers","diff_ids":[]},"config":{"Labels":{"seed":%q}}}`,
+		seed,
+	)
+	layer := []byte("layer content for " + seed)
+
+	manifest, err := json.Marshal(manifestJson{
+		SchemaVersion: 2,
+		MediaType:     MediaTypeImageManifest,
+		Config:        descriptor(MediaTypeImageConfig, config),
+		Layers:        []descriptorJson{descriptor(MediaTypeImageLayer, layer)},
+	})
+	if err != nil {
+		t.Fatalf("marshal manifest: %v", err)
+	}
+
+	return Image{
+		Config:         config,
+		Layer:          layer,
+		Manifest:       manifest,
+		ManifestDigest: Digest(manifest),
+	}
+}
+
+// Digest returns the sha256 digest string of b.
+func Digest(b []byte) string {
+	sum := sha256.Sum256(b)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// Push uploads the blobs of img to repo and tags its manifest as tag.
+// It returns the Docker-Content-Digest the registry reports for the manifest.
+func Push(t testing.TB, baseUrl, repo, tag string, img Image) string {
+	t.Helper()
+
+	PushBlob(t, baseUrl, repo, img.Config)
+	PushBlob(t, baseUrl, repo, img.Layer)
+
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPut,
+		baseUrl+"/v2/"+repo+"/manifests/"+tag,
+		bytes.NewReader(img.Manifest),
+	)
+	if err != nil {
+		t.Fatalf("new manifest request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", MediaTypeImageManifest)
+
+	resp, body := Do(t, req)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("PUT manifest %s:%s: status %d, body %s", repo, tag, resp.StatusCode, body)
+	}
+
+	return resp.Header.Get("Docker-Content-Digest")
+}
+
+// PushBlob uploads content to repo with a monolithic POST then PUT upload.
+func PushBlob(t testing.TB, baseUrl, repo string, content []byte) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		baseUrl+"/v2/"+repo+"/blobs/uploads/",
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("new upload request: %v", err)
+	}
+
+	resp, body := Do(t, req)
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST upload %s: status %d, body %s", repo, resp.StatusCode, body)
+	}
+
+	location, err := resp.Location()
+	if err != nil {
+		t.Fatalf("POST upload %s: Location: %v", repo, err)
+	}
+
+	putUrl := withQuery(location, "digest", Digest(content))
+
+	req, err = http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPut,
+		putUrl.String(),
+		bytes.NewReader(content),
+	)
+	if err != nil {
+		t.Fatalf("new blob put request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/octet-stream")
+
+	resp, body = Do(t, req)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("PUT blob %s: status %d, body %s", repo, resp.StatusCode, body)
+	}
+}
+
+// GetManifest fetches the manifest of repo at reference, a tag or a digest.
+func GetManifest(t testing.TB, baseUrl, repo, reference string) (*http.Response, []byte) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		baseUrl+"/v2/"+repo+"/manifests/"+reference,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("new manifest get request: %v", err)
+	}
+
+	req.Header.Set("Accept", MediaTypeImageManifest)
+
+	return Do(t, req)
+}
+
+// GetBlob fetches the blob of repo with digest dgst.
+func GetBlob(t testing.TB, baseUrl, repo, dgst string) (*http.Response, []byte) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		baseUrl+"/v2/"+repo+"/blobs/"+dgst,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("new blob get request: %v", err)
+	}
+
+	return Do(t, req)
+}
+
+// Do sends req with the default client and returns the response with its
+// body fully read.
+func Do(t testing.TB, req *http.Request) (*http.Response, []byte) {
+	t.Helper()
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", req.Method, req.URL, err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("%s %s: read body: %v", req.Method, req.URL, err)
+	}
+
+	return resp, body
+}
+
+type manifestJson struct {
+	SchemaVersion int              `json:"schemaVersion"`
+	MediaType     string           `json:"mediaType"`
+	Config        descriptorJson   `json:"config"`
+	Layers        []descriptorJson `json:"layers"`
+}
+
+type descriptorJson struct {
+	MediaType string `json:"mediaType"`
+	Digest    string `json:"digest"`
+	Size      int    `json:"size"`
+}
+
+func descriptor(mediaType string, content []byte) descriptorJson {
+	return descriptorJson{MediaType: mediaType, Digest: Digest(content), Size: len(content)}
+}
+
+// withQuery keeps the existing query of u because the registry encodes the
+// upload state in it.
+func withQuery(u *url.URL, key, value string) *url.URL {
+	q := u.Query()
+	q.Set(key, value)
+
+	out := *u
+	out.RawQuery = q.Encode()
+
+	return &out
+}
