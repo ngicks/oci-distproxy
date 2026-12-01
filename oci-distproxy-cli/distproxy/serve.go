@@ -1,0 +1,75 @@
+package distproxy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/ngicks/go-fsys-helper/vroot"
+	"github.com/ngicks/go-fsys-helper/vroot/osfs"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
+)
+
+// Serve builds the lib server from cfg and serves until ctx ends.
+//
+// It creates cfg.Serve.Dir when missing and writes "listening on <addr>" to
+// stderr once the server listens. The end of ctx is a clean stop and returns
+// nil.
+func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
+	if err := cfg.Serve.validateForServe(); err != nil {
+		return err
+	}
+
+	dir := cfg.Serve.Dir
+
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("serve: create store directory %q: %w", dir, err)
+	}
+
+	fsys, err := osfs.NewFs(dir)
+	if err != nil {
+		return fmt.Errorf("serve: open store directory %q: %w", dir, err)
+	}
+
+	running, err := server.Start(
+		ctx,
+		server.Config{
+			Driver:   vrootdriver.New(vroot.Widen(fsys)),
+			ReadOnly: cfg.Serve.ReadOnly,
+		},
+		cfg.Serve.Addr,
+	)
+	if err != nil {
+		return fmt.Errorf("serve: store directory %q: %w", dir, err)
+	}
+
+	// Package cli imports this package, so the line is written here to avoid
+	// an import cycle. A failed write leaves the server serving.
+	_, _ = fmt.Fprintf(stderr, "listening on %s\n", running.Addr())
+
+	if err := running.Wait(); err != nil {
+		return fmt.Errorf("serve: store directory %q: %w", dir, err)
+	}
+
+	return nil
+}
+
+var errNoStoreDir = errors.New(
+	"serve: no store directory: set --dir, serve.dir in the config file, or " +
+		EnvPrefix + "SERVE_DIR",
+)
+
+// validateForServe reports what serve needs beyond Config.Validate. The
+// config subcommand shows a config without a store directory, so this check
+// belongs to serve alone.
+func (c ServeConfig) validateForServe() error {
+	if c.Dir == "" {
+		return errNoStoreDir
+	}
+
+	return nil
+}

@@ -1,8 +1,6 @@
 package commands
 
 import (
-	"errors"
-
 	"github.com/ngicks/option/und"
 	"github.com/spf13/cobra"
 
@@ -47,5 +45,5 @@ func runServe(cmd *cobra.Command, _ []string, flagConfig string) error {
 		return err
 	}
 
-	return errors.New("serve: not implemented")
+	return distproxy.Serve(cmd.Context(), cfg, cmd.ErrOrStderr())
 }
