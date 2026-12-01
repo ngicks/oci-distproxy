@@ -22,7 +22,13 @@ generate:
 build:
     for m in {{modules}}; do (cd $m && go build ./...); done
 
+# The storage driver suite of the reference registry writes a 5 GiB stream
+# unless -short is set.
 test:
+    for m in {{modules}}; do (cd $m && go test -short ./...); done
+
+# Run every test, including the 5 GiB stream test. TMPDIR needs about 8 GiB free.
+test-full:
     for m in {{modules}}; do (cd $m && go test ./...); done
 
 # Format with the project's golangci-lint formatters.
