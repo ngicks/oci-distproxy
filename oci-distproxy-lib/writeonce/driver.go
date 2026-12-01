@@ -5,12 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hash/maphash"
 	"io"
 	"net/http"
 	"path"
 	"strings"
-	"sync"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 )
@@ -23,13 +21,13 @@ const (
 	repositoriesRoot = "/docker/registry/v2/repositories/"
 
 	uploadsSegment = "_uploads"
-
-	lockStripes = 64
 )
 
+// driver holds a stripe of locks only for one check followed by one write,
+// open or rename.
 type driver struct {
 	inner storagedriver.StorageDriver
-	locks *pathLocks
+	locks *stripedLocks
 }
 
 func (d *driver) Name() string {
@@ -139,32 +137,6 @@ func (d *driver) Walk(
 	options ...func(*storagedriver.WalkOptions),
 ) error {
 	return d.inner.Walk(ctx, p, f, options...)
-}
-
-// pathLocks serializes the check and the write of one path. A fixed set of
-// stripes bounds the memory without tracking which paths are in use, at the
-// cost of serializing unrelated paths that share a stripe. A caller holds at
-// most one stripe at a time, so stripes cannot deadlock.
-//
-// No golang.org/x/sync primitive covers a lock per key. singleflight would
-// hand the first caller's result to a concurrent caller with different
-// content, which must fail with ErrExists instead. A semaphore per stripe
-// would only add a context-aware acquire. The work under a stripe is one
-// check followed by one write, open or rename, so waiting for it is short.
-type pathLocks struct {
-	seed    maphash.Seed
-	stripes [lockStripes]sync.Mutex
-}
-
-func newPathLocks() *pathLocks {
-	return &pathLocks{seed: maphash.MakeSeed()}
-}
-
-func (l *pathLocks) lock(p string) (unlock func()) {
-	m := &l.stripes[maphash.String(l.seed, p)%lockStripes]
-	m.Lock()
-
-	return m.Unlock
 }
 
 // isUpload reports whether p lies in the upload directory of a repository.

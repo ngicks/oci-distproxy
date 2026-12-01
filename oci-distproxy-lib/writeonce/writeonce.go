@@ -56,7 +56,7 @@ type TagResolver interface {
 // check. Writers through another driver value or another process are not
 // covered.
 func NewDriver(inner storagedriver.StorageDriver) storagedriver.StorageDriver {
-	return &driver{inner: inner, locks: newPathLocks()}
+	return &driver{inner: inner, locks: newStripedLocks()}
 }
 
 // NewHandler returns a handler that answers a manifest PUT by tag with 409
@@ -65,6 +65,11 @@ func NewDriver(inner storagedriver.StorageDriver) storagedriver.StorageDriver {
 //
 // A PUT of a tag that points at the same digest goes to next, which is
 // expected to store through a driver from NewDriver.
+//
+// Manifest PUTs of one tag through the returned handler run one at a time,
+// from the tag check until next returns. A concurrent first push of a tag
+// with another digest therefore sees the winner's tag and gets 409. PUTs
+// through another handler value or another process are not covered.
 func NewHandler(next http.Handler, tags TagResolver) http.Handler {
-	return &handler{next: next, tags: tags}
+	return &handler{next: next, tags: tags, locks: newStripedLocks()}
 }

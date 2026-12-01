@@ -172,9 +172,9 @@ func TestServerWriteOnce(t *testing.T) {
 	})
 }
 
-// TestServerWriteOnceDriverRejects bypasses the tag check of the handler,
-// the way a concurrent first push of the same tag passes it, so the driver
-// alone stops the tag change.
+// TestServerWriteOnceDriverRejects bypasses the tag check of the handler
+// with a resolver that never finds a tag, so the driver alone stops the tag
+// change.
 func TestServerWriteOnceDriverRejects(t *testing.T) {
 	const repo = "docker.io/library/ubuntu"
 

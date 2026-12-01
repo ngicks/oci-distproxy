@@ -17,8 +17,9 @@ import (
 var anchoredTagRegexp = regexp.MustCompile(`^(?:` + reference.TagRegexp.String() + `)$`)
 
 type handler struct {
-	next http.Handler
-	tags TagResolver
+	next  http.Handler
+	tags  TagResolver
+	locks *stripedLocks
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -38,6 +39,14 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.next.ServeHTTP(w, replayed)
 		return
 	}
+
+	// The lock spans the check and next, so a concurrent push of the tag
+	// with another digest checks only after this push has stored the tag.
+	// It is taken after the body is buffered, so a client that stalls its
+	// upload holds no stripe. The hold time is bounded by the tag lookup,
+	// the processing of next and the write of a short response.
+	unlock := h.locks.lock(repo + ":" + ref)
+	defer unlock()
 
 	current, found, err := h.tags.ResolveTag(r.Context(), repo, ref)
 	if err != nil {
