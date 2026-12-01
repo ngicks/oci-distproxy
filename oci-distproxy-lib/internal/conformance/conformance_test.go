@@ -74,7 +74,10 @@ func runCategory(t *testing.T, bin, enableEnv string) {
 
 	running, err := server.Start(
 		ctx,
-		server.Config{Driver: driver, Index: store, Manifests: store},
+		// WriteOnce stays off so the suite checks the registry in its default
+		// mode. The suite pushes each tag of a fresh store with one manifest
+		// only, so it passes with WriteOnce on as well.
+		server.Config{Driver: driver, Index: store, Manifests: store, WriteOnce: false},
 		"127.0.0.1:0",
 	)
 	if err != nil {

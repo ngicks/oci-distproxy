@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 	"github.com/ngicks/go-fsys-helper/vroot"
@@ -18,11 +19,13 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/referrers"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/writeonce"
 )
 
 var (
 	_ referrers.Index          = (*registrylayout.Store)(nil)
 	_ referrers.ManifestReader = (*registrylayout.Store)(nil)
+	_ writeonce.TagResolver    = (*registrylayout.Store)(nil)
 )
 
 const repo = "docker.io/library/ubuntu"
@@ -90,6 +93,93 @@ func TestStoreReferrerLinkOnDisk(t *testing.T) {
 
 	if _, err := os.Stat(link); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("stat link after remove: %v, want not exist", err)
+	}
+}
+
+func TestStoreAddReferrerKeepsExistingLink(t *testing.T) {
+	dir := t.TempDir()
+	store := registrylayout.New(newOsDriver(t, dir))
+
+	if err := store.AddReferrer(t.Context(), repo, subject, referrerA); err != nil {
+		t.Fatalf("AddReferrer: %v", err)
+	}
+
+	link := filepath.Join(
+		dir, "docker", "registry", "v2", "repositories", "docker.io", "library", "ubuntu",
+		"_referrers", "sha256", subject.Encoded(), "sha256", referrerA.Encoded(), "link",
+	)
+
+	before, err := os.Stat(link)
+	if err != nil {
+		t.Fatalf("stat link: %v", err)
+	}
+
+	time.Sleep(20 * time.Millisecond)
+
+	if err := store.AddReferrer(t.Context(), repo, subject, referrerA); err != nil {
+		t.Fatalf("second AddReferrer: %v", err)
+	}
+
+	after, err := os.Stat(link)
+	if err != nil {
+		t.Fatalf("stat link: %v", err)
+	}
+
+	if !os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) {
+		t.Errorf("second AddReferrer rewrote the link")
+	}
+}
+
+func TestStoreResolveTag(t *testing.T) {
+	for name, driver := range drivers(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			store := registrylayout.New(driver)
+			dgst := digest.FromString("manifest")
+
+			link := "/docker/registry/v2/repositories/" + repo + "/_manifests/tags/24.04/current/link"
+			if err := driver.PutContent(ctx, link, []byte(dgst.String())); err != nil {
+				t.Fatalf("put tag link: %v", err)
+			}
+
+			got, found, err := store.ResolveTag(ctx, repo, "24.04")
+			if err != nil || !found || got != dgst {
+				t.Errorf("ResolveTag 24.04: %q %t %v, want %q true nil", got, found, err, dgst)
+			}
+
+			for _, c := range []struct{ repo, tag string }{
+				{repo, "missing"},
+				{"docker.io/library/other", "24.04"},
+			} {
+				got, found, err := store.ResolveTag(ctx, c.repo, c.tag)
+				if err != nil || found {
+					t.Errorf(
+						"ResolveTag %s:%s: %q %t %v, want not found",
+						c.repo,
+						c.tag,
+						got,
+						found,
+						err,
+					)
+				}
+			}
+		})
+	}
+}
+
+func TestStoreResolveTagRejectsInvalidInput(t *testing.T) {
+	store := registrylayout.New(newOsDriver(t, t.TempDir()))
+
+	for _, c := range []struct{ repo, tag string }{
+		{repo, ".."},
+		{repo, "a/b"},
+		{repo, ""},
+		{repo, "sha256:abc"},
+		{"../escape", "v1"},
+	} {
+		if _, _, err := store.ResolveTag(t.Context(), c.repo, c.tag); err == nil {
+			t.Errorf("ResolveTag %q:%q: expected an error, got nil", c.repo, c.tag)
+		}
 	}
 }
 

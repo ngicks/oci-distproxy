@@ -47,8 +47,8 @@ func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
 	}
 
 	driver := vrootdriver.New(fsys)
-	// The referrers index lives in the store, so it reads and writes through
-	// the driver the registry uses.
+	// The referrers index and the tags live in the store, so the layout
+	// reads and writes through the driver the registry uses.
 	layout := registrylayout.New(driver)
 
 	running, err := server.Start(
@@ -58,6 +58,8 @@ func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
 			Index:     layout,
 			Manifests: layout,
 			ReadOnly:  cfg.Serve.ReadOnly,
+			WriteOnce: cfg.Serve.WriteOnce,
+			Tags:      layout,
 		},
 		cfg.Serve.Addr,
 	)

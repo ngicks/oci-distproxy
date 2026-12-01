@@ -3,21 +3,20 @@
 package referrers
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/distribution/distribution/v3/registry/api/errcode"
 	"github.com/distribution/reference"
 	"github.com/opencontainers/go-digest"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/distapi"
 )
 
 // Index records which manifests of a repository refer to a subject digest.
@@ -61,21 +60,6 @@ const (
 	headerContentDigest  = "Docker-Content-Digest"
 
 	filterArtifactType = "artifactType"
-
-	// maxManifestBytes mirrors the manifest payload limit of the registry's
-	// manifest handler, which is unexported. A larger body is rejected by
-	// the registry anyway, so the handler forwards it unread past this bound.
-	maxManifestBytes = 4 << 20
-)
-
-var anchoredNameRegexp = regexp.MustCompile(`^(?:` + reference.NameRegexp.String() + `)$`)
-
-type routeKind int
-
-const (
-	routeOther routeKind = iota
-	routeReferrers
-	routeManifest
 )
 
 type handler struct {
@@ -85,12 +69,12 @@ type handler struct {
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	kind, name, last := matchRoute(r.URL.Path)
+	kind, name, last := distapi.MatchRoute(r.URL.Path)
 
 	switch kind {
-	case routeReferrers:
+	case distapi.RouteReferrers:
 		h.serveReferrers(w, r, name, last)
-	case routeManifest:
+	case distapi.RouteManifest:
 		switch r.Method {
 		case http.MethodPut:
 			h.putManifest(w, r, name)
@@ -107,19 +91,22 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *handler) serveReferrers(w http.ResponseWriter, r *http.Request, repo, last string) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
-		serveError(w, errcode.ErrorCodeUnsupported.WithDetail("referrers API allows GET only"))
+		distapi.ServeError(
+			w,
+			errcode.ErrorCodeUnsupported.WithDetail("referrers API allows GET only"),
+		)
 
 		return
 	}
 
 	if _, err := reference.WithName(repo); err != nil {
-		serveError(w, errcode.ErrorCodeNameInvalid.WithDetail(err.Error()))
+		distapi.ServeError(w, errcode.ErrorCodeNameInvalid.WithDetail(err.Error()))
 		return
 	}
 
 	subject, err := digest.Parse(last)
 	if err != nil {
-		serveError(w, errcode.ErrorCodeDigestInvalid.WithDetail(err.Error()))
+		distapi.ServeError(w, errcode.ErrorCodeDigestInvalid.WithDetail(err.Error()))
 		return
 	}
 
@@ -127,7 +114,7 @@ func (h *handler) serveReferrers(w http.ResponseWriter, r *http.Request, repo, l
 
 	descs, err := h.listReferrers(r.Context(), repo, subject, artifactType)
 	if err != nil {
-		serveError(w, errcode.ErrorCodeUnknown.WithDetail(err.Error()))
+		distapi.ServeError(w, errcode.ErrorCodeUnknown.WithDetail(err.Error()))
 		return
 	}
 
@@ -137,7 +124,7 @@ func (h *handler) serveReferrers(w http.ResponseWriter, r *http.Request, repo, l
 		Manifests:     descs,
 	})
 	if err != nil {
-		serveError(w, errcode.ErrorCodeUnknown.WithDetail(err.Error()))
+		distapi.ServeError(w, errcode.ErrorCodeUnknown.WithDetail(err.Error()))
 		return
 	}
 
@@ -199,12 +186,8 @@ func (h *handler) listReferrers(
 }
 
 func (h *handler) putManifest(w http.ResponseWriter, r *http.Request, repo string) {
-	buf, readErr := io.ReadAll(io.LimitReader(r.Body, maxManifestBytes+1))
-
-	replayed := r.WithContext(r.Context())
-	replayed.Body = replayBody{Reader: io.MultiReader(bytes.NewReader(buf), r.Body), Closer: r.Body}
-
-	if readErr != nil || len(buf) > maxManifestBytes {
+	buf, replayed, ok := distapi.BufferManifest(r)
+	if !ok {
 		h.next.ServeHTTP(w, replayed)
 		return
 	}
@@ -256,7 +239,7 @@ func (h *handler) deleteManifest(w http.ResponseWriter, r *http.Request, repo, l
 			return
 		}
 
-		serveError(w, errcode.ErrorCodeUnknown.WithDetail(
+		distapi.ServeError(w, errcode.ErrorCodeUnknown.WithDetail(
 			fmt.Sprintf("referrers: read manifest %s@%s before delete: %v", repo, referrer, err),
 		))
 
@@ -284,45 +267,6 @@ func (h *handler) deleteManifest(w http.ResponseWriter, r *http.Request, repo, l
 	}
 
 	h.next.ServeHTTP(hooked, r)
-}
-
-// matchRoute splits a /v2/<name>/<kind>/<last> path. The kind segment is the
-// second to last one, so a repository name that contains a referrers or
-// manifests segment resolves the same way the registry's greedy name pattern
-// does.
-func matchRoute(urlPath string) (kind routeKind, name, last string) {
-	rest, ok := strings.CutPrefix(urlPath, "/v2/")
-	if !ok {
-		return routeOther, "", ""
-	}
-
-	head, last, ok := strings.CutLast(rest, "/")
-	if !ok {
-		return routeOther, "", ""
-	}
-
-	name, segment, ok := strings.CutLast(head, "/")
-	if !ok || !anchoredNameRegexp.MatchString(name) {
-		return routeOther, "", ""
-	}
-
-	switch segment {
-	case "referrers":
-		return routeReferrers, name, last
-	case "manifests":
-		return routeManifest, name, last
-	default:
-		return routeOther, "", ""
-	}
-}
-
-func serveError(w http.ResponseWriter, err errcode.Error) {
-	_ = errcode.ServeJSON(w, err)
-}
-
-type replayBody struct {
-	io.Reader
-	io.Closer
 }
 
 // statusHook runs onFinal before the final status line goes out, so onFinal

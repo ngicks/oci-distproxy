@@ -3,12 +3,14 @@
 package registrylayout
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"path"
+	"regexp"
 	"strings"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
@@ -16,8 +18,8 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// Store implements referrers.Index and referrers.ManifestReader on a registry
-// layout.
+// Store implements referrers.Index, referrers.ManifestReader and
+// writeonce.TagResolver on a registry layout.
 //
 // The referrers index keeps one link file per subject and referrer at
 //
@@ -37,6 +39,10 @@ func New(driver storagedriver.StorageDriver) *Store {
 }
 
 // AddReferrer records referrer as a manifest of repo whose subject is subject.
+//
+// An existing entry is left untouched, so a repeated push of a referrer does
+// not rewrite its link. The link content is determined by its path, so a
+// concurrent AddReferrer of the same entry can only write identical content.
 func (s *Store) AddReferrer(
 	ctx context.Context,
 	repo string,
@@ -53,11 +59,20 @@ func (s *Store) AddReferrer(
 		)
 	}
 
-	if err := s.driver.PutContent(
+	link := path.Join(dir, "link")
+	content := []byte(referrer.String())
+
+	// Any other outcome of the read, including a broken link, leaves the
+	// write to repair the entry.
+	if existing, err := s.driver.GetContent(
 		ctx,
-		path.Join(dir, "link"),
-		[]byte(referrer.String()),
-	); err != nil {
+		link,
+	); err == nil &&
+		bytes.Equal(existing, content) {
+		return nil
+	}
+
+	if err := s.driver.PutContent(ctx, link, content); err != nil {
 		return fmt.Errorf(
 			"registrylayout: add referrer %s of %s@%s: %w",
 			referrer,
@@ -179,6 +194,23 @@ func (s *Store) ReadManifest(
 	return m.resolve(), body, nil
 }
 
+// ResolveTag returns the digest the tag of repo points at, read from
+// repositories/<name>/_manifests/tags/<tag>/current/link. found is false when
+// the tag does not exist.
+func (s *Store) ResolveTag(ctx context.Context, repo, tag string) (digest.Digest, bool, error) {
+	link, err := tagCurrentLinkPath(repo, tag)
+	if err != nil {
+		return "", false, fmt.Errorf("registrylayout: resolve tag %s:%s: %w", repo, tag, err)
+	}
+
+	dgst, found, err := s.readLink(ctx, link)
+	if err != nil {
+		return "", false, fmt.Errorf("registrylayout: resolve tag %s:%s: %w", repo, tag, err)
+	}
+
+	return dgst, found, nil
+}
+
 const (
 	repositoriesRoot = "/docker/registry/v2/repositories"
 	blobsRoot        = "/docker/registry/v2/blobs"
@@ -186,6 +218,8 @@ const (
 	mediaTypeImageIndex    = "application/vnd.oci.image.index.v1+json"
 	mediaTypeImageManifest = "application/vnd.oci.image.manifest.v1+json"
 )
+
+var anchoredTagRegexp = regexp.MustCompile(`^(?:` + reference.TagRegexp.String() + `)$`)
 
 type mediaTypeFields struct {
 	MediaType string          `json:"mediaType"`
@@ -217,8 +251,8 @@ func (s *Store) list(ctx context.Context, dir string) ([]string, error) {
 	return children, nil
 }
 
-// readLink reports ok false when the link does not exist yet, which happens
-// while a concurrent AddReferrer has created the directory only.
+// readLink reports ok false when the link does not exist, which also happens
+// while a concurrent writer has created the directory only.
 func (s *Store) readLink(ctx context.Context, p string) (digest.Digest, bool, error) {
 	content, err := s.driver.GetContent(ctx, p)
 	if err != nil {
@@ -269,6 +303,20 @@ func revisionLinkPath(repo string, dgst digest.Digest) (string, error) {
 		repositoriesRoot, repo, "_manifests", "revisions",
 		dgst.Algorithm().String(), dgst.Encoded(), "link",
 	), nil
+}
+
+func tagCurrentLinkPath(repo, tag string) (string, error) {
+	if _, err := reference.WithName(repo); err != nil {
+		return "", fmt.Errorf("repository name: %w", err)
+	}
+
+	// The anchored pattern keeps a tag such as ".." from escaping the tags
+	// directory.
+	if !anchoredTagRegexp.MatchString(tag) {
+		return "", fmt.Errorf("tag %q: %w", tag, reference.ErrTagInvalidFormat)
+	}
+
+	return path.Join(repositoriesRoot, repo, "_manifests", "tags", tag, "current", "link"), nil
 }
 
 // blobDataPath expects a validated digest.
