@@ -27,16 +27,26 @@ func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
 
 	dir := cfg.Serve.Dir
 
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("serve: create store directory %q: %w", dir, err)
+	// A read-only server must not change the disk, so it creates nothing.
+	if !cfg.Serve.ReadOnly {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("serve: create store directory %q: %w", dir, err)
+		}
 	}
 
-	fsys, err := osfs.NewFs(dir)
+	osFsys, err := osfs.NewFs(dir)
 	if err != nil {
 		return fmt.Errorf("serve: open store directory %q: %w", dir, err)
 	}
 
-	driver := vrootdriver.New(vroot.Widen(fsys))
+	fsys := vroot.Widen(osFsys)
+	if cfg.Serve.ReadOnly {
+		// The registry rejects writes over HTTP by itself. The wrapper also
+		// stops any write the registry would make on its own.
+		fsys = vroot.Widen(vroot.NewReadOnlyFs(fsys))
+	}
+
+	driver := vrootdriver.New(fsys)
 	// The referrers index lives in the store, so it reads and writes through
 	// the driver the registry uses.
 	layout := registrylayout.New(driver)
