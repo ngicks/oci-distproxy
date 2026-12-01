@@ -1,0 +1,22 @@
+// Pre-commit steps formatting and linting Go code with golangci-lint.
+//
+// Installed by `scripts/hk-init.sh`, which copies this file to
+// `.hk/go-golangci-lint.pkl` at the worktree root and rewrites the hk version
+// below to the project's pin, so do not edit the copy by hand: rerun the
+// script. `hk.pkl` spreads `steps` into its pre-commit hook.
+import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
+
+steps: Mapping<String, Config.Step> = new {
+  ["golangci-lint-fmt"] = Builtins.golangci_lint_fmt
+  // hk runs this step once per go.mod, in parallel. golangci-lint refuses a
+  // concurrent run unless every run passes --allow-parallel-runners.
+  ["golangci-lint"] = (Builtins.golangci_lint) {
+    check {
+      command = "golangci-lint run --fix=false --allow-parallel-runners ./..."
+    }
+    fix {
+      command = "golangci-lint run --fix --allow-parallel-runners ./..."
+    }
+  }
+}
