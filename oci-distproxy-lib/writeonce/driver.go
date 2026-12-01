@@ -16,9 +16,11 @@ import (
 )
 
 const (
-	// blobsRoot is where the registry keeps blob data when its storage has
-	// no root directory configured, which is how the server runs it.
-	blobsRoot = "/docker/registry/v2/blobs/"
+	// blobsRoot and repositoriesRoot are where the registry keeps blob data
+	// and repositories when its storage has no root directory configured,
+	// which is how the server runs it.
+	blobsRoot        = "/docker/registry/v2/blobs/"
+	repositoriesRoot = "/docker/registry/v2/repositories/"
 
 	uploadsSegment = "_uploads"
 
@@ -143,6 +145,12 @@ func (d *driver) Walk(
 // stripes bounds the memory without tracking which paths are in use, at the
 // cost of serializing unrelated paths that share a stripe. A caller holds at
 // most one stripe at a time, so stripes cannot deadlock.
+//
+// No golang.org/x/sync primitive covers a lock per key. singleflight would
+// hand the first caller's result to a concurrent caller with different
+// content, which must fail with ErrExists instead. A semaphore per stripe
+// would only add a context-aware acquire. The work under a stripe is one
+// check followed by one write, open or rename, so waiting for it is short.
 type pathLocks struct {
 	seed    maphash.Seed
 	stripes [lockStripes]sync.Mutex
@@ -159,10 +167,24 @@ func (l *pathLocks) lock(p string) (unlock func()) {
 	return m.Unlock
 }
 
+// isUpload reports whether p lies in the upload directory of a repository.
+// Repository name components cannot start with an underscore, so the first
+// such segment below the repositories root ends the name and names the
+// directory. Later segments may be tags, which can start with an underscore,
+// so a tag named _uploads must not match.
 func isUpload(p string) bool {
-	// Repository name components cannot start with an underscore, so the
-	// segment only appears as the registry's upload directory.
-	return strings.Contains(p+"/", "/"+uploadsSegment+"/")
+	rest, ok := strings.CutPrefix(p, repositoriesRoot)
+	if !ok {
+		return false
+	}
+
+	for seg := range strings.SplitSeq(rest, "/") {
+		if strings.HasPrefix(seg, "_") {
+			return seg == uploadsSegment
+		}
+	}
+
+	return false
 }
 
 func isBlobData(p string) bool {
@@ -170,6 +192,6 @@ func isBlobData(p string) bool {
 }
 
 func isNotFound(err error) bool {
-	var notFound storagedriver.PathNotFoundError
-	return errors.As(err, &notFound)
+	_, ok := errors.AsType[storagedriver.PathNotFoundError](err)
+	return ok
 }

@@ -2,10 +2,11 @@ package writeonce_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,9 +39,8 @@ func TestPutContent(t *testing.T) {
 				t.Fatalf("first PutContent: %v", err)
 			}
 
+			backdate(t, fsys, tagLink)
 			before := stat(t, inner, tagLink)
-
-			waitForClock()
 
 			if err := d.PutContent(ctx, tagLink, []byte("sha256:a")); err != nil {
 				t.Fatalf("identical PutContent: %v", err)
@@ -97,6 +97,26 @@ func TestUploadsExempt(t *testing.T) {
 	}
 }
 
+func TestTagNamedUploadsNotExempt(t *testing.T) {
+	const uploadsTagLink = repoDir + "/_manifests/tags/_uploads/current/link"
+
+	for name, fsys := range filesystems(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			d := writeonce.NewDriver(vrootdriver.New(fsys))
+
+			if err := d.PutContent(ctx, uploadsTagLink, []byte("sha256:a")); err != nil {
+				t.Fatalf("first PutContent: %v", err)
+			}
+
+			err := d.PutContent(ctx, uploadsTagLink, []byte("sha256:b"))
+			if !errors.Is(err, writeonce.ErrExists) {
+				t.Errorf("different PutContent: error %v, want ErrExists", err)
+			}
+		})
+	}
+}
+
 func TestWriter(t *testing.T) {
 	for name, fsys := range filesystems(t) {
 		t.Run(name, func(t *testing.T) {
@@ -135,9 +155,9 @@ func TestMove(t *testing.T) {
 
 			assertContent(t, inner, blobData, "blob")
 
+			backdate(t, fsys, blobData)
 			before := stat(t, inner, blobData)
 
-			waitForClock()
 			putContent(t, inner, uploadData, "blob")
 
 			if err := d.Move(ctx, uploadData, blobData); err != nil {
@@ -280,15 +300,24 @@ func newOsFs(t *testing.T) vroot.Fs[vroot.File] {
 	return vroot.Widen(fsys)
 }
 
-// waitForClock makes a rewrite observable as a changed modification time.
-func waitForClock() {
-	time.Sleep(20 * time.Millisecond)
+// backdate sets the modification time of the driver path p far into the past,
+// so that any later write shows up as a changed modification time regardless
+// of the clock granularity of fsys.
+func backdate(t *testing.T, fsys vroot.Fs[vroot.File], p string) {
+	t.Helper()
+
+	past := time.Unix(0, 0)
+	name := filepath.FromSlash(strings.TrimPrefix(p, "/"))
+
+	if err := fsys.Chtimes(name, past, past); err != nil {
+		t.Fatalf("Chtimes %s: %v", p, err)
+	}
 }
 
 func stat(t *testing.T, d storagedriver.StorageDriver, p string) storagedriver.FileInfo {
 	t.Helper()
 
-	fi, err := d.Stat(context.Background(), p)
+	fi, err := d.Stat(t.Context(), p)
 	if err != nil {
 		t.Fatalf("Stat %s: %v", p, err)
 	}
@@ -299,7 +328,7 @@ func stat(t *testing.T, d storagedriver.StorageDriver, p string) storagedriver.F
 func putContent(t *testing.T, d storagedriver.StorageDriver, p, content string) {
 	t.Helper()
 
-	if err := d.PutContent(context.Background(), p, []byte(content)); err != nil {
+	if err := d.PutContent(t.Context(), p, []byte(content)); err != nil {
 		t.Fatalf("PutContent %s: %v", p, err)
 	}
 }
@@ -307,7 +336,7 @@ func putContent(t *testing.T, d storagedriver.StorageDriver, p, content string) 
 func assertContent(t *testing.T, d storagedriver.StorageDriver, p, want string) {
 	t.Helper()
 
-	got, err := d.GetContent(context.Background(), p)
+	got, err := d.GetContent(t.Context(), p)
 	if err != nil {
 		t.Fatalf("GetContent %s: %v", p, err)
 	}
@@ -326,7 +355,7 @@ func writeAll(
 ) {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	w, err := d.Writer(ctx, p, appendMode)
 	if err != nil {
