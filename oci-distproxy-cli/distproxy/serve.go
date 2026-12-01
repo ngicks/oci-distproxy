@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 
 	"github.com/ngicks/go-fsys-helper/vroot"
@@ -18,8 +19,8 @@ import (
 // Serve builds the lib server from cfg and serves until ctx ends.
 //
 // It creates cfg.Serve.Dir when missing and writes "listening on <addr>" to
-// stderr once the server listens. The end of ctx is a clean stop and returns
-// nil.
+// stderr once the server listens. The registry's warnings and errors go to
+// stderr as slog text lines. The end of ctx is a clean stop and returns nil.
 func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
 	if err := cfg.Serve.validateForServe(); err != nil {
 		return err
@@ -60,6 +61,11 @@ func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
 			ReadOnly:  cfg.Serve.ReadOnly,
 			WriteOnce: cfg.Serve.WriteOnce,
 			Tags:      layout,
+			// Errors of clients arrive at debug level, so warn level shows
+			// faults of the server without a line per missing image.
+			Logger: slog.New(
+				slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}),
+			),
 		},
 		cfg.Serve.Addr,
 	)

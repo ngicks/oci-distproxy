@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"sync"
@@ -14,7 +15,6 @@ import (
 	"github.com/distribution/distribution/v3/registry/handlers"
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 	"github.com/distribution/distribution/v3/registry/storage/driver/factory"
-	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/referrers"
@@ -39,6 +39,19 @@ type Config struct {
 	// determined by its path, so it never rewrites or changes content.
 	WriteOnce bool
 	Tags      writeonce.TagResolver
+	// Logger receives the log entries of the registry. Nil discards them.
+	//
+	// Entries keep their level, except that the error entry the registry
+	// writes for every error response below 500 arrives at debug level. Such
+	// responses include the 404 that clients probe for in every push. They
+	// report an error of the client and no fault of the server. An error entry
+	// of a 5xx response carries the error code, message and detail as the
+	// attributes err.code, err.message and err.detail.
+	//
+	// A few entries of the registry carry no reference to the server that
+	// caused them and are dropped: the registry's notice about a path deleted
+	// during a directory walk and its report of a malformed upload state path.
+	Logger *slog.Logger
 }
 
 // New returns a handler that serves the OCI distribution API from cfg.Driver.
@@ -63,7 +76,9 @@ func New(ctx context.Context, cfg Config) (http.Handler, error) {
 		cfg.Driver = writeonce.NewDriver(cfg.Driver)
 	}
 
-	var handler http.Handler = handlers.NewApp(ctx, registryConfig(cfg))
+	dest := newLogDestination(cfg.Logger)
+
+	var handler http.Handler = handlers.NewApp(withLogDestination(ctx, dest), registryConfig(cfg))
 
 	if cfg.Index != nil {
 		handler = referrers.NewHandler(handler, cfg.Index, cfg.Manifests)
@@ -75,7 +90,9 @@ func New(ctx context.Context, cfg Config) (http.Handler, error) {
 		handler = writeonce.NewHandler(handler, cfg.Tags)
 	}
 
-	return handler, nil
+	// The wrapper is outermost because the referrers index and the tag
+	// check also read through drivers that log with the request context.
+	return logHandler{next: handler, dest: dest}, nil
 }
 
 // Running is a server that listens.
@@ -160,31 +177,21 @@ const (
 	catalogMaxEntries = 1000
 )
 
-// setup is package-level because factory.Register is process-wide and
-// panics on a second registration under the same name.
+// setup is package-level because the driver factory and the logrus standard
+// logger are process-wide. factory.Register panics on a second registration
+// under the same name.
+//
+// The registry logs through the logrus standard logger. The context key of
+// its per-request logger sits in an internal package that this module cannot
+// import. Each server instead puts its logger into the contexts the registry
+// logs with, and one hook on the standard logger forwards every entry to the
+// logger it carries. The level, output, formatter and hook of the standard
+// logger stay process-wide. Every other user of the standard logger in the
+// process loses its output, and an entry without a server's logger is dropped.
 var setup = sync.OnceFunc(func() {
 	factory.Register(driverName, injectedDriverFactory{})
-	silenceRegistryLogs()
+	forwardRegistryLogs()
 })
-
-// silenceRegistryLogs keeps the embedded registry from writing to stderr.
-//
-// The registry logs through the logrus standard logger. Its per-instance
-// logger hook sits in an internal package that this module cannot import, so
-// the only public lever is the process-wide standard logger. Error level is
-// not quiet enough because the registry logs ordinary 4xx responses as
-// errors. A caller that wants the registry logs raises the level again with
-// logrus.SetLevel after the first New.
-//
-// This is a dirty workaround. It changes the level of every user of the
-// logrus standard logger in the process and overrides a level a caller set
-// before the first New. It also drops the registry's own reports of
-// failures, including the storage errors behind a 500 response. The scoped
-// alternative recognises the registry's internal logger context key by
-// reflection, which depends on unexported names of the registry.
-func silenceRegistryLogs() {
-	logrus.SetLevel(logrus.PanicLevel)
-}
 
 type injectedDriverFactory struct{}
 
