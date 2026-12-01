@@ -1,0 +1,201 @@
+package distproxy
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/ngicks/option/und"
+)
+
+func lookupIn(env map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) {
+		v, ok := env[k]
+		return v, ok
+	}
+}
+
+func writeFile(t *testing.T, name, content string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+// isolateUserConfigDir points os.UserConfigDir at an empty temp dir so that
+// no test reads the real user config.
+func isolateUserConfigDir(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("AppData", dir)
+
+	return dir
+}
+
+func TestLoadConfigLayers(t *testing.T) {
+	path := writeFile(t, "config.yaml", "serve:\n  dir: /from/file\n")
+
+	cfg, warnings, err := LoadConfig(LoadConfigOption{
+		Path:      path,
+		LookupEnv: lookupIn(map[string]string{"OCI_DISTPROXY_SERVE_READ_ONLY": "true"}),
+		Flags: ConfigPartial{
+			Serve: und.Defined(ServeConfigPartial{WriteOnce: und.Defined(false)}),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v, want none", warnings)
+	}
+
+	want := Config{
+		Serve: ServeConfig{
+			Dir:       "/from/file",
+			Addr:      "127.0.0.1:5000",
+			ReadOnly:  true,
+			WriteOnce: false,
+		},
+	}
+	if !reflect.DeepEqual(cfg, want) {
+		t.Errorf("cfg = %+v, want %+v", cfg, want)
+	}
+}
+
+func TestLoadConfigHigherLayerWins(t *testing.T) {
+	path := writeFile(t, "config.json", `{"serve": {"addr": "file:1", "read_only": true}}`)
+
+	cfg, _, err := LoadConfig(LoadConfigOption{
+		Path: path,
+		LookupEnv: lookupIn(map[string]string{
+			"OCI_DISTPROXY_SERVE_ADDR":      "env:1",
+			"OCI_DISTPROXY_SERVE_READ_ONLY": "false",
+		}),
+		Flags: ConfigPartial{
+			Serve: und.Defined(ServeConfigPartial{Addr: und.Defined("flag:1")}),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Serve.Addr != "flag:1" {
+		t.Errorf("addr = %q, want flag:1", cfg.Serve.Addr)
+	}
+
+	if cfg.Serve.ReadOnly {
+		t.Error("read_only = true, want false from the environment")
+	}
+}
+
+func TestLoadConfigUnknownKeyWarns(t *testing.T) {
+	path := writeFile(t, "config.yaml", "nope: 1\nserve:\n  dir: /x\n  bogus: 1\n")
+
+	cfg, warnings, err := LoadConfig(LoadConfigOption{Path: path, LookupEnv: lookupIn(nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Serve.Dir != "/x" {
+		t.Errorf("dir = %q, want /x", cfg.Serve.Dir)
+	}
+
+	if cfg.Unknown != nil || cfg.Serve.Unknown != nil {
+		t.Errorf("resolved config carries unknown keys: %v, %v", cfg.Unknown, cfg.Serve.Unknown)
+	}
+
+	var keys []string
+
+	for _, w := range warnings {
+		if !errors.Is(w, ErrUnknownKey) {
+			t.Errorf("warning %v does not wrap ErrUnknownKey", w)
+		}
+
+		keys = append(keys, w.Error()[strings.LastIndex(w.Error(), " ")+1:])
+	}
+
+	want := []string{"nope", "serve.bogus"}
+	if !reflect.DeepEqual(keys, want) {
+		t.Errorf("warned keys = %v, want %v", keys, want)
+	}
+}
+
+func TestLoadConfigMissingDefaultFile(t *testing.T) {
+	isolateUserConfigDir(t)
+
+	cfg, warnings, err := LoadConfig(LoadConfigOption{LookupEnv: lookupIn(nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v, want none", warnings)
+	}
+
+	if !reflect.DeepEqual(cfg, DefaultConfig()) {
+		t.Errorf("cfg = %+v, want %+v", cfg, DefaultConfig())
+	}
+}
+
+func TestLoadConfigDefaultFile(t *testing.T) {
+	dir := filepath.Join(isolateUserConfigDir(t), "oci-distproxy")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, content := range map[string]string{
+		"config.yaml": "serve:\n  dir: /from/yaml\n",
+		"config.json": `{"serve": {"dir": "/from/json"}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cfg, _, err := LoadConfig(LoadConfigOption{LookupEnv: lookupIn(nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Serve.Dir != "/from/yaml" {
+		t.Errorf("dir = %q, want /from/yaml", cfg.Serve.Dir)
+	}
+}
+
+func TestLoadConfigPathFromEnv(t *testing.T) {
+	isolateUserConfigDir(t)
+
+	path := writeFile(t, "distproxy.json", `{"serve": {"dir": "/from/env/path"}}`)
+
+	cfg, _, err := LoadConfig(
+		LoadConfigOption{LookupEnv: lookupIn(map[string]string{"OCI_DISTPROXY_CONF": path})},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Serve.Dir != "/from/env/path" {
+		t.Errorf("dir = %q, want /from/env/path", cfg.Serve.Dir)
+	}
+}
+
+func TestLoadConfigInvalidEnv(t *testing.T) {
+	_, _, err := LoadConfig(LoadConfigOption{
+		Path:      filepath.Join(t.TempDir(), "absent.json"),
+		LookupEnv: lookupIn(map[string]string{"OCI_DISTPROXY_SERVE_WRITE_ONCE": "maybe"}),
+	})
+	if err == nil || !strings.Contains(err.Error(), "OCI_DISTPROXY_SERVE_WRITE_ONCE") {
+		t.Errorf("err = %v, want one naming OCI_DISTPROXY_SERVE_WRITE_ONCE", err)
+	}
+}

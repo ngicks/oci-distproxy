@@ -1,0 +1,72 @@
+package commands
+
+import (
+	"github.com/spf13/cobra"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
+)
+
+// configLong documents the resolved-config shape so users can write
+// --format templates without reading the source.
+//
+// The workflow of kama.yaml writes the field tree of distproxy.Config
+// between the line ending in "this shape:" and the line starting with "Use
+// the Go field names". Regenerate instead of editing the tree by hand.
+//
+//nolint:lll // the generated field tree is as wide as its columns
+//kama:textmod config_help
+const configLong = `config loads every layer (defaults < file < environment), and prints the
+fully-resolved configuration. With no flags it prints indented JSON; with
+--format it renders a Go text/template against the config value instead.
+
+The value passed to --format has this shape:
+  Config
+  └─ .Serve  ServeConfig     # Serve configures serve.                               (serve)
+      ├─ .Dir        string  #   Dir is the store directory in the registry layout.  (serve.dir)
+      ├─ .Addr       string  #   Addr is the listen address.                         (serve.addr)
+      ├─ .ReadOnly   bool    #   ReadOnly rejects every write.                       (serve.read_only)
+      └─ .WriteOnce  bool    #   WriteOnce never rewrites stored content.            (serve.write_once)
+Use the Go field names in --format (e.g. {{.Serve.Addr}}); the default JSON
+output uses the keys shown in parentheses.`
+
+const configExample = `  oci-distproxy config
+  oci-distproxy config --format '{{.Serve.Addr}}'`
+
+func configCmd(parent *cobra.Command, flagConfig *string) {
+	var flagFormat string
+
+	cmd := &cobra.Command{
+		Use:               "config",
+		Short:             "Print the resolved configuration",
+		Long:              configLong,
+		Example:           configExample,
+		Args:              cobra.NoArgs,
+		ValidArgsFunction: cobra.NoFileCompletions,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runConfig(cmd, args, *flagConfig, flagFormat)
+		},
+	}
+
+	cmd.Flags().StringVarP(
+		&flagFormat,
+		"format",
+		"f",
+		"",
+		"Go text/template rendered against the resolved config instead of JSON",
+	)
+
+	parent.AddCommand(cmd)
+}
+
+func runConfig(cmd *cobra.Command, _ []string, flagConfig, flagFormat string) error {
+	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{Path: flagConfig})
+	if err != nil {
+		return err
+	}
+
+	cli.Warnings(cmd.ErrOrStderr(), warnings)
+
+	// cmd.Println would route to stderr.
+	return cli.RenderConfig(cmd.OutOrStdout(), cfg, flagFormat)
+}

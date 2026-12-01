@@ -29,6 +29,7 @@ func rootCmd() *cobra.Command {
 
 	cmd.PersistentFlags().StringVar(&flagConfig, "config", "", "path to the config file")
 
+	configCmd(cmd, &flagConfig)
 	serveCmd(cmd, &flagConfig)
 
 	return cmd

@@ -3,7 +3,11 @@ package commands
 import (
 	"errors"
 
+	"github.com/ngicks/option/und"
 	"github.com/spf13/cobra"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
 )
 
 func serveCmd(parent *cobra.Command, flagConfig *string) {
@@ -12,9 +16,36 @@ func serveCmd(parent *cobra.Command, flagConfig *string) {
 		Short: "Serve a store as an OCI registry on its own",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return errors.New("serve: not implemented")
+			return runServe(cmd, args, *flagConfig)
 		},
 	}
 
+	// The flags of the config. runServe reads them back through FromFlagSet.
+	// RegisterFlags keeps nothing of its receiver.
+	(&distproxy.ServeConfigPartial{}).RegisterFlags(cmd.Flags())
+
 	parent.AddCommand(cmd)
+}
+
+func runServe(cmd *cobra.Command, _ []string, flagConfig string) error {
+	var fromFlags distproxy.ServeConfigPartial
+	if err := fromFlags.FromFlagSet(cmd.Flags()); err != nil {
+		return err
+	}
+
+	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
+		Path:  flagConfig,
+		Flags: distproxy.ConfigPartial{Serve: und.Defined(fromFlags)},
+	})
+	if err != nil {
+		return err
+	}
+
+	cli.Warnings(cmd.ErrOrStderr(), warnings)
+
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+
+	return errors.New("serve: not implemented")
 }
