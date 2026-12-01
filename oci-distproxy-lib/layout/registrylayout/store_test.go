@@ -1,0 +1,245 @@
+package registrylayout_test
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
+	"github.com/ngicks/go-fsys-helper/vroot"
+	"github.com/ngicks/go-fsys-helper/vroot/memfs"
+	"github.com/ngicks/go-fsys-helper/vroot/osfs"
+	"github.com/opencontainers/go-digest"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/referrers"
+)
+
+var (
+	_ referrers.Index          = (*registrylayout.Store)(nil)
+	_ referrers.ManifestReader = (*registrylayout.Store)(nil)
+)
+
+const repo = "docker.io/library/ubuntu"
+
+var (
+	subject   = digest.FromString("subject")
+	referrerA = digest.FromString("referrer a")
+	referrerB = digest.FromString("referrer b")
+)
+
+func TestStoreReferrers(t *testing.T) {
+	for name, driver := range drivers(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			store := registrylayout.New(driver)
+
+			assertReferrers(t, store, repo, subject)
+
+			for _, r := range []digest.Digest{referrerA, referrerB, referrerA} {
+				if err := store.AddReferrer(ctx, repo, subject, r); err != nil {
+					t.Fatalf("AddReferrer %s: %v", r, err)
+				}
+			}
+
+			assertReferrers(t, store, repo, subject, referrerA, referrerB)
+			assertReferrers(t, store, "docker.io/library/other", subject)
+			assertReferrers(t, store, repo, referrerA)
+
+			for range 2 {
+				if err := store.RemoveReferrer(ctx, repo, subject, referrerA); err != nil {
+					t.Fatalf("RemoveReferrer: %v", err)
+				}
+			}
+
+			assertReferrers(t, store, repo, subject, referrerB)
+		})
+	}
+}
+
+func TestStoreReferrerLinkOnDisk(t *testing.T) {
+	dir := t.TempDir()
+	store := registrylayout.New(newOsDriver(t, dir))
+
+	if err := store.AddReferrer(t.Context(), repo, subject, referrerA); err != nil {
+		t.Fatalf("AddReferrer: %v", err)
+	}
+
+	link := filepath.Join(
+		dir, "docker", "registry", "v2", "repositories", "docker.io", "library", "ubuntu",
+		"_referrers", "sha256", subject.Encoded(), "sha256", referrerA.Encoded(), "link",
+	)
+
+	b, err := os.ReadFile(link)
+	if err != nil {
+		t.Fatalf("read link: %v", err)
+	}
+
+	if string(b) != referrerA.String() {
+		t.Errorf("link content %q, want %q", b, referrerA)
+	}
+
+	if err := store.RemoveReferrer(t.Context(), repo, subject, referrerA); err != nil {
+		t.Fatalf("RemoveReferrer: %v", err)
+	}
+
+	if _, err := os.Stat(link); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stat link after remove: %v, want not exist", err)
+	}
+}
+
+func TestStoreReadManifest(t *testing.T) {
+	for name, driver := range drivers(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			store := registrylayout.New(driver)
+
+			cases := []struct {
+				body          string
+				wantMediaType string
+			}{
+				{`{"mediaType":"application/vnd.docker.distribution.manifest.v2+json"}`,
+					"application/vnd.docker.distribution.manifest.v2+json"},
+				{`{"schemaVersion":2,"manifests":[]}`, "application/vnd.oci.image.index.v1+json"},
+				{`{"schemaVersion":2,"config":{},"layers":[]}`,
+					"application/vnd.oci.image.manifest.v1+json"},
+			}
+
+			for _, c := range cases {
+				dgst := putManifest(t, driver, repo, c.body)
+
+				mediaType, body, err := store.ReadManifest(ctx, repo, dgst)
+				if err != nil {
+					t.Fatalf("ReadManifest %s: %v", c.body, err)
+				}
+
+				if mediaType != c.wantMediaType {
+					t.Errorf(
+						"ReadManifest %s: media type %q, want %q",
+						c.body,
+						mediaType,
+						c.wantMediaType,
+					)
+				}
+
+				if string(body) != c.body {
+					t.Errorf("ReadManifest: body %q, want %q", body, c.body)
+				}
+			}
+		})
+	}
+}
+
+func TestStoreReadManifestNotFound(t *testing.T) {
+	driver := newOsDriver(t, t.TempDir())
+	store := registrylayout.New(driver)
+	dgst := putManifest(t, driver, repo, `{"schemaVersion":2}`)
+
+	for _, c := range []struct {
+		repo string
+		dgst digest.Digest
+	}{
+		// The blob exists, but only repo links it.
+		{"docker.io/library/other", dgst},
+		{repo, digest.FromString("missing")},
+	} {
+		_, _, err := store.ReadManifest(t.Context(), c.repo, c.dgst)
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("ReadManifest %s@%s: error %v, want fs.ErrNotExist", c.repo, c.dgst, err)
+		}
+	}
+}
+
+func TestStoreRejectsInvalidInput(t *testing.T) {
+	ctx := t.Context()
+	store := registrylayout.New(newOsDriver(t, t.TempDir()))
+
+	for _, name := range []string{"../escape", "a/Upper", ""} {
+		if err := store.AddReferrer(ctx, name, subject, referrerA); err == nil {
+			t.Errorf("AddReferrer repo %q: expected an error, got nil", name)
+		}
+	}
+
+	if err := store.AddReferrer(ctx, repo, "sha256:../../x", referrerA); err == nil {
+		t.Error("AddReferrer with a malformed subject: expected an error, got nil")
+	}
+
+	if _, _, err := store.ReadManifest(ctx, repo, "sha256:zz"); err == nil ||
+		errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ReadManifest with a malformed digest: error %v, want a non not-found error", err)
+	}
+}
+
+func drivers(t *testing.T) map[string]storagedriver.StorageDriver {
+	t.Helper()
+
+	return map[string]storagedriver.StorageDriver{
+		"osfs":  newOsDriver(t, t.TempDir()),
+		"memfs": vrootdriver.New(memfs.New("mem")),
+	}
+}
+
+func newOsDriver(t *testing.T, dir string) *vrootdriver.Driver {
+	t.Helper()
+
+	fsys, err := osfs.NewFs(dir)
+	if err != nil {
+		t.Fatalf("osfs.NewFs: %v", err)
+	}
+
+	return vrootdriver.New(vroot.Widen(fsys))
+}
+
+// putManifest writes body the way the registry stores a pushed manifest: a
+// blob in the shared blob store and a revision link in the repository.
+func putManifest(
+	t *testing.T,
+	driver storagedriver.StorageDriver,
+	repo, body string,
+) digest.Digest {
+	t.Helper()
+
+	ctx := context.Background()
+	dgst := digest.FromString(body)
+	hex := dgst.Encoded()
+
+	blob := "/docker/registry/v2/blobs/sha256/" + hex[:2] + "/" + hex + "/data"
+	if err := driver.PutContent(ctx, blob, []byte(body)); err != nil {
+		t.Fatalf("put blob: %v", err)
+	}
+
+	link := "/docker/registry/v2/repositories/" + repo + "/_manifests/revisions/sha256/" + hex +
+		"/link"
+	if err := driver.PutContent(ctx, link, []byte(dgst.String())); err != nil {
+		t.Fatalf("put revision link: %v", err)
+	}
+
+	return dgst
+}
+
+func assertReferrers(
+	t *testing.T,
+	store *registrylayout.Store,
+	repo string,
+	subject digest.Digest,
+	want ...digest.Digest,
+) {
+	t.Helper()
+
+	got, err := store.Referrers(t.Context(), repo, subject)
+	if err != nil {
+		t.Fatalf("Referrers %s@%s: %v", repo, subject, err)
+	}
+
+	slices.Sort(got)
+	slices.Sort(want)
+
+	if !slices.Equal(got, want) {
+		t.Errorf("Referrers %s@%s: %v, want %v", repo, subject, got, want)
+	}
+}

@@ -16,6 +16,8 @@ import (
 	"github.com/distribution/distribution/v3/registry/storage/driver/factory"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/referrers"
 )
 
 // Config configures the registry server.
@@ -23,6 +25,10 @@ type Config struct {
 	// Driver is the storage driver the registry stores through.
 	Driver   storagedriver.StorageDriver
 	ReadOnly bool
+	// Index is the referrers index. Nil disables the referrers API.
+	Index referrers.Index
+	// Manifests reads manifests for the referrers API. Required when Index is set.
+	Manifests referrers.ManifestReader
 }
 
 // New returns a handler that serves the OCI distribution API from cfg.Driver.
@@ -33,9 +39,19 @@ func New(ctx context.Context, cfg Config) (http.Handler, error) {
 		return nil, errors.New("server.New: Config.Driver is nil")
 	}
 
+	if cfg.Index != nil && cfg.Manifests == nil {
+		return nil, errors.New("server.New: Config.Index is set without Config.Manifests")
+	}
+
 	setup()
 
-	return handlers.NewApp(ctx, registryConfig(cfg)), nil
+	app := handlers.NewApp(ctx, registryConfig(cfg))
+
+	if cfg.Index == nil {
+		return app, nil
+	}
+
+	return referrers.NewHandler(app, cfg.Index, cfg.Manifests), nil
 }
 
 // Running is a server that listens.

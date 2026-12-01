@@ -11,6 +11,7 @@ import (
 	"github.com/ngicks/go-fsys-helper/vroot/osfs"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
 )
 
@@ -35,11 +36,18 @@ func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
 		return fmt.Errorf("serve: open store directory %q: %w", dir, err)
 	}
 
+	driver := vrootdriver.New(vroot.Widen(fsys))
+	// The referrers index lives in the store, so it reads and writes through
+	// the driver the registry uses.
+	layout := registrylayout.New(driver)
+
 	running, err := server.Start(
 		ctx,
 		server.Config{
-			Driver:   vrootdriver.New(vroot.Widen(fsys)),
-			ReadOnly: cfg.Serve.ReadOnly,
+			Driver:    driver,
+			Index:     layout,
+			Manifests: layout,
+			ReadOnly:  cfg.Serve.ReadOnly,
 		},
 		cfg.Serve.Addr,
 	)

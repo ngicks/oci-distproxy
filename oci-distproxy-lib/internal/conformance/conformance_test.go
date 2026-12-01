@@ -21,6 +21,7 @@ import (
 	"github.com/ngicks/go-fsys-helper/vroot/osfs"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
 )
 
@@ -68,9 +69,12 @@ func runCategory(t *testing.T, bin, enableEnv string) {
 		t.Fatalf("osfs.NewFs: %v", err)
 	}
 
+	driver := vrootdriver.New(vroot.Widen(fsys))
+	store := registrylayout.New(driver)
+
 	running, err := server.Start(
 		ctx,
-		server.Config{Driver: vrootdriver.New(vroot.Widen(fsys))},
+		server.Config{Driver: driver, Index: store, Manifests: store},
 		"127.0.0.1:0",
 	)
 	if err != nil {

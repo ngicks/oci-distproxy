@@ -18,6 +18,7 @@ const (
 	MediaTypeImageManifest = "application/vnd.oci.image.manifest.v1+json"
 	MediaTypeImageConfig   = "application/vnd.oci.image.config.v1+json"
 	MediaTypeImageLayer    = "application/vnd.oci.image.layer.v1.tar"
+	MediaTypeEmptyJson     = "application/vnd.oci.empty.v1+json"
 )
 
 // Image is a single-layer OCI image held in memory.
@@ -48,6 +49,37 @@ func NewImage(t testing.TB, seed string) Image {
 	})
 	if err != nil {
 		t.Fatalf("marshal manifest: %v", err)
+	}
+
+	return Image{
+		Config:         config,
+		Layer:          layer,
+		Manifest:       manifest,
+		ManifestDigest: Digest(manifest),
+	}
+}
+
+// NewArtifact builds an artifact manifest of artifactType whose subject is
+// the manifest of subject. Its config is the empty JSON blob and its single
+// layer derives from seed. The manifest carries the annotation seed=<seed>.
+func NewArtifact(t testing.TB, seed, artifactType string, subject Image) Image {
+	t.Helper()
+
+	config := []byte("{}")
+	layer := []byte("artifact content for " + seed)
+	subjectDesc := descriptor(MediaTypeImageManifest, subject.Manifest)
+
+	manifest, err := json.Marshal(manifestJson{
+		SchemaVersion: 2,
+		MediaType:     MediaTypeImageManifest,
+		ArtifactType:  artifactType,
+		Config:        descriptor(MediaTypeEmptyJson, config),
+		Layers:        []descriptorJson{descriptor(MediaTypeImageLayer, layer)},
+		Subject:       &subjectDesc,
+		Annotations:   map[string]string{"seed": seed},
+	})
+	if err != nil {
+		t.Fatalf("marshal artifact manifest: %v", err)
 	}
 
 	return Image{
@@ -172,6 +204,41 @@ func GetBlob(t testing.TB, baseUrl, repo, dgst string) (*http.Response, []byte) 
 	return Do(t, req)
 }
 
+// DeleteManifest deletes the manifest of repo at reference, a tag or a digest.
+func DeleteManifest(t testing.TB, baseUrl, repo, reference string) (*http.Response, []byte) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodDelete,
+		baseUrl+"/v2/"+repo+"/manifests/"+reference,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("new manifest delete request: %v", err)
+	}
+
+	return Do(t, req)
+}
+
+// GetReferrers fetches the referrers list of the manifest dgst in repo.
+// A non-empty artifactType filters the list.
+func GetReferrers(t testing.TB, baseUrl, repo, dgst, artifactType string) (*http.Response, []byte) {
+	t.Helper()
+
+	u := baseUrl + "/v2/" + repo + "/referrers/" + dgst
+	if artifactType != "" {
+		u += "?" + url.Values{"artifactType": {artifactType}}.Encode()
+	}
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, u, nil)
+	if err != nil {
+		t.Fatalf("new referrers request: %v", err)
+	}
+
+	return Do(t, req)
+}
+
 // Do sends req with the default client and returns the response with its
 // body fully read.
 func Do(t testing.TB, req *http.Request) (*http.Response, []byte) {
@@ -192,10 +259,13 @@ func Do(t testing.TB, req *http.Request) (*http.Response, []byte) {
 }
 
 type manifestJson struct {
-	SchemaVersion int              `json:"schemaVersion"`
-	MediaType     string           `json:"mediaType"`
-	Config        descriptorJson   `json:"config"`
-	Layers        []descriptorJson `json:"layers"`
+	SchemaVersion int               `json:"schemaVersion"`
+	MediaType     string            `json:"mediaType"`
+	ArtifactType  string            `json:"artifactType,omitzero"`
+	Config        descriptorJson    `json:"config"`
+	Layers        []descriptorJson  `json:"layers"`
+	Subject       *descriptorJson   `json:"subject,omitzero"`
+	Annotations   map[string]string `json:"annotations,omitzero"`
 }
 
 type descriptorJson struct {
