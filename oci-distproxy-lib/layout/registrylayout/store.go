@@ -23,7 +23,9 @@ import (
 //
 // The referrers index keeps one link file per subject and referrer at
 //
-//	<root>/v2/repositories/<name>/_referrers/<alg>/<subject hex>/<alg>/<referrer hex>/link
+//	<root>/docker/registry/v2/repositories/<name>/_referrers/<alg>/<subject hex>/<alg>/<referrer
+//
+// hex>/link
 //
 // holding the referrer digest. The registry's catalog walk skips directories
 // of a repository whose name starts with an underscore, so the index stays
