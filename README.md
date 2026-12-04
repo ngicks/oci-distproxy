@@ -93,6 +93,23 @@ The registry catalog skips directories that start with an underscore, so `_refer
 The unmodified reference registry v3.1.2 reads a store written by oci-distproxy and serves the same digests.
 The reference registry has no referrers API and answers `/v2/<name>/referrers/<digest>` with 404.
 
+### Prune
+
+An interrupted push leaves files in a store that no image uses.
+`oci-distproxy prune` finds them in a store directory of the layout `modified-oci` or `flat`.
+It lists pool blobs that no ref reaches, upload leftovers under `.uploads` and the temporary files of interrupted writes.
+
+```sh
+oci-distproxy prune --dir ./store --layout flat          # reports only, changes nothing
+oci-distproxy prune --dir ./store --layout flat --yes    # removes what the report lists
+```
+
+Without `--yes` prune only prints the report.
+`--yes` is a flag only. No config key or environment variable sets it.
+Prune works offline. Stop every server on the store before running it, because a blob that a running server has just received looks unused.
+Prune refuses a store of the layout `registry`, a tar store and a URL store.
+The default layout is `registry`, so pass `--layout`.
+
 ## Write-once and read-only
 
 Write-once is on by default. Turn it off with `--write-once=false`.

@@ -56,7 +56,7 @@ func openStore(cfg StoreConfig, readOnly bool) (openedStore, error) {
 
 	switch {
 	case cfg.Dir != "":
-		s, err = openDirStore(cfg.Dir, readOnly)
+		s, err = openDirStore(cfg.Dir, !readOnly, readOnly)
 	case cfg.Tar != "":
 		s, err = openTarStore(cfg.Tar, layout)
 	case cfg.Url != "":
@@ -86,10 +86,7 @@ func (s openedStore) exportDriver(
 	}
 
 	if ok && detected != s.layout {
-		return nil, nil, fmt.Errorf(
-			"%s holds the layout %q and the configured layout is %q: set --layout %s",
-			s.location, detected, s.layout, detected,
-		)
+		return nil, nil, s.layoutMismatch(detected)
 	}
 
 	d, warnings, err := exportlayout.New(ctx, s.inner, s.layout)
@@ -98,6 +95,15 @@ func (s openedStore) exportDriver(
 	}
 
 	return d, warnings, nil
+}
+
+// layoutMismatch is the error about a store that holds the layout detected
+// instead of the configured one.
+func (s openedStore) layoutMismatch(detected exportlayout.Layout) error {
+	return fmt.Errorf(
+		"%s holds the layout %q and the configured layout is %q: set --layout %s",
+		s.location, detected, s.layout, detected,
+	)
 }
 
 // validate checks that exactly one location is set and that the layout is
@@ -135,10 +141,13 @@ func (c StoreConfig) validate() (exportlayout.Layout, error) {
 	return layout, nil
 }
 
-func openDirStore(dir string, readOnly bool) (openedStore, error) {
+// openDirStore opens the store directory dir. With create it creates a
+// missing directory, and without it a missing directory is an error. With
+// readOnly every write through the store fails.
+func openDirStore(dir string, create, readOnly bool) (openedStore, error) {
 	location := fmt.Sprintf("store directory %q", dir)
 
-	if !readOnly {
+	if create {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return openedStore{}, fmt.Errorf("create %s: %w", location, err)
 		}

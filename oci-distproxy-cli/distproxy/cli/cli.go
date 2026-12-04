@@ -1,5 +1,5 @@
 // Package cli holds the CLI-presentation code of oci-distproxy: rendering
-// the resolved configuration and warnings. The ./cmd wiring layer calls into
+// the resolved configuration, the prune report and warnings. The ./cmd wiring layer calls into
 // this package and returns its error; presentation logic never lives under
 // ./cmd itself.
 package cli

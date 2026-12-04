@@ -1,0 +1,136 @@
+package distproxy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/prune"
+)
+
+// PruneOutcome tells what Prune did with the plan.
+type PruneOutcome int
+
+const (
+	// PruneReported lists the plan and changes nothing.
+	PruneReported PruneOutcome = iota
+	// PruneRemoved removed every file of the plan.
+	PruneRemoved
+	// PruneIncomplete tried to remove the files of the plan and failed for
+	// some of them. Prune returns the failures as its error.
+	PruneIncomplete
+)
+
+// PruneResult is the plan of a Prune run and what became of it.
+type PruneResult struct {
+	Plan    prune.Plan
+	Outcome PruneOutcome
+}
+
+// Prune lists what an interrupted push left in the directory store
+// cfg.Store locates, and removes it when yes is true.
+//
+// Prune takes only a store directory of the layout modified-oci or flat.
+// It refuses a tar or url store, the registry layout, a missing directory
+// and a directory that holds another layout. No server may run on the store
+// while Prune runs. A server keeps its push bookkeeping in memory, so a blob
+// it has just received looks floating.
+//
+// The result carries the plan whenever Prune got as far as making one. On
+// an error the outcome is PruneIncomplete when files may have been removed,
+// and PruneReported when nothing was changed.
+func Prune(ctx context.Context, cfg StoreConfig, yes bool) (res PruneResult, err error) {
+	s, err := openPruneStore(ctx, cfg)
+	if err != nil {
+		return PruneResult{}, fmt.Errorf("prune: %w", err)
+	}
+
+	defer func() {
+		if cerr := s.close(); cerr != nil && err == nil {
+			err = fmt.Errorf("prune: close %s: %w", s.location, cerr)
+		}
+	}()
+
+	plan, err := prune.NewPlan(ctx, s.inner, s.layout)
+	if err != nil {
+		return PruneResult{}, fmt.Errorf("prune: %s: nothing changed: %w", s.location, err)
+	}
+
+	res = PruneResult{Plan: plan}
+
+	if !yes || isEmptyPlan(plan) {
+		return res, nil
+	}
+
+	if err := prune.Apply(ctx, s.inner, plan); err != nil {
+		res.Outcome = PruneIncomplete
+		return res, fmt.Errorf("prune: %s: removal incomplete: %w", s.location, err)
+	}
+
+	res.Outcome = PruneRemoved
+
+	return res, nil
+}
+
+var errPruneNeedsDir = errors.New(
+	"prune needs a store directory it can list and write: set --dir, store.dir in the " +
+		"config file, or " + EnvPrefix + "STORE_DIR",
+)
+
+// openPruneStore opens the raw inner driver of the store directory cfg
+// locates. The store is neither created nor wrapped read-only, because
+// prune lists a store that must exist and removes files from it.
+func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
+	for _, o := range []struct{ flag, value string }{{"--tar", cfg.Tar}, {"--url", cfg.Url}} {
+		if o.value != "" {
+			return openedStore{}, fmt.Errorf("%s is set: %w", o.flag, errPruneNeedsDir)
+		}
+	}
+
+	if cfg.Dir == "" {
+		return openedStore{}, errPruneNeedsDir
+	}
+
+	layout, err := cfg.validate()
+	if err != nil {
+		return openedStore{}, err
+	}
+
+	if layout != exportlayout.ModifiedOci && layout != exportlayout.Flat {
+		return openedStore{}, fmt.Errorf(
+			"store layout %q is not supported: prune handles the layouts %q and %q, "+
+				"pass --layout %s or --layout %s",
+			layout, exportlayout.ModifiedOci, exportlayout.Flat,
+			exportlayout.ModifiedOci, exportlayout.Flat,
+		)
+	}
+
+	s, err := openDirStore(cfg.Dir, false, false)
+	if err != nil {
+		return openedStore{}, err
+	}
+
+	s.layout = layout
+
+	detected, ok, err := exportlayout.Detect(ctx, s.inner)
+
+	switch {
+	case err != nil:
+		return openedStore{}, fmt.Errorf("%s: %w", s.location, err)
+	case !ok || detected == layout:
+		return s, nil
+	case detected == exportlayout.Registry:
+		return openedStore{}, fmt.Errorf(
+			"%s holds the layout %q and the configured layout is %q: "+
+				"prune does not handle the layout %q",
+			s.location, detected, layout, detected,
+		)
+	default:
+		return openedStore{}, s.layoutMismatch(detected)
+	}
+}
+
+func isEmptyPlan(p prune.Plan) bool {
+	return len(p.Blobs) == 0 && len(p.Uploads) == 0 && len(p.Temporary) == 0
+}
