@@ -17,6 +17,7 @@ import (
 
 const (
 	MediaTypeImageManifest = "application/vnd.oci.image.manifest.v1+json"
+	MediaTypeImageIndex    = "application/vnd.oci.image.index.v1+json"
 	MediaTypeImageConfig   = "application/vnd.oci.image.config.v1+json"
 	MediaTypeImageLayer    = "application/vnd.oci.image.layer.v1.tar"
 	MediaTypeEmptyJson     = "application/vnd.oci.empty.v1+json"
@@ -35,10 +36,18 @@ type Image struct {
 func NewImage(t testing.TB, seed string) Image {
 	t.Helper()
 
+	return NewPlatformImage(t, seed, "amd64")
+}
+
+// NewPlatformImage builds an image for linux on arch whose content is
+// derived from seed and arch.
+func NewPlatformImage(t testing.TB, seed, arch string) Image {
+	t.Helper()
+
 	config := fmt.Appendf(nil,
-		`{"architecture":"amd64","os":"linux",`+
+		`{"architecture":%q,"os":"linux",`+
 			`"rootfs":{"type":"layers","diff_ids":[]},"config":{"Labels":{"seed":%q}}}`,
-		seed,
+		arch, seed,
 	)
 	layer := []byte("layer content for " + seed)
 
@@ -66,9 +75,20 @@ func NewImage(t testing.TB, seed string) Image {
 func NewArtifact(t testing.TB, seed, artifactType string, subject Image) Image {
 	t.Helper()
 
+	return NewArtifactFor(t, seed, artifactType, MediaTypeImageManifest, subject.Manifest)
+}
+
+// NewArtifactFor is NewArtifact for a subject manifest of any media type.
+func NewArtifactFor(
+	t testing.TB,
+	seed, artifactType, subjectMediaType string,
+	subjectManifest []byte,
+) Image {
+	t.Helper()
+
 	config := []byte("{}")
 	layer := []byte("artifact content for " + seed)
-	subjectDesc := descriptor(MediaTypeImageManifest, subject.Manifest)
+	subjectDesc := descriptor(subjectMediaType, subjectManifest)
 
 	manifest, err := json.Marshal(manifestJson{
 		SchemaVersion: 2,
@@ -105,24 +125,7 @@ func Push(t testing.TB, baseUrl, repo, tag string, img Image) string {
 	PushBlob(t, baseUrl, repo, img.Config)
 	PushBlob(t, baseUrl, repo, img.Layer)
 
-	req, err := http.NewRequestWithContext(
-		t.Context(),
-		http.MethodPut,
-		baseUrl+"/v2/"+repo+"/manifests/"+tag,
-		bytes.NewReader(img.Manifest),
-	)
-	if err != nil {
-		t.Fatalf("new manifest request: %v", err)
-	}
-
-	req.Header.Set("Content-Type", MediaTypeImageManifest)
-
-	resp, body := Do(t, req)
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("PUT manifest %s:%s: status %d, body %s", repo, tag, resp.StatusCode, body)
-	}
-
-	return resp.Header.Get("Docker-Content-Digest")
+	return PushManifest(t, baseUrl, repo, tag, MediaTypeImageManifest, img.Manifest)
 }
 
 // PushBlob uploads content to repo with a monolithic POST then PUT upload.
@@ -183,7 +186,43 @@ func GetManifest(t testing.TB, baseUrl, repo, reference string) (*http.Response,
 		t.Fatalf("new manifest get request: %v", err)
 	}
 
-	req.Header.Set("Accept", MediaTypeImageManifest)
+	req.Header.Set("Accept", MediaTypeImageManifest+", "+MediaTypeImageIndex)
+
+	return Do(t, req)
+}
+
+// HeadBlob asks whether repo holds the blob dgst.
+func HeadBlob(t testing.TB, baseUrl, repo, dgst string) *http.Response {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodHead,
+		baseUrl+"/v2/"+repo+"/blobs/"+dgst,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("new blob head request: %v", err)
+	}
+
+	resp, _ := Do(t, req)
+
+	return resp
+}
+
+// DeleteBlob deletes the blob dgst of repo.
+func DeleteBlob(t testing.TB, baseUrl, repo, dgst string) (*http.Response, []byte) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodDelete,
+		baseUrl+"/v2/"+repo+"/blobs/"+dgst,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("new blob delete request: %v", err)
+	}
 
 	return Do(t, req)
 }
@@ -274,9 +313,10 @@ type manifestJson struct {
 }
 
 type descriptorJson struct {
-	MediaType string `json:"mediaType"`
-	Digest    string `json:"digest"`
-	Size      int    `json:"size"`
+	MediaType string        `json:"mediaType"`
+	Digest    string        `json:"digest"`
+	Size      int           `json:"size"`
+	Platform  *platformJson `json:"platform,omitzero"`
 }
 
 func descriptor(mediaType string, content []byte) descriptorJson {

@@ -2,10 +2,11 @@ package registrylayout
 
 import (
 	"fmt"
-	"path"
 
 	"github.com/distribution/reference"
 	"github.com/opencontainers/go-digest"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 )
 
 func subjectDir(repo string, subject digest.Digest) (string, error) {
@@ -13,14 +14,15 @@ func subjectDir(repo string, subject digest.Digest) (string, error) {
 		return "", err
 	}
 
-	return path.Join(
-		repositoriesRoot, repo, "_referrers", subject.Algorithm().String(), subject.Encoded(),
-	), nil
+	return registrypath.Path{
+		Kind:    registrypath.KindReferrerSubject,
+		Name:    repo,
+		Subject: subject,
+	}.String(), nil
 }
 
 func referrerDir(repo string, subject, referrer digest.Digest) (string, error) {
-	dir, err := subjectDir(repo, subject)
-	if err != nil {
+	if err := validate(repo, subject); err != nil {
 		return "", err
 	}
 
@@ -28,7 +30,12 @@ func referrerDir(repo string, subject, referrer digest.Digest) (string, error) {
 		return "", fmt.Errorf("referrer digest: %w", err)
 	}
 
-	return path.Join(dir, referrer.Algorithm().String(), referrer.Encoded()), nil
+	return registrypath.Path{
+		Kind:    registrypath.KindReferrerDir,
+		Name:    repo,
+		Subject: subject,
+		Digest:  referrer,
+	}.String(), nil
 }
 
 func revisionLinkPath(repo string, dgst digest.Digest) (string, error) {
@@ -36,10 +43,11 @@ func revisionLinkPath(repo string, dgst digest.Digest) (string, error) {
 		return "", err
 	}
 
-	return path.Join(
-		repositoriesRoot, repo, "_manifests", "revisions",
-		dgst.Algorithm().String(), dgst.Encoded(), "link",
-	), nil
+	return registrypath.Path{
+		Kind:   registrypath.KindRevisionLink,
+		Name:   repo,
+		Digest: dgst,
+	}.String(), nil
 }
 
 func tagCurrentLinkPath(repo, tag string) (string, error) {
@@ -53,13 +61,16 @@ func tagCurrentLinkPath(repo, tag string) (string, error) {
 		return "", fmt.Errorf("tag %q: %w", tag, reference.ErrTagInvalidFormat)
 	}
 
-	return path.Join(repositoriesRoot, repo, "_manifests", "tags", tag, "current", "link"), nil
+	return registrypath.Path{
+		Kind: registrypath.KindTagCurrentLink,
+		Name: repo,
+		Tag:  tag,
+	}.String(), nil
 }
 
 // blobDataPath expects a validated digest.
 func blobDataPath(dgst digest.Digest) string {
-	hex := dgst.Encoded()
-	return path.Join(blobsRoot, dgst.Algorithm().String(), hex[:2], hex, "data")
+	return registrypath.Path{Kind: registrypath.KindBlobData, Digest: dgst}.String()
 }
 
 // validate keeps a repository name or digest from escaping the layout once

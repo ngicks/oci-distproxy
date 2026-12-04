@@ -5,7 +5,6 @@ package registrylayout
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,6 +15,8 @@ import (
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 	"github.com/distribution/reference"
 	"github.com/opencontainers/go-digest"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/mediatype"
 )
 
 // Store implements referrers.Index, referrers.ManifestReader and
@@ -157,10 +158,8 @@ func (s *Store) Referrers(
 // it: the repository must link the revision, and the content comes from the
 // shared blob store.
 //
-// The media type is the manifest's mediaType field. The field is optional in
-// OCI manifests, and the registry does not store the Content-Type of the
-// push. A manifest without it is taken as an image index when it has a
-// manifests field and as an image manifest otherwise.
+// The media type comes from mediatype.OfManifest, because the registry does
+// not store the Content-Type of the push.
 func (s *Store) ReadManifest(
 	ctx context.Context,
 	repo string,
@@ -184,12 +183,12 @@ func (s *Store) ReadManifest(
 		)
 	}
 
-	var m mediaTypeFields
-	if err := json.Unmarshal(body, &m); err != nil {
+	mediaType, err := mediatype.OfManifest(body)
+	if err != nil {
 		return "", nil, fmt.Errorf("registrylayout: read manifest %s@%s: %w", repo, dgst, err)
 	}
 
-	return m.resolve(), body, nil
+	return mediaType, body, nil
 }
 
 // ResolveTag returns the digest the tag of repo points at, read from
@@ -209,31 +208,7 @@ func (s *Store) ResolveTag(ctx context.Context, repo, tag string) (digest.Digest
 	return dgst, found, nil
 }
 
-const (
-	repositoriesRoot = "/docker/registry/v2/repositories"
-	blobsRoot        = "/docker/registry/v2/blobs"
-
-	mediaTypeImageIndex    = "application/vnd.oci.image.index.v1+json"
-	mediaTypeImageManifest = "application/vnd.oci.image.manifest.v1+json"
-)
-
 var anchoredTagRegexp = regexp.MustCompile(`^(?:` + reference.TagRegexp.String() + `)$`)
-
-type mediaTypeFields struct {
-	MediaType string          `json:"mediaType"`
-	Manifests json.RawMessage `json:"manifests"`
-}
-
-func (m mediaTypeFields) resolve() string {
-	switch {
-	case m.MediaType != "":
-		return m.MediaType
-	case m.Manifests != nil:
-		return mediaTypeImageIndex
-	default:
-		return mediaTypeImageManifest
-	}
-}
 
 // list returns the child paths of dir, or none when dir does not exist.
 func (s *Store) list(ctx context.Context, dir string) ([]string, error) {

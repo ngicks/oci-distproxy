@@ -255,7 +255,8 @@ type fileState struct {
 
 // snapshot records every regular file under dir by slash-separated relative
 // path. Upload directories hold scratch data that write-once leaves alone,
-// so they are skipped.
+// so they are skipped: _uploads of the registry layout and .uploads of the
+// export layouts.
 func snapshot(t *testing.T, dir string) map[string]fileState {
 	t.Helper()
 
@@ -267,7 +268,7 @@ func snapshot(t *testing.T, dir string) map[string]fileState {
 		}
 
 		if d.IsDir() {
-			if d.Name() == "_uploads" {
+			if d.Name() == "_uploads" || d.Name() == ".uploads" {
 				return filepath.SkipDir
 			}
 

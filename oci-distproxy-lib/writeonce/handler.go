@@ -45,7 +45,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// It is taken after the body is buffered, so a client that stalls its
 	// upload holds no stripe. The hold time is bounded by the tag lookup,
 	// the processing of next and the write of a short response.
-	unlock := h.locks.lock(repo + ":" + ref)
+	unlock := h.locks.Lock(repo + ":" + ref)
 	defer unlock()
 
 	current, found, err := h.tags.ResolveTag(r.Context(), repo, ref)

@@ -7,20 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path"
-	"strings"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
-)
 
-const (
-	// blobsRoot and repositoriesRoot are where the registry keeps blob data
-	// and repositories when its storage has no root directory configured,
-	// which is how the server runs it.
-	blobsRoot        = "/docker/registry/v2/blobs/"
-	repositoriesRoot = "/docker/registry/v2/repositories/"
-
-	uploadsSegment = "_uploads"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 )
 
 // driver holds a stripe of locks only for one check followed by one write,
@@ -39,11 +29,11 @@ func (d *driver) GetContent(ctx context.Context, p string) ([]byte, error) {
 }
 
 func (d *driver) PutContent(ctx context.Context, p string, content []byte) error {
-	if isUpload(p) {
+	if registrypath.IsUpload(p) {
 		return d.inner.PutContent(ctx, p, content)
 	}
 
-	unlock := d.locks.lock(p)
+	unlock := d.locks.Lock(p)
 	defer unlock()
 
 	existing, err := d.inner.GetContent(ctx, p)
@@ -71,11 +61,11 @@ func (d *driver) Writer(
 	p string,
 	appendMode bool,
 ) (storagedriver.FileWriter, error) {
-	if isUpload(p) {
+	if registrypath.IsUpload(p) {
 		return d.inner.Writer(ctx, p, appendMode)
 	}
 
-	unlock := d.locks.lock(p)
+	unlock := d.locks.Lock(p)
 	defer unlock()
 
 	_, err := d.inner.Stat(ctx, p)
@@ -99,18 +89,18 @@ func (d *driver) List(ctx context.Context, p string) ([]string, error) {
 }
 
 func (d *driver) Move(ctx context.Context, sourcePath, destPath string) error {
-	if isUpload(destPath) {
+	if registrypath.IsUpload(destPath) {
 		return d.inner.Move(ctx, sourcePath, destPath)
 	}
 
-	unlock := d.locks.lock(destPath)
+	unlock := d.locks.Lock(destPath)
 	defer unlock()
 
 	_, err := d.inner.Stat(ctx, destPath)
 
 	switch {
 	case err == nil:
-		if isBlobData(destPath) {
+		if registrypath.IsBlobData(destPath) {
 			return nil
 		}
 
@@ -137,30 +127,6 @@ func (d *driver) Walk(
 	options ...func(*storagedriver.WalkOptions),
 ) error {
 	return d.inner.Walk(ctx, p, f, options...)
-}
-
-// isUpload reports whether p lies in the upload directory of a repository.
-// Repository name components cannot start with an underscore, so the first
-// such segment below the repositories root ends the name and names the
-// directory. Later segments may be tags, which can start with an underscore,
-// so a tag named _uploads must not match.
-func isUpload(p string) bool {
-	rest, ok := strings.CutPrefix(p, repositoriesRoot)
-	if !ok {
-		return false
-	}
-
-	for seg := range strings.SplitSeq(rest, "/") {
-		if strings.HasPrefix(seg, "_") {
-			return seg == uploadsSegment
-		}
-	}
-
-	return false
-}
-
-func isBlobData(p string) bool {
-	return strings.HasPrefix(p, blobsRoot) && path.Base(p) == "data"
 }
 
 func isNotFound(err error) bool {

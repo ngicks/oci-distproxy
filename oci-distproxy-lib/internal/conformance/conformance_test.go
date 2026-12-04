@@ -21,6 +21,7 @@ import (
 	"github.com/ngicks/go-fsys-helper/vroot/osfs"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
 )
@@ -40,6 +41,12 @@ var categories = []category{
 	{"content-management", "OCI_TEST_CONTENT_MANAGEMENT"},
 }
 
+// Every layout runs every category on its own stores.
+var layouts = []exportlayout.Layout{
+	exportlayout.Registry,
+	exportlayout.ModifiedOci,
+}
+
 // disabledSkipMarker is part of the skip message the suite gives every spec
 // of a category its environment did not enable.
 const disabledSkipMarker = "check your environment variable settings"
@@ -53,14 +60,18 @@ type category struct {
 func TestConformance(t *testing.T) {
 	bin := suiteBinary(t)
 
-	for _, c := range categories {
-		t.Run(c.name, func(t *testing.T) {
-			runCategory(t, bin, c.env)
+	for _, layout := range layouts {
+		t.Run(string(layout), func(t *testing.T) {
+			for _, c := range categories {
+				t.Run(c.name, func(t *testing.T) {
+					runCategory(t, bin, layout, c.env)
+				})
+			}
 		})
 	}
 }
 
-func runCategory(t *testing.T, bin, enableEnv string) {
+func runCategory(t *testing.T, bin string, layout exportlayout.Layout, enableEnv string) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
@@ -69,7 +80,11 @@ func runCategory(t *testing.T, bin, enableEnv string) {
 		t.Fatalf("osfs.NewFs: %v", err)
 	}
 
-	driver := vrootdriver.New(vroot.Widen(fsys))
+	driver, err := exportlayout.New(vrootdriver.New(vroot.Widen(fsys)), layout)
+	if err != nil {
+		t.Fatalf("exportlayout.New: %v", err)
+	}
+
 	store := registrylayout.New(driver)
 
 	running, err := server.Start(

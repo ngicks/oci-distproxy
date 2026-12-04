@@ -25,7 +25,8 @@ const (
 	tagLink    = repoDir + "/_manifests/tags/v1/current/link"
 	uploadData = repoDir + "/_uploads/id/data"
 	uploadAt   = repoDir + "/_uploads/id/startedat"
-	blobData   = "/docker/registry/v2/blobs/sha256/ab/abcd/data"
+	blobData   = "/docker/registry/v2/blobs/sha256/88/" +
+		"88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589/data"
 )
 
 func TestPutContent(t *testing.T) {

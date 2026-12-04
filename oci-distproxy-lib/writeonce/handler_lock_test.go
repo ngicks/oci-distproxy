@@ -134,11 +134,11 @@ func TestHandlerUnlocksOnPanic(t *testing.T) {
 func tagOnOtherStripe(t *testing.T, locks *stripedLocks, tag string) string {
 	t.Helper()
 
-	held := locks.stripe(lockTestRepo + ":" + tag)
+	held := locks.Stripe(lockTestRepo + ":" + tag)
 
 	for i := range 1000 {
 		other := fmt.Sprintf("other%d", i)
-		if locks.stripe(lockTestRepo+":"+other) != held {
+		if locks.Stripe(lockTestRepo+":"+other) != held {
 			return other
 		}
 	}
