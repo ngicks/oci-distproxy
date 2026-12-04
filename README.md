@@ -147,6 +147,9 @@ A missing config file is no error. Unknown keys produce a warning.
 `store.dir` names the store directory.
 `store.layout` names the layout of the store: `registry`, `modified-oci` or `flat`.
 The server refuses to start on a store that holds another layout than `store.layout`.
+`store.url` names the base URL of a flat store on a plain HTTP file server.
+Any static file server works, for example `python3 -m http.server`.
+It needs `--layout flat` and serves the store read-only.
 
 ```yaml
 store:
@@ -161,6 +164,7 @@ serve:
 | Key | Environment variable | Flag |
 | --- | --- | --- |
 | `store.dir` | `OCI_DISTPROXY_STORE_DIR` | `--dir` |
+| `store.url` | `OCI_DISTPROXY_STORE_URL` | `--url` |
 | `store.layout` | `OCI_DISTPROXY_STORE_LAYOUT` | `--layout` |
 | `serve.addr` | `OCI_DISTPROXY_SERVE_ADDR` | `--addr` |
 | `serve.read_only` | `OCI_DISTPROXY_SERVE_READ_ONLY` | `--read-only` |

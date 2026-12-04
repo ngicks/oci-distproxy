@@ -60,7 +60,7 @@ func openStore(cfg StoreConfig, readOnly bool) (openedStore, error) {
 	case cfg.Tar != "":
 		err = fmt.Errorf("store tar file %q: --tar is not supported yet", cfg.Tar)
 	case cfg.Url != "":
-		err = errors.New("store url: --url is not supported yet")
+		s, err = openUrlStore(cfg.Url, layout)
 	}
 
 	if err != nil {
