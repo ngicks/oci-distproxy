@@ -7,6 +7,7 @@ import (
 
 	"github.com/opencontainers/go-digest"
 
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/exportdriver"
 	rp "github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 )
 
@@ -23,7 +24,7 @@ func (d *driver) list(ctx context.Context, p string, parsed rp.Path) ([]string, 
 
 	switch parsed.Kind {
 	case rp.KindPrefix:
-		return prefixChildren(p), nil
+		return exportdriver.PrefixChildren(p), nil
 	case rp.KindUploads, rp.KindUpload:
 		lp, _ := deletable(parsed)
 
@@ -187,17 +188,4 @@ func (d *driver) listBlobs(ctx context.Context, p rp.Path) ([]string, error) {
 	slices.Sort(out)
 
 	return slices.Compact(out), nil
-}
-
-func prefixChildren(p string) []string {
-	switch p {
-	case "/":
-		return []string{"/docker"}
-	case "/docker":
-		return []string{"/docker/registry"}
-	case "/docker/registry":
-		return []string{rp.Root}
-	default:
-		return []string{rp.BlobsRoot, rp.RepositoriesRoot}
-	}
 }

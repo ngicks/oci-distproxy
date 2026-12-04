@@ -12,29 +12,31 @@ import (
 )
 
 func TestNew(t *testing.T) {
-	fsys, err := osfs.NewFs(t.TempDir())
+	dir := t.TempDir()
+
+	fsys, err := osfs.NewFs(dir)
 	if err != nil {
 		t.Fatalf("osfs.NewFs: %v", err)
 	}
 
 	inner := vrootdriver.New(vroot.Widen(fsys))
 
-	got, err := exportlayout.New(inner, exportlayout.Registry)
-	if err != nil || got != inner {
-		t.Errorf("New(Registry) = %v, %v, want inner", got, err)
+	got, warnings, err := exportlayout.New(t.Context(), inner, exportlayout.Registry)
+	if err != nil || got != inner || warnings != nil {
+		t.Errorf("New(Registry) = %v, %v, %v, want inner", got, warnings, err)
 	}
 
-	got, err = exportlayout.New(inner, exportlayout.ModifiedOci)
-	if err != nil || got.Name() != "modified-oci" {
-		t.Errorf("New(ModifiedOci) = %v, %v, want the modified-oci driver", got, err)
+	for layout, name := range map[exportlayout.Layout]string{
+		exportlayout.ModifiedOci: "modified-oci",
+		exportlayout.Flat:        "flat",
+	} {
+		got, warnings, err := exportlayout.New(t.Context(), inner, layout)
+		if err != nil || warnings != nil || got.Name() != name {
+			t.Errorf("New(%s) = %v, %v, %v, want the %s driver", layout, got, warnings, err, name)
+		}
 	}
 
-	if _, err := exportlayout.New(inner, exportlayout.Flat); err == nil ||
-		!strings.Contains(err.Error(), "not implemented") {
-		t.Errorf("New(Flat): error %v, want one saying not implemented", err)
-	}
-
-	_, err = exportlayout.New(inner, "tarball")
+	_, _, err = exportlayout.New(t.Context(), inner, "tarball")
 	if err == nil {
 		t.Fatal("New(tarball): want an error")
 	}
@@ -43,5 +45,28 @@ func TestNew(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("New(tarball): error %q does not name %q", err, want)
 		}
+	}
+}
+
+func TestNewFlatBrokenStore(t *testing.T) {
+	dir := t.TempDir()
+
+	fsys, err := osfs.NewFs(dir)
+	if err != nil {
+		t.Fatalf("osfs.NewFs: %v", err)
+	}
+
+	inner := vrootdriver.New(vroot.Widen(fsys))
+	if err := inner.PutContent(t.Context(), "/refset.json", []byte("{")); err != nil {
+		t.Fatalf("PutContent: %v", err)
+	}
+
+	_, _, err = exportlayout.New(t.Context(), inner, exportlayout.Flat)
+	if err == nil || !strings.Contains(err.Error(), "flat") ||
+		!strings.Contains(err.Error(), "refset.json") {
+		t.Errorf(
+			"New(Flat) on a broken refset.json: %v, want an error naming flat and refset.json",
+			err,
+		)
 	}
 }

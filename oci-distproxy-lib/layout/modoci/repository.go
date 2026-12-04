@@ -6,6 +6,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/exportdriver"
 	rp "github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 )
 
@@ -73,7 +74,7 @@ func (d *driver) listManifests(ctx context.Context, p rp.Path) ([]string, error)
 func (d *driver) hasRef(ctx context.Context, name string, match func(string) bool) (bool, error) {
 	dirs, err := d.inner.List(ctx, repoDir(name))
 	if err != nil {
-		if isNotFound(err) {
+		if exportdriver.IsNotFound(err) {
 			return false, nil
 		}
 
@@ -87,7 +88,7 @@ func (d *driver) hasRef(ctx context.Context, name string, match func(string) boo
 
 		refs, err := d.inner.List(ctx, dir)
 		if err != nil {
-			if isNotFound(err) {
+			if exportdriver.IsNotFound(err) {
 				continue
 			}
 
@@ -100,7 +101,7 @@ func (d *driver) hasRef(ctx context.Context, name string, match func(string) boo
 				return true, nil
 			}
 
-			if !isNotFound(err) {
+			if !exportdriver.IsNotFound(err) {
 				return false, err
 			}
 		}

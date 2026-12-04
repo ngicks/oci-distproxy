@@ -9,9 +9,8 @@ import (
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 	"github.com/opencontainers/go-digest"
-	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
-	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/mediatype"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/exportdriver"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/ocidir"
 )
@@ -101,17 +100,10 @@ func (d *driver) writeRefLink(ctx context.Context, p registrypath.Path, content 
 		return fmt.Errorf("modoci: write ref %s: read manifest %s: %w", r, blobPath(dgst), err)
 	}
 
-	mediaType, err := mediatype.OfManifest(body)
+	dir, err := exportdriver.NewRefDir(body, dgst, r.tag)
 	if err != nil {
-		return fmt.Errorf("modoci: write ref %s: manifest %s: %w", r, dgst, err)
+		return fmt.Errorf("modoci: write ref %s: %w", r, err)
 	}
-
-	desc := ocispec.Descriptor{MediaType: mediaType, Digest: dgst, Size: int64(len(body))}
-	if r.tag != "" {
-		desc.Annotations = map[string]string{ocispec.AnnotationRefName: r.tag}
-	}
-
-	dir := ocidir.NewV1(desc)
 
 	for _, f := range []struct {
 		path  string
@@ -146,11 +138,11 @@ func (d *driver) deleteRef(ctx context.Context, p registrypath.Path) error {
 	defer unlock()
 
 	err := d.inner.Delete(ctx, r.indexFile())
-	if err != nil && !isNotFound(err) {
+	if err != nil && !exportdriver.IsNotFound(err) {
 		return d.wrapRef("delete", r, p, r.indexFile(), err)
 	}
 
-	if dirErr := d.inner.Delete(ctx, r.dir()); dirErr != nil && !isNotFound(dirErr) {
+	if dirErr := d.inner.Delete(ctx, r.dir()); dirErr != nil && !exportdriver.IsNotFound(dirErr) {
 		return d.wrapRef("delete", r, p, r.dir(), dirErr)
 	}
 
@@ -168,7 +160,7 @@ func (d *driver) refExists(ctx context.Context, r ref) (bool, error) {
 	switch {
 	case err == nil:
 		return true, nil
-	case isNotFound(err):
+	case exportdriver.IsNotFound(err):
 		return false, nil
 	default:
 		return false, fmt.Errorf("modoci: stat ref %s: %s: %w", r, r.indexFile(), err)

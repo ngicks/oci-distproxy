@@ -3,10 +3,12 @@
 package exportlayout
 
 import (
+	"context"
 	"fmt"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/flat"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/modoci"
 )
 
@@ -24,16 +26,30 @@ const (
 )
 
 // New wraps inner with the export driver of layout. Registry returns inner.
-func New(inner storagedriver.StorageDriver, layout Layout) (storagedriver.StorageDriver, error) {
+//
+// The flat layout reads its store when it is built, so New may fail on the
+// content of the store and takes ctx for that read. The warnings report
+// what the store holds that this version does not know, such as unknown
+// keys of refset.json. The server starts despite them.
+func New(
+	ctx context.Context,
+	inner storagedriver.StorageDriver,
+	layout Layout,
+) (driver storagedriver.StorageDriver, warnings []error, err error) {
 	switch layout {
 	case Registry:
-		return inner, nil
+		return inner, nil, nil
 	case ModifiedOci:
-		return modoci.New(inner), nil
+		return modoci.New(inner), nil, nil
 	case Flat:
-		return nil, fmt.Errorf("exportlayout: layout %q is not implemented yet", layout)
+		d, warnings, err := flat.New(ctx, inner)
+		if err != nil {
+			return nil, nil, fmt.Errorf("exportlayout: layout %q: %w", layout, err)
+		}
+
+		return d, warnings, nil
 	default:
-		return nil, fmt.Errorf(
+		return nil, nil, fmt.Errorf(
 			"exportlayout: unknown layout %q, want %q, %q or %q",
 			layout, Registry, ModifiedOci, Flat,
 		)

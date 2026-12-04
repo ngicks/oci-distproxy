@@ -10,9 +10,8 @@ import (
 
 // Paths of the modified-oci layout on the inner driver.
 const (
-	blobsDir   = "/blobs"
-	refsDir    = "/refs"
-	uploadsDir = "/.uploads"
+	blobsDir = "/blobs"
+	refsDir  = "/refs"
 
 	tagDirName       = "_tag"
 	referrersDirName = "_referrers"
@@ -68,10 +67,6 @@ func subjectDir(name string, subject digest.Digest) string {
 
 func referrerFile(name string, subject, referrer digest.Digest) string {
 	return path.Join(subjectDir(name, subject), encodeDigest(referrer))
-}
-
-func uploadPath(name, id, rest string) string {
-	return path.Join(uploadsDir, name, id, rest)
 }
 
 // encodeDigest names a digest in a referrers directory. A sha256 digest is

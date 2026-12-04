@@ -45,6 +45,7 @@ var categories = []category{
 var layouts = []exportlayout.Layout{
 	exportlayout.Registry,
 	exportlayout.ModifiedOci,
+	exportlayout.Flat,
 }
 
 // disabledSkipMarker is part of the skip message the suite gives every spec
@@ -80,7 +81,7 @@ func runCategory(t *testing.T, bin string, layout exportlayout.Layout, enableEnv
 		t.Fatalf("osfs.NewFs: %v", err)
 	}
 
-	driver, err := exportlayout.New(vrootdriver.New(vroot.Widen(fsys)), layout)
+	driver, _, err := exportlayout.New(ctx, vrootdriver.New(vroot.Widen(fsys)), layout)
 	if err != nil {
 		t.Fatalf("exportlayout.New: %v", err)
 	}

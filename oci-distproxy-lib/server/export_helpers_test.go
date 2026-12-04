@@ -9,18 +9,99 @@ import (
 	"strconv"
 	"testing"
 
+	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
+
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrytest"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
 )
 
-func newModociConfig(t *testing.T, dir string, writeOnce bool) server.Config {
+const (
+	ubuntu      = "docker.io/library/ubuntu"
+	app         = "ghcr.io/owner/app"
+	sbomType    = "application/vnd.example.sbom.v1"
+	ociLayoutV1 = `{"imageLayoutVersion":"1.0.0"}`
+	refNameKey  = "org.opencontainers.image.ref.name"
+)
+
+// goldenPush is what the golden tests of the layouts and the tests after
+// them push.
+type goldenPush struct {
+	index registrytest.Index
+	sbom  registrytest.Image
+}
+
+func pushGolden(t *testing.T, baseUrl string) goldenPush {
 	t.Helper()
 
-	exp, err := exportlayout.New(newDriver(t, dir), exportlayout.ModifiedOci)
+	idx := registrytest.NewIndex(t, "golden", "amd64", "arm64")
+	if got := registrytest.PushIndex(t, baseUrl, ubuntu, "24.04", idx); got != idx.ManifestDigest {
+		t.Fatalf("push index: Docker-Content-Digest %q, want %q", got, idx.ManifestDigest)
+	}
+
+	sbom := registrytest.NewArtifactFor(
+		t, "golden-sbom", sbomType, registrytest.MediaTypeImageIndex, idx.Manifest,
+	)
+	pushArtifact(t, baseUrl, ubuntu, sbom)
+
+	return goldenPush{index: idx, sbom: sbom}
+}
+
+// exportCase is an export layout and what the tests need to know of its
+// files.
+type exportCase struct {
+	layout exportlayout.Layout
+	// blobFile returns the slash-separated path of a pool blob in the store.
+	blobFile func(dgst string) string
+	// keepsEmptiedTags tells whether the tags list of a repository whose
+	// last tag was deleted answers 200 with no tags. The other answer is 404,
+	// as for a repository that never had a tag. The modified-oci layout
+	// keeps the emptied _tag directory, and the flat layout keeps no
+	// directory.
+	keepsEmptiedTags bool
+}
+
+var exportCases = []exportCase{
+	{
+		layout:           exportlayout.ModifiedOci,
+		blobFile:         func(dgst string) string { return "blobs/sha256/" + encoded(dgst) },
+		keepsEmptiedTags: true,
+	},
+	{
+		layout:   exportlayout.Flat,
+		blobFile: func(dgst string) string { return "sha256_" + encoded(dgst) },
+	},
+}
+
+// newExportConfig composes the server on an export layout of dir the way
+// the command does.
+func newExportConfig(
+	t *testing.T,
+	dir string,
+	layout exportlayout.Layout,
+	writeOnce bool,
+) server.Config {
+	t.Helper()
+
+	return newExportConfigOn(t, newDriver(t, dir), layout, writeOnce)
+}
+
+func newExportConfigOn(
+	t *testing.T,
+	inner storagedriver.StorageDriver,
+	layout exportlayout.Layout,
+	writeOnce bool,
+) server.Config {
+	t.Helper()
+
+	exp, warnings, err := exportlayout.New(t.Context(), inner, layout)
 	if err != nil {
 		t.Fatalf("exportlayout.New: %v", err)
+	}
+
+	if len(warnings) > 0 {
+		t.Fatalf("exportlayout.New: warnings %v", warnings)
 	}
 
 	store := registrylayout.New(exp)
@@ -32,6 +113,12 @@ func newModociConfig(t *testing.T, dir string, writeOnce bool) server.Config {
 		Tags:      store,
 		WriteOnce: writeOnce,
 	}
+}
+
+func newModociConfig(t *testing.T, dir string, writeOnce bool) server.Config {
+	t.Helper()
+
+	return newExportConfig(t, dir, exportlayout.ModifiedOci, writeOnce)
 }
 
 // startStoppable starts a server that the returned function stops before
@@ -141,5 +228,15 @@ func assertJsonList(t *testing.T, u, key string, want []string) {
 
 	if !slices.Equal(got, want) {
 		t.Errorf("GET %s: %s %v, want %v", u, key, got, want)
+	}
+}
+
+func assertReferrer(t *testing.T, baseUrl string, g goldenPush) {
+	t.Helper()
+
+	got := getReferrers(t, baseUrl, ubuntu, g.index.ManifestDigest)
+	if len(got) != 1 || got[0].Digest != g.sbom.ManifestDigest ||
+		got[0].ArtifactType != sbomType || got[0].Size != int64(len(g.sbom.Manifest)) {
+		t.Errorf("referrers of the index: %+v, want the sbom", got)
 	}
 }

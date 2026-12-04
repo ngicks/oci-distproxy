@@ -5,10 +5,10 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"path"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/exportdriver"
 	rp "github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/stripedlock"
 )
@@ -21,12 +21,12 @@ const driverName = "modified-oci"
 // The driver is safe for concurrent use. It keeps the delete marks of layer
 // links in memory, so every server of one store must share one driver value.
 func New(inner storagedriver.StorageDriver) storagedriver.StorageDriver {
-	return &driver{inner: inner, links: newLayerLinks(), refLocks: stripedlock.New()}
+	return &driver{inner: inner, links: exportdriver.NewLayerLinks(), refLocks: stripedlock.New()}
 }
 
 type driver struct {
 	inner storagedriver.StorageDriver
-	links *layerLinks
+	links *exportdriver.LayerLinks
 	// refLocks serializes the writes and deletes of one ref directory.
 	refLocks *stripedlock.Locks
 }
@@ -210,9 +210,9 @@ func (d *driver) Walk(
 func (d *driver) deleteRepository(ctx context.Context, p rp.Path) error {
 	found := false
 
-	for _, lp := range []string{repoDir(p.Name), path.Join(uploadsDir, p.Name)} {
+	for _, lp := range []string{repoDir(p.Name), exportdriver.RepositoryUploads(p.Name)} {
 		err := d.inner.Delete(ctx, lp)
-		if err != nil && !isNotFound(err) {
+		if err != nil && !exportdriver.IsNotFound(err) {
 			return d.wrap("delete", p, lp, err)
 		}
 
@@ -233,7 +233,7 @@ func passthrough(p rp.Path) (string, bool) {
 	case rp.KindBlobData:
 		return blobPath(p.Digest), true
 	case rp.KindUpload:
-		return uploadPath(p.Name, p.UploadId, p.Rest), true
+		return exportdriver.UploadPath(p.Name, p.UploadId, p.Rest), true
 	case rp.KindReferrerLink:
 		return referrerFile(p.Name, p.Subject, p.Digest), true
 	default:
@@ -248,7 +248,7 @@ func deletable(p rp.Path) (string, bool) {
 	case rp.KindBlobData, rp.KindBlobDir:
 		return blobPath(p.Digest), true
 	case rp.KindUploads:
-		return path.Join(uploadsDir, p.Name), true
+		return exportdriver.RepositoryUploads(p.Name), true
 	case rp.KindReferrerDir:
 		return referrerFile(p.Name, p.Subject, p.Digest), true
 	case rp.KindReferrerSubject:

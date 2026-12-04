@@ -2,10 +2,10 @@ package modoci
 
 import (
 	"context"
-	"slices"
 
 	"github.com/opencontainers/go-digest"
 
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/exportdriver"
 	rp "github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 )
 
@@ -31,35 +31,7 @@ func (d *driver) listReferrers(ctx context.Context, p rp.Path) ([]string, error)
 		return nil, err
 	}
 
-	var out []string
-
-	for _, dgst := range dgsts {
-		c := rp.Path{Name: p.Name, Subject: p.Subject}
-
-		switch p.Kind {
-		case rp.KindReferrers:
-			c.Kind, c.Alg = rp.KindReferrerSubjectAlg, dgst.Algorithm()
-		case rp.KindReferrerSubjectAlg:
-			if dgst.Algorithm() != p.Alg {
-				continue
-			}
-
-			c.Kind, c.Subject = rp.KindReferrerSubject, dgst
-		case rp.KindReferrerSubject:
-			c.Kind, c.Alg = rp.KindReferrerAlg, dgst.Algorithm()
-		default:
-			if dgst.Algorithm() != p.Alg {
-				continue
-			}
-
-			c.Kind, c.Digest = rp.KindReferrerDir, dgst
-		}
-
-		out = append(out, c.String())
-	}
-
-	slices.Sort(out)
-	out = slices.Compact(out)
+	out := exportdriver.ReferrerChildren(p, dgsts)
 
 	// The algorithm directories exist in the registry layout only while
 	// they hold an entry.

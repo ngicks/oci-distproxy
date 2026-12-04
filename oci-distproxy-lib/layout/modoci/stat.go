@@ -7,6 +7,7 @@ import (
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/exportdriver"
 	rp "github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 )
 
@@ -20,12 +21,12 @@ func (d *driver) stat(
 ) (storagedriver.FileInfo, error) {
 	switch parsed.Kind {
 	case rp.KindPrefix:
-		return dirInfo(p, time.Time{}), nil
+		return exportdriver.DirInfo(p, time.Time{}), nil
 	case rp.KindBlobData, rp.KindUpload, rp.KindReferrerLink:
 		lp, _ := passthrough(parsed)
 		return d.statInner(ctx, parsed, lp, false)
 	case rp.KindUploads:
-		return d.statInner(ctx, parsed, path.Join(uploadsDir, parsed.Name), true)
+		return d.statInner(ctx, parsed, exportdriver.RepositoryUploads(parsed.Name), true)
 	case rp.KindBlobDir:
 		return d.statInner(ctx, parsed, blobPath(parsed.Digest), true)
 	case rp.KindReferrerDir:
@@ -56,14 +57,14 @@ func (d *driver) stat(
 			return nil, err
 		}
 
-		return linkInfo(p, parsed.Kind == rp.KindLayerDir, content, fi), nil
+		return exportdriver.LinkInfo(p, parsed.Kind == rp.KindLayerDir, content, fi.ModTime()), nil
 	case rp.KindRevisionLink, rp.KindTagCurrentLink:
 		content, fi, err := d.readRefLink(ctx, parsed)
 		if err != nil {
 			return nil, err
 		}
 
-		return linkInfo(p, false, content, fi), nil
+		return exportdriver.LinkInfo(p, false, content, fi.ModTime()), nil
 	case rp.KindRevisionDir, rp.KindTagDir, rp.KindTagCurrentDir:
 		r := refOf(parsed)
 
@@ -72,7 +73,7 @@ func (d *driver) stat(
 			return nil, d.wrapRef("stat", r, parsed, r.indexFile(), err)
 		}
 
-		return dirInfo(p, fi.ModTime()), nil
+		return exportdriver.DirInfo(p, fi.ModTime()), nil
 	case rp.KindBlobFanout, rp.KindManifests, rp.KindRevisions,
 		rp.KindReferrerSubjectAlg, rp.KindReferrerAlg:
 		// These directories exist in the registry layout once they hold an
@@ -86,7 +87,7 @@ func (d *driver) stat(
 			return nil, d.notFound(parsed)
 		}
 
-		return dirInfo(p, time.Time{}), nil
+		return exportdriver.DirInfo(p, time.Time{}), nil
 	default:
 		return nil, storagedriver.PathNotFoundError{Path: p, DriverName: driverName}
 	}
@@ -106,7 +107,7 @@ func (d *driver) statInner(
 	}
 
 	if asDir {
-		return dirInfo(p.String(), fi.ModTime()), nil
+		return exportdriver.DirInfo(p.String(), fi.ModTime()), nil
 	}
 
 	return storagedriver.FileInfoInternal{FileInfoFields: storagedriver.FileInfoFields{
@@ -115,31 +116,4 @@ func (d *driver) statInner(
 		ModTime: fi.ModTime(),
 		IsDir:   fi.IsDir(),
 	}}, nil
-}
-
-func dirInfo(p string, modTime time.Time) storagedriver.FileInfo {
-	return storagedriver.FileInfoInternal{FileInfoFields: storagedriver.FileInfoFields{
-		Path:    p,
-		ModTime: modTime,
-		IsDir:   true,
-	}}
-}
-
-// linkInfo describes a link file of the registry whose content the layout
-// synthesizes from the layout file fi.
-func linkInfo(
-	p string,
-	asDir bool,
-	content []byte,
-	fi storagedriver.FileInfo,
-) storagedriver.FileInfo {
-	if asDir {
-		return dirInfo(p, fi.ModTime())
-	}
-
-	return storagedriver.FileInfoInternal{FileInfoFields: storagedriver.FileInfoFields{
-		Path:    p,
-		Size:    int64(len(content)),
-		ModTime: fi.ModTime(),
-	}}
 }

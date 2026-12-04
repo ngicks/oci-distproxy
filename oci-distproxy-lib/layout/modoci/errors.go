@@ -6,6 +6,7 @@ import (
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/exportdriver"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 )
 
@@ -19,7 +20,7 @@ func (d *driver) notFound(p registrypath.Path) error {
 // the registry path p. The error types the registry type-switches on stay
 // bare and name p.
 func (d *driver) wrap(op string, p registrypath.Path, layoutPath string, err error) error {
-	if isNotFound(err) {
+	if exportdriver.IsNotFound(err) {
 		return d.notFound(p)
 	}
 
@@ -42,7 +43,7 @@ func (d *driver) wrapRef(
 	layoutPath string,
 	err error,
 ) error {
-	if isNotFound(err) {
+	if exportdriver.IsNotFound(err) {
 		return d.notFound(p)
 	}
 
@@ -51,9 +52,4 @@ func (d *driver) wrapRef(
 
 func unsupported(op, p string) error {
 	return fmt.Errorf("modoci: %s %q: the modified-oci layout has no such path", op, p)
-}
-
-func isNotFound(err error) bool {
-	_, ok := errors.AsType[storagedriver.PathNotFoundError](err)
-	return ok
 }
