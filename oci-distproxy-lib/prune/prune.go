@@ -11,7 +11,9 @@
 // A plan keeps whatever prune cannot interpret. NewPlan fails instead of
 // guessing when a ref, a referrer or a manifest reachable from them cannot
 // be decoded, when the store holds entries of an unknown kind where refs
-// live, or when the directory holds the files of another layout.
+// live, when the directory holds the files of another layout, or when a
+// ref, a referrer or a manifest names a blob by a digest of another
+// algorithm than sha256 that the pool lacks.
 //
 // A store with blobs and no refs at all is what an interrupted first push
 // leaves. Its plan lists every pool blob as floating.
@@ -22,9 +24,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
+	"github.com/opencontainers/go-digest"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 )
@@ -38,7 +42,7 @@ type Item struct {
 // Plan lists the files Apply removes. Every slice is sorted by path.
 type Plan struct {
 	Blobs     []Item // pool blobs no ref reaches
-	Uploads   []Item // everything under .uploads
+	Uploads   []Item // files of uploads under .uploads
 	Temporary []Item // leftovers of interrupted atomic writes
 }
 
@@ -51,7 +55,9 @@ type Plan struct {
 // layers of a manifest. The subject of a manifest is not reachable through
 // it, because a referrer does not own its subject. A blob that a manifest
 // names but the pool lacks is skipped, because a store may hold a subset of
-// the platforms of an index.
+// the platforms of an index. A missing blob named by a digest of another
+// algorithm than sha256 fails the plan instead, because the pool may hold it
+// under its sha256 digest.
 func NewPlan(
 	ctx context.Context,
 	inner storagedriver.StorageDriver,
@@ -81,6 +87,10 @@ func NewPlan(
 	}
 
 	if err != nil {
+		return Plan{}, err
+	}
+
+	if err := s.refuseAliases(); err != nil {
 		return Plan{}, err
 	}
 
@@ -115,6 +125,34 @@ func (s *scan) plan() Plan {
 	}
 
 	return p
+}
+
+// refuseAliases fails when a reachable digest of another algorithm than
+// the canonical one is missing from the pool. The registry stores an upload
+// under its canonical digest and keeps the other digest as an alias in
+// memory only. The pool file of such a digest is reachable, but no file name
+// tells which one it is.
+func (s *scan) refuseAliases() error {
+	pool := make(map[digest.Digest]struct{}, len(s.pool))
+	for _, b := range s.pool {
+		pool[b.digest] = struct{}{}
+	}
+
+	for _, dgst := range slices.Sorted(maps.Keys(s.reach.reachable)) {
+		if dgst.Algorithm() == digest.Canonical {
+			continue
+		}
+
+		if _, ok := pool[dgst]; !ok {
+			return fmt.Errorf(
+				"prune: the store names %s, which the pool lacks: the pool may hold it "+
+					"under its %s digest, which prune cannot tell",
+				dgst, digest.Canonical,
+			)
+		}
+	}
+
+	return nil
 }
 
 // errNeedsDirectory wraps the error of a store that cannot list, such as a

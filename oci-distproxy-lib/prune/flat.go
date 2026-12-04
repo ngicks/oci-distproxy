@@ -40,12 +40,19 @@ func (s *scan) flat(ctx context.Context) error {
 	hasRefSet := false
 
 	for _, e := range entries {
-		if s.addTemporary(e, isFlatTarget) || e.isDir {
+		if e.path == flatRefSet {
+			// The layout driver fails to read such a store. Skipping the
+			// entry would take every blob as floating.
+			if e.isDir {
+				return fmt.Errorf("prune: %s is a directory", flatRefSet)
+			}
+
+			hasRefSet = true
+
 			continue
 		}
 
-		if e.path == flatRefSet {
-			hasRefSet = true
+		if s.addTemporary(e, isFlatTarget) || e.isDir {
 			continue
 		}
 

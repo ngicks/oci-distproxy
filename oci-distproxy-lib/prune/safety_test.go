@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -76,6 +78,47 @@ func TestNewPlanRefusesUnknownRefDirectory(t *testing.T) {
 	writeFile(t, dir, "refs/"+ubuntu+"/_future/x/index.json", []byte("{}"))
 
 	assertRefused(t, dir, exportlayout.ModifiedOci, "_future")
+}
+
+func TestNewPlanRefusesRefNameOutsideAlphabet(t *testing.T) {
+	for _, tc := range []struct{ name, from, to string }{
+		{"tag", "refs/" + ubuntu + "/_tag/solo", "refs/" + ubuntu + "/_tag/so+lo"},
+		{"repository", "refs/" + ubuntu, "refs/docker.io/library/ubu+ntu"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+
+			baseUrl, stop := startServer(t, dir, exportlayout.ModifiedOci, true)
+			pushFixture(t, baseUrl)
+			stop()
+
+			err := os.Rename(
+				filepath.Join(dir, filepath.FromSlash(tc.from)),
+				filepath.Join(dir, filepath.FromSlash(tc.to)),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			assertRefused(t, dir, exportlayout.ModifiedOci, "+")
+		})
+	}
+}
+
+func TestNewPlanRefusesRefSetDirectory(t *testing.T) {
+	dir := t.TempDir()
+
+	baseUrl, stop := startServer(t, dir, exportlayout.Flat, true)
+	pushFixture(t, baseUrl)
+	stop()
+
+	if err := os.Remove(filepath.Join(dir, "refset.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	writeFile(t, dir, "refset.json/x", []byte("x"))
+
+	assertRefused(t, dir, exportlayout.Flat, "/refset.json")
 }
 
 func TestNewPlanNeedsList(t *testing.T) {
@@ -187,4 +230,47 @@ type noListDriver struct {
 
 func (noListDriver) List(context.Context, string) ([]string, error) {
 	return nil, storagedriver.ErrUnsupportedMethod{DriverName: "nolist"}
+}
+
+// TestNewPlanSymlinkBelowUploads checks a symbolic link below .uploads that
+// points at the pool. The driver follows it, and the files it shows are no
+// upload files, so the plan lists none of them.
+func TestNewPlanSymlinkBelowUploads(t *testing.T) {
+	for _, c := range layoutCases {
+		t.Run(string(c.layout), func(t *testing.T) {
+			dir := t.TempDir()
+
+			baseUrl, stop := startServer(t, dir, c.layout, true)
+			pushFixture(t, baseUrl)
+			stop()
+
+			target := "../blobs/sha256"
+			if c.layout == exportlayout.Flat {
+				target = "../refset.json"
+			}
+
+			if err := os.MkdirAll(filepath.Join(dir, ".uploads", "repo"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, link := range []string{"pool", "repo/id"} {
+				err := os.Symlink(
+					filepath.Join(strings.Repeat("../", strings.Count(link, "/")), target),
+					filepath.Join(dir, ".uploads", filepath.FromSlash(link)),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			plan, err := prune.NewPlan(t.Context(), newDriver(t, dir), c.layout)
+			if err != nil {
+				t.Fatalf("NewPlan: %v", err)
+			}
+
+			if len(plan.Uploads) != 0 {
+				t.Errorf("Uploads = %v, want none", plan.Uploads)
+			}
+		})
+	}
 }

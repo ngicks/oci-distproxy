@@ -18,9 +18,10 @@ import (
 // NewPlan scanned. No server may run on the store.
 //
 // Apply checks every item before it removes any. An item outside the area
-// its slice covers fails the whole plan: Blobs takes pool blob names, Uploads
-// takes paths below .uploads, and Temporary takes temporary files of atomic
-// writes and the oci-layout of a modified-oci ref without index.json.
+// its slice covers fails the whole plan: Blobs takes pool blob names,
+// Uploads takes the files of uploads below .uploads, and Temporary takes
+// temporary files of atomic writes and the oci-layout of a modified-oci ref
+// without index.json.
 //
 // Apply then removes the items, an item already gone included. A failed
 // removal does not stop the others, because each item stands alone and a
@@ -87,6 +88,10 @@ func checkBlob(ctx context.Context, inner storagedriver.StorageDriver, p string)
 func checkUpload(ctx context.Context, inner storagedriver.StorageDriver, p string) error {
 	if !isClean(p) || !strings.HasPrefix(p, exportdriver.UploadsDir+"/") {
 		return fmt.Errorf("not below %s", exportdriver.UploadsDir)
+	}
+
+	if !isUploadFile(p) {
+		return errors.New("not a file an upload writes")
 	}
 
 	return checkFile(ctx, inner, p)

@@ -31,7 +31,30 @@ type poolBlob struct {
 
 // list returns the children of dir with their kind and size. A missing dir
 // has no children.
+//
+// The driver refuses a path outside its alphabet. No name the layouts write
+// falls outside it, so such an entry is neither listed nor read.
 func list(ctx context.Context, inner storagedriver.StorageDriver, dir string) ([]entry, error) {
+	return listEntries(ctx, inner, dir, false)
+}
+
+// listRefArea is list for a directory that holds refs. It fails on an entry
+// outside the alphabet of the driver. Such an entry may still be a ref that
+// skopeo reads, and leaving it out would take its blobs as floating.
+func listRefArea(
+	ctx context.Context,
+	inner storagedriver.StorageDriver,
+	dir string,
+) ([]entry, error) {
+	return listEntries(ctx, inner, dir, true)
+}
+
+func listEntries(
+	ctx context.Context,
+	inner storagedriver.StorageDriver,
+	dir string,
+	refuseForeign bool,
+) ([]entry, error) {
 	paths, err := inner.List(ctx, dir)
 
 	switch {
@@ -53,9 +76,13 @@ func list(ctx context.Context, inner storagedriver.StorageDriver, dir string) ([
 			return nil, err
 		}
 
-		// The driver refuses a path outside its alphabet. No name the layouts
-		// write falls outside it, so such an entry is neither listed nor read.
 		if !storagedriver.PathRegexp.MatchString(p) {
+			if refuseForeign {
+				return nil, fmt.Errorf(
+					"prune: %q in the refs of the store has a name the layout never writes", p,
+				)
+			}
+
 			continue
 		}
 
@@ -110,12 +137,39 @@ func refuseMarkers(
 // registryRoot marks a store of the registry layout.
 const registryRoot = "/docker/registry/v2"
 
-// scanUploads lists every file below the uploads directory.
+// scanUploads lists the files below the uploads directory that an upload
+// writes. Other files are left alone. The inner driver follows symbolic
+// links, so a link below .uploads would otherwise list the pool or the refs
+// it points at as uploads.
 func (s *scan) scanUploads(ctx context.Context) error {
 	return s.walkFiles(ctx, exportdriver.UploadsDir, func(e entry) {
-		s.uploads = append(s.uploads, Item{Path: e.path, Size: e.size})
+		if isUploadFile(e.path) {
+			s.uploads = append(s.uploads, Item{Path: e.path, Size: e.size})
+		}
 	})
 }
+
+// isUploadFile reports whether p names a file the registry writes in an
+// upload directory: data, startedat, hashstates/<alg>/<offset>, or a
+// temporary file of an atomic write of one of them.
+func isUploadFile(p string) bool {
+	rest, ok := strings.CutPrefix(p, exportdriver.UploadsDir+"/")
+	if !ok {
+		return false
+	}
+
+	if target, ok := tempTarget(path.Base(rest)); ok {
+		rest = path.Join(path.Dir(rest), target)
+	}
+
+	return uploadFileRegexp.MatchString(rest)
+}
+
+// uploadFileRegexp matches <name>/<id>/<file> below .uploads. The name has
+// at least one segment.
+var uploadFileRegexp = regexp.MustCompile(
+	`^(?:[^/]+/)+[^/]+/(?:data|startedat|hashstates/[a-z0-9]+/[0-9]+)$`,
+)
 
 func (s *scan) walkFiles(ctx context.Context, dir string, f func(entry)) error {
 	entries, err := list(ctx, s.inner, dir)

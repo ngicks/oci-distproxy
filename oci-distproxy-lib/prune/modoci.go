@@ -94,7 +94,7 @@ func (s *scan) modociPool(ctx context.Context) error {
 // directory of the layout. An unknown one may hold refs of a newer version,
 // and ignoring it could prune their blobs.
 func (s *scan) modociRefs(ctx context.Context, dir string) error {
-	entries, err := list(ctx, s.inner, dir)
+	entries, err := listRefArea(ctx, s.inner, dir)
 	if err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func (s *scan) modociRefs(ctx context.Context, dir string) error {
 // is set. A directory of _<alg> whose name is no digest is no ref, and the
 // layout driver never reads it.
 func (s *scan) modociRefDirs(ctx context.Context, dir string, alg digest.Algorithm) error {
-	entries, err := list(ctx, s.inner, dir)
+	entries, err := listRefArea(ctx, s.inner, dir)
 	if err != nil {
 		return err
 	}
