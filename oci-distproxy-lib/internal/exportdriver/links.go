@@ -6,24 +6,21 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// LayerLinks holds what an export layout keeps of the layer links of the
-// registry.
+// LayerLinks holds the delete marks of the layer links of the registry.
 //
 // An export layout stores no layer link. A blob counts as present in every
-// repository once it is in the pool, so a client that repeats an interrupted
-// push finds the stored blobs, also after a restart. A blob delete through a
-// repository only marks the blob deleted for that repository, because the
-// pool file may belong to other repositories.
+// repository once the pool holds a file of its digest, so a client that
+// repeats an interrupted push finds the stored blobs, also after a restart.
+// A blob delete through a repository only marks the digest deleted for that
+// repository, because the pool file may belong to other repositories.
 //
-// An upload with a digest of another algorithm than the canonical one gets a
-// link that points at the canonical digest. Such an alias stays in memory.
+// A mark belongs to one digest. The pool may hold the same bytes under two
+// digests, and a delete by one leaves the other present.
 //
-// Both maps are lost on restart: a deleted blob reappears and an alias
-// digest is unknown until the blob is uploaded again.
+// The marks are lost on restart, and a deleted blob reappears.
 type LayerLinks struct {
 	mu      sync.Mutex
 	deleted map[layerKey]struct{}
-	aliases map[digest.Digest]digest.Digest
 }
 
 type layerKey struct {
@@ -32,40 +29,25 @@ type layerKey struct {
 }
 
 func NewLayerLinks() *LayerLinks {
-	return &LayerLinks{
-		deleted: map[layerKey]struct{}{},
-		aliases: map[digest.Digest]digest.Digest{},
-	}
+	return &LayerLinks{deleted: map[layerKey]struct{}{}}
 }
 
-// Target returns the digest the link of dgst in name points at. ok is false
-// when the repository has deleted it.
-func (l *LayerLinks) Target(name string, dgst digest.Digest) (digest.Digest, bool) {
+// Deleted reports whether the repository name has deleted dgst.
+func (l *LayerLinks) Deleted(name string, dgst digest.Digest) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if _, ok := l.deleted[layerKey{name, dgst}]; ok {
-		return "", false
-	}
+	_, ok := l.deleted[layerKey{name, dgst}]
 
-	if target, ok := l.aliases[dgst]; ok {
-		return target, true
-	}
-
-	return dgst, true
+	return ok
 }
 
-// Link clears the delete mark of dgst in name and records target as its
-// alias when the two differ.
-func (l *LayerLinks) Link(name string, dgst, target digest.Digest) {
+// Link clears the delete mark of dgst in name.
+func (l *LayerLinks) Link(name string, dgst digest.Digest) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	delete(l.deleted, layerKey{name, dgst})
-
-	if target != dgst {
-		l.aliases[dgst] = target
-	}
 }
 
 func (l *LayerLinks) MarkDeleted(name string, dgst digest.Digest) {

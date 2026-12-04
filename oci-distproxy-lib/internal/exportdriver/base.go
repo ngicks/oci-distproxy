@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 	"github.com/opencontainers/go-digest"
 
 	rp "github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/stripedlock"
 )
 
 // Base holds what the drivers of the export layouts do alike: the layer
-// links and the translation of the errors of the inner driver.
+// links, the second pool file of a blob uploaded by another digest than its
+// canonical one, and the translation of the errors of the inner driver.
 type Base struct {
 	Inner storagedriver.StorageDriver
 	Links *LayerLinks
@@ -23,6 +26,29 @@ type Base struct {
 	Prefix string
 	// BlobPath returns the path of a pool blob on Inner.
 	BlobPath func(digest.Digest) string
+	Logger   *slog.Logger
+	// aliasLocks serializes the second pool files of one digest, so that
+	// concurrent uploads copy and warn once.
+	aliasLocks *stripedlock.Locks
+}
+
+// NewBase returns the Base of a driver named driverName that stores the pool
+// blob of a digest at blobPath(digest) on inner.
+func NewBase(
+	inner storagedriver.StorageDriver,
+	driverName, prefix string,
+	blobPath func(digest.Digest) string,
+	opts Options,
+) Base {
+	return Base{
+		Inner:      inner,
+		Links:      NewLayerLinks(),
+		DriverName: driverName,
+		Prefix:     prefix,
+		BlobPath:   blobPath,
+		Logger:     opts.Logger,
+		aliasLocks: stripedlock.New(),
+	}
 }
 
 // NotFound reports a missing registry path. The registry type-switches on
@@ -76,35 +102,47 @@ func (b Base) StatInner(
 }
 
 // ReadLayerLink returns the content of a layer link and the pool file that
-// makes it present.
+// makes it present. The content is the digest of the link itself, because
+// the pool holds every linked blob under the digest of its link.
 func (b Base) ReadLayerLink(
 	ctx context.Context,
 	p rp.Path,
 ) ([]byte, storagedriver.FileInfo, error) {
-	target, ok := b.Links.Target(p.Name, p.Digest)
-	if !ok {
+	if b.Links.Deleted(p.Name, p.Digest) {
 		return nil, nil, b.NotFound(p)
 	}
 
-	fi, err := b.Inner.Stat(ctx, b.BlobPath(target))
+	lp := b.BlobPath(p.Digest)
+
+	fi, err := b.Inner.Stat(ctx, lp)
 	if err != nil {
-		return nil, nil, b.Wrap("read layer link", p, b.BlobPath(target), err)
+		return nil, nil, b.Wrap("read layer link", p, lp, err)
 	}
 
 	if fi.IsDir() {
 		return nil, nil, b.NotFound(p)
 	}
 
-	return []byte(target.String()), fi, nil
+	return []byte(p.Digest.String()), fi, nil
 }
 
-func (b Base) WriteLayerLink(p rp.Path, content []byte) error {
+// WriteLayerLink clears the delete mark of the link. A link whose content
+// names another digest than its own is the alias link of an upload by a
+// non-canonical digest, and the pool gets a second file of the blob under
+// the digest of the link.
+func (b Base) WriteLayerLink(ctx context.Context, p rp.Path, content []byte) error {
 	target, err := digest.Parse(string(content))
 	if err != nil {
 		return fmt.Errorf("%s: write layer link of %s@%s: %w", b.Prefix, p.Name, p.Digest, err)
 	}
 
-	b.Links.Link(p.Name, p.Digest, target)
+	if target != p.Digest {
+		if err := b.storeAlias(ctx, p, target); err != nil {
+			return err
+		}
+	}
+
+	b.Links.Link(p.Name, p.Digest)
 
 	return nil
 }

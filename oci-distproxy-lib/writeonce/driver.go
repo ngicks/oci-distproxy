@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
+	"github.com/opencontainers/go-digest"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 )
@@ -40,7 +41,7 @@ func (d *driver) PutContent(ctx context.Context, p string, content []byte) error
 
 	switch {
 	case err == nil:
-		if bytes.Equal(existing, content) {
+		if bytes.Equal(existing, content) || isSelfLayerLink(p, existing) {
 			return nil
 		}
 
@@ -127,6 +128,22 @@ func (d *driver) Walk(
 	options ...func(*storagedriver.WalkOptions),
 ) error {
 	return d.inner.Walk(ctx, p, f, options...)
+}
+
+// isSelfLayerLink reports whether p is the layer link of a non-canonical
+// digest whose content existing names that digest itself. An export layout
+// stores a blob uploaded by a non-canonical digest under that digest too and
+// reads its link so. The registry writes the canonical digest into the link
+// on a repeated upload, and both name blobs that the registry verified
+// against the digest of the link, so the existing link already says what the
+// write would. A canonical link always names its own digest, so it stays
+// under the plain comparison.
+func isSelfLayerLink(p string, existing []byte) bool {
+	parsed := registrypath.Parse(p)
+
+	return parsed.Kind == registrypath.KindLayerLink &&
+		parsed.Digest.Algorithm() != digest.Canonical &&
+		string(existing) == parsed.Digest.String()
 }
 
 func isNotFound(err error) bool {

@@ -17,6 +17,20 @@
 //
 // A store with blobs and no refs at all is what an interrupted first push
 // leaves. Its plan lists every pool blob as floating.
+//
+// The export layouts store a blob uploaded by a digest of another algorithm
+// than sha256 under that digest and under its sha256 digest. Reachability
+// works on file names, so a manifest that names such a blob by the other
+// digest reaches that file only. Its sha256 twin is floating unless a
+// manifest names it by sha256 too. The plan lists the twin, and removing it
+// keeps the image servable by the digest its manifest uses. The registry
+// needs the sha256 file only while the upload completes.
+//
+// Earlier versions kept the other digest in memory only, and a store they
+// wrote holds such a blob under its sha256 digest alone. Pruning it would
+// remove the blob the manifest names, so NewPlan refuses a store in which a
+// reachable digest of another algorithm is missing from the pool. Pushing
+// the image again with this version stores the missing file.
 package prune
 
 import (
@@ -56,8 +70,8 @@ type Plan struct {
 // it, because a referrer does not own its subject. A blob that a manifest
 // names but the pool lacks is skipped, because a store may hold a subset of
 // the platforms of an index. A missing blob named by a digest of another
-// algorithm than sha256 fails the plan instead, because the pool may hold it
-// under its sha256 digest.
+// algorithm than sha256 fails the plan instead, because a store of an
+// earlier version may hold it under its sha256 digest.
 func NewPlan(
 	ctx context.Context,
 	inner storagedriver.StorageDriver,
@@ -128,9 +142,9 @@ func (s *scan) plan() Plan {
 }
 
 // refuseAliases fails when a reachable digest of another algorithm than
-// the canonical one is missing from the pool. The registry stores an upload
-// under its canonical digest and keeps the other digest as an alias in
-// memory only. The pool file of such a digest is reachable, but no file name
+// the canonical one is missing from the pool. An earlier version stored such
+// an upload under its canonical digest only and kept the other digest in
+// memory. The pool file of such a digest is reachable, but no file name
 // tells which one it is.
 func (s *scan) refuseAliases() error {
 	pool := make(map[digest.Digest]struct{}, len(s.pool))
@@ -145,9 +159,11 @@ func (s *scan) refuseAliases() error {
 
 		if _, ok := pool[dgst]; !ok {
 			return fmt.Errorf(
-				"prune: the store names %s, which the pool lacks: the pool may hold it "+
-					"under its %s digest, which prune cannot tell",
-				dgst, digest.Canonical,
+				"prune: the store names %s and the pool has no file of it. An earlier "+
+					"version may have stored the blob under its %s digest only, and "+
+					"pruning could remove it: push the images that name %s again with "+
+					"this version, which stores the blob under both digests, then prune",
+				dgst, digest.Canonical, dgst,
 			)
 		}
 	}

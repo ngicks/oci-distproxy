@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
@@ -20,18 +21,23 @@ const driverName = "modified-oci"
 //
 // The driver is safe for concurrent use. It keeps the delete marks of layer
 // links in memory, so every server of one store must share one driver value.
-func New(inner storagedriver.StorageDriver) storagedriver.StorageDriver {
+func New(inner storagedriver.StorageDriver, opts ...Option) storagedriver.StorageDriver {
 	return &driver{
 		inner: inner,
-		base: exportdriver.Base{
-			Inner:      inner,
-			Links:      exportdriver.NewLayerLinks(),
-			DriverName: driverName,
-			Prefix:     "modoci",
-			BlobPath:   blobPath,
-		},
+		base: exportdriver.NewBase(
+			inner, driverName, "modoci", blobPath, exportdriver.NewOptions(opts...),
+		),
 		refLocks: stripedlock.New(),
 	}
+}
+
+// Option configures the driver.
+type Option = exportdriver.Option
+
+// WithLogger sets the logger of the warnings of the driver. Nil discards
+// them.
+func WithLogger(l *slog.Logger) Option {
+	return exportdriver.WithLogger(l)
 }
 
 type driver struct {
@@ -75,7 +81,7 @@ func (d *driver) PutContent(ctx context.Context, p string, content []byte) error
 
 	switch parsed.Kind {
 	case rp.KindLayerLink:
-		return d.base.WriteLayerLink(parsed, content)
+		return d.base.WriteLayerLink(ctx, parsed, content)
 	case rp.KindRevisionLink, rp.KindTagCurrentLink:
 		return d.writeRefLink(ctx, parsed, content)
 	case rp.KindTagIndex:

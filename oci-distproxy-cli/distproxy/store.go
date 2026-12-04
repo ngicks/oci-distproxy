@@ -76,9 +76,10 @@ func openStore(cfg StoreConfig, readOnly bool) (openedStore, error) {
 // configured layout. It refuses a store that holds another layout, because
 // the export driver would read nothing of it and write a second layout
 // beside it. The warnings report content of the store the export driver
-// does not know.
+// does not know. opts configure the export driver.
 func (s openedStore) exportDriver(
 	ctx context.Context,
+	opts ...exportlayout.Option,
 ) (storagedriver.StorageDriver, []error, error) {
 	detected, ok, err := exportlayout.Detect(ctx, s.inner)
 	if err != nil {
@@ -89,7 +90,7 @@ func (s openedStore) exportDriver(
 		return nil, nil, s.layoutMismatch(detected)
 	}
 
-	d, warnings, err := exportlayout.New(ctx, s.inner, s.layout)
+	d, warnings, err := exportlayout.New(ctx, s.inner, s.layout, opts...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", s.location, err)
 	}

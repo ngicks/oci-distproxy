@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
@@ -31,6 +32,7 @@ const driverName = "flat"
 func New(
 	ctx context.Context,
 	inner storagedriver.StorageDriver,
+	opts ...Option,
 ) (storagedriver.StorageDriver, []error, error) {
 	s, warnings, err := loadState(ctx, inner)
 	if err != nil {
@@ -39,17 +41,22 @@ func New(
 
 	d := &driver{
 		inner: inner,
-		base: exportdriver.Base{
-			Inner:      inner,
-			Links:      exportdriver.NewLayerLinks(),
-			DriverName: driverName,
-			Prefix:     "flat",
-			BlobPath:   blobPath,
-		},
+		base: exportdriver.NewBase(
+			inner, driverName, "flat", blobPath, exportdriver.NewOptions(opts...),
+		),
 		state: s,
 	}
 
 	return d, warnings, nil
+}
+
+// Option configures the driver.
+type Option = exportdriver.Option
+
+// WithLogger sets the logger of the warnings of the driver. Nil discards
+// them.
+func WithLogger(l *slog.Logger) Option {
+	return exportdriver.WithLogger(l)
 }
 
 type driver struct {
@@ -93,7 +100,7 @@ func (d *driver) PutContent(ctx context.Context, p string, content []byte) error
 
 	switch parsed.Kind {
 	case rp.KindLayerLink:
-		return d.base.WriteLayerLink(parsed, content)
+		return d.base.WriteLayerLink(ctx, parsed, content)
 	case rp.KindRevisionLink, rp.KindTagCurrentLink:
 		return d.writeRefLink(ctx, parsed, content)
 	case rp.KindReferrerLink:

@@ -14,6 +14,11 @@
 //	  refs/<name>/_referrers/<subject>/<referrer>
 //	  .uploads/<name>/<id>/{data,startedat,hashstates/<alg>/<offset>}
 //
+// blobs/<alg>/<hex> holds every blob. The pool may hold the same bytes under
+// several digests. A blob uploaded by a digest of another algorithm than
+// sha256 is stored under that digest and under its sha256 digest, and the
+// store keeps no other record of the pair.
+//
 // Each ref directory is an OCI image layout directory without blobs. Its
 // index.json holds one descriptor of the manifest. A tag directory annotates
 // it with org.opencontainers.image.ref.name. skopeo reads a ref directory
@@ -30,10 +35,14 @@
 // The registry paths translate as follows:
 //
 //   - Blob data is blobs/<alg>/<hex>.
-//   - A layer link reads as the digest when the pool holds the blob and the
-//     repository has not deleted it. A write clears the delete mark of the
-//     repository. A delete marks the blob deleted for the repository, in
-//     memory. The pool file stays.
+//   - A layer link reads as its own digest when the pool holds a file of
+//     that digest and the repository has not deleted it. A write clears the
+//     delete mark of the repository. A link whose content names another
+//     digest comes from an upload by a non-canonical digest. Its write
+//     copies the pool file of the content digest to the file of the link
+//     digest, unless that file exists, and logs a warning. A delete marks
+//     the digest deleted for the repository, in memory. The pool file stays,
+//     and the other digest of the same bytes stays present.
 //   - A revision link reads as the digest of refs/<name>/_<alg>/<hex>. A
 //     write writes the ref directory. A delete of the link or of its
 //     directory removes the ref directory.
@@ -57,7 +66,10 @@
 // a ref of an unknown imageLayoutVersion fails the request that reads it
 // with an error naming the ref and the version.
 //
-// Link reads return exactly the digest text the registry writes. A repeated
-// push through the write-once driver therefore finds identical content and
-// writes no file of the store.
+// Link reads return exactly the digest text the registry writes, except for
+// the alias link of an upload by a non-canonical digest. That link reads as
+// its own digest, and the registry writes the canonical digest into it. The
+// write-once driver accepts such a write onto a link of its own
+// non-canonical digest. A repeated push through the write-once driver
+// therefore writes no file of the store.
 package modoci

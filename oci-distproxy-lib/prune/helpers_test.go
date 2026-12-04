@@ -32,7 +32,8 @@ const (
 	tempSuffix = ".ABCDEFGHIJKLMNOPQRSTUVWXYZ.tmp"
 )
 
-// layoutCase is an export layout and the name of a pool blob in it.
+// layoutCase is an export layout and the name of a pool blob of a digest
+// of any algorithm in it.
 type layoutCase struct {
 	layout   exportlayout.Layout
 	blobPath func(dgst string) string
@@ -41,11 +42,11 @@ type layoutCase struct {
 var layoutCases = []layoutCase{
 	{
 		layout:   exportlayout.ModifiedOci,
-		blobPath: func(dgst string) string { return "/blobs/sha256/" + hexOf(dgst) },
+		blobPath: func(dgst string) string { return "/blobs/" + strings.Replace(dgst, ":", "/", 1) },
 	},
 	{
 		layout:   exportlayout.Flat,
-		blobPath: func(dgst string) string { return "/sha256_" + hexOf(dgst) },
+		blobPath: func(dgst string) string { return "/" + strings.Replace(dgst, ":", "_", 1) },
 	},
 }
 

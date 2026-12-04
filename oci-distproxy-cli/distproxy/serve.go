@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
 )
@@ -16,8 +17,9 @@ import (
 // another layout than cfg.Store.Layout. It creates a missing store directory
 // unless the server is read-only. It writes the warnings about the store and
 // then "listening on <addr>" to stderr once the server listens. The
-// registry's warnings and errors go to stderr as slog text lines. The end of
-// ctx is a clean stop and returns nil.
+// registry's warnings and errors, and the warning of the export driver about
+// a blob it stores twice, go to stderr as slog text lines. The end of ctx is
+// a clean stop and returns nil.
 func Serve(ctx context.Context, cfg Config, stderr io.Writer) (err error) {
 	s, err := openStore(cfg.Store, cfg.Serve.ReadOnly)
 	if err != nil {
@@ -30,7 +32,12 @@ func Serve(ctx context.Context, cfg Config, stderr io.Writer) (err error) {
 		}
 	}()
 
-	driver, warnings, err := s.exportDriver(ctx)
+	// Errors of clients arrive at debug level, so warn level shows faults of
+	// the server without a line per missing image. The export driver warns
+	// through the same logger when it stores a blob twice.
+	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+
+	driver, warnings, err := s.exportDriver(ctx, exportlayout.WithLogger(logger))
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
@@ -50,11 +57,7 @@ func Serve(ctx context.Context, cfg Config, stderr io.Writer) (err error) {
 			ReadOnly:  cfg.Serve.ReadOnly || s.readOnly,
 			WriteOnce: cfg.Serve.WriteOnce,
 			Tags:      layout,
-			// Errors of clients arrive at debug level, so warn level shows
-			// faults of the server without a line per missing image.
-			Logger: slog.New(
-				slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}),
-			),
+			Logger:    logger,
 		},
 		cfg.Serve.Addr,
 	)

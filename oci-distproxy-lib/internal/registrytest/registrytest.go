@@ -3,7 +3,6 @@
 package registrytest
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -132,44 +131,7 @@ func Push(t testing.TB, baseUrl, repo, tag string, img Image) string {
 func PushBlob(t testing.TB, baseUrl, repo string, content []byte) {
 	t.Helper()
 
-	req, err := http.NewRequestWithContext(
-		t.Context(),
-		http.MethodPost,
-		baseUrl+"/v2/"+repo+"/blobs/uploads/",
-		nil,
-	)
-	if err != nil {
-		t.Fatalf("new upload request: %v", err)
-	}
-
-	resp, body := Do(t, req)
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("POST upload %s: status %d, body %s", repo, resp.StatusCode, body)
-	}
-
-	location, err := resp.Location()
-	if err != nil {
-		t.Fatalf("POST upload %s: Location: %v", repo, err)
-	}
-
-	putUrl := withQuery(location, "digest", Digest(content))
-
-	req, err = http.NewRequestWithContext(
-		t.Context(),
-		http.MethodPut,
-		putUrl.String(),
-		bytes.NewReader(content),
-	)
-	if err != nil {
-		t.Fatalf("new blob put request: %v", err)
-	}
-
-	req.Header.Set("Content-Type", "application/octet-stream")
-
-	resp, body = Do(t, req)
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("PUT blob %s: status %d, body %s", repo, resp.StatusCode, body)
-	}
+	PushBlobAs(t, baseUrl, repo, Digest(content), content)
 }
 
 // GetManifest fetches the manifest of repo at reference, a tag or a digest.

@@ -1,6 +1,8 @@
 package registrypath_test
 
 import (
+	// go-digest knows sha512 only when the binary links its hash.
+	_ "crypto/sha512"
 	"testing"
 
 	"github.com/opencontainers/go-digest"
@@ -16,8 +18,10 @@ const (
 )
 
 var (
-	dgstA = digest.Digest("sha256:" + hexA)
-	dgstB = digest.Digest("sha256:" + hexB)
+	dgstA      = digest.Digest("sha256:" + hexA)
+	dgstB      = digest.Digest("sha256:" + hexB)
+	dgstSha512 = digest.SHA512.FromString("sha512 blob")
+	hexSha512  = dgstSha512.Encoded()
 )
 
 func TestParseRoundTrip(t *testing.T) {
@@ -39,6 +43,10 @@ func TestParseRoundTrip(t *testing.T) {
 		{
 			rp.BlobsRoot + "/sha256/88/" + hexA + "/data",
 			rp.Path{Kind: rp.KindBlobData, Digest: dgstA},
+		},
+		{
+			rp.BlobsRoot + "/sha512/" + hexSha512[:2] + "/" + hexSha512 + "/data",
+			rp.Path{Kind: rp.KindBlobData, Digest: dgstSha512},
 		},
 		{rp.RepositoriesRoot, rp.Path{Kind: rp.KindRepositories}},
 		{rp.RepositoriesRoot + "/docker.io", rp.Path{Kind: rp.KindRepository, Name: "docker.io"}},
@@ -94,6 +102,10 @@ func TestParseRoundTrip(t *testing.T) {
 		{
 			repo + "/_layers/sha256/" + hexA + "/link",
 			rp.Path{Kind: rp.KindLayerLink, Name: name, Digest: dgstA},
+		},
+		{
+			repo + "/_layers/sha512/" + hexSha512 + "/link",
+			rp.Path{Kind: rp.KindLayerLink, Name: name, Digest: dgstSha512},
 		},
 		{repo + "/_uploads", rp.Path{Kind: rp.KindUploads, Name: name}},
 		{repo + "/_uploads/id", rp.Path{Kind: rp.KindUpload, Name: name, UploadId: "id"}},

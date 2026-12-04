@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
@@ -52,7 +53,8 @@ func pushGolden(t *testing.T, baseUrl string) goldenPush {
 // files.
 type exportCase struct {
 	layout exportlayout.Layout
-	// blobFile returns the slash-separated path of a pool blob in the store.
+	// blobFile returns the slash-separated path of the pool blob of a digest
+	// of any algorithm in the store.
 	blobFile func(dgst string) string
 	// keepsEmptiedTags tells whether the tags list of a repository whose
 	// last tag was deleted answers 200 with no tags. The other answer is 404,
@@ -64,13 +66,15 @@ type exportCase struct {
 
 var exportCases = []exportCase{
 	{
-		layout:           exportlayout.ModifiedOci,
-		blobFile:         func(dgst string) string { return "blobs/sha256/" + encoded(dgst) },
+		layout: exportlayout.ModifiedOci,
+		blobFile: func(dgst string) string {
+			return "blobs/" + strings.Replace(dgst, ":", "/", 1)
+		},
 		keepsEmptiedTags: true,
 	},
 	{
 		layout:   exportlayout.Flat,
-		blobFile: func(dgst string) string { return "sha256_" + encoded(dgst) },
+		blobFile: func(dgst string) string { return strings.Replace(dgst, ":", "_", 1) },
 	},
 }
 
@@ -81,10 +85,11 @@ func newExportConfig(
 	dir string,
 	layout exportlayout.Layout,
 	writeOnce bool,
+	opts ...exportlayout.Option,
 ) server.Config {
 	t.Helper()
 
-	return newExportConfigOn(t, newDriver(t, dir), layout, writeOnce)
+	return newExportConfigOn(t, newDriver(t, dir), layout, writeOnce, opts...)
 }
 
 func newExportConfigOn(
@@ -92,10 +97,11 @@ func newExportConfigOn(
 	inner storagedriver.StorageDriver,
 	layout exportlayout.Layout,
 	writeOnce bool,
+	opts ...exportlayout.Option,
 ) server.Config {
 	t.Helper()
 
-	exp, warnings, err := exportlayout.New(t.Context(), inner, layout)
+	exp, warnings, err := exportlayout.New(t.Context(), inner, layout, opts...)
 	if err != nil {
 		t.Fatalf("exportlayout.New: %v", err)
 	}

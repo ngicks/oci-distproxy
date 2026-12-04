@@ -64,8 +64,10 @@ func TestLayerLinkDeleteMarks(t *testing.T) {
 	assertLayerLink(t, newDriverOn(t, dir), linkA, dgst)
 }
 
+// TestLayerLinkAlias checks that an alias link reads as its own digest once
+// the pool holds the blob under it too.
 func TestLayerLinkAlias(t *testing.T) {
-	d, _ := newDriver(t)
+	d, dir := newDriver(t)
 	content := []byte("aliased")
 	canonical := digest.FromBytes(content)
 	alias := digest.SHA512.FromBytes(content)
@@ -80,7 +82,8 @@ func TestLayerLinkAlias(t *testing.T) {
 		t.Fatalf("PutContent: %v", err)
 	}
 
-	assertLayerLink(t, d, layerLink(name, alias), canonical)
+	assertLayerLink(t, d, layerLink(name, alias), alias)
+	assertFile(t, dir, "blobs/sha512/"+alias.Encoded(), string(content))
 }
 
 func TestLayerLinksConcurrent(t *testing.T) {

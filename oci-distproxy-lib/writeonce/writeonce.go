@@ -36,7 +36,11 @@ type TagResolver interface {
 // hold scratch data of uploads in progress.
 //
 //   - PutContent of identical content to an existing path succeeds without
-//     writing. Different content fails with ErrExists.
+//     writing. Different content fails with ErrExists, except on the layer
+//     link of a non-canonical digest whose existing content is that digest,
+//     which succeeds without writing. Such a link names a blob stored under
+//     the digest of the link itself, which the export layouts do for an
+//     upload by a non-canonical digest.
 //   - Writer on an existing path fails with ErrExists, because the content
 //     to compare is not known when the writer opens. The registry opens
 //     writers only for upload data.

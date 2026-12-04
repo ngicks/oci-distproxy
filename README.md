@@ -200,7 +200,7 @@ The warning reads `warning: ocidir: unknown key in refset.json: "futureKey"`.
 
 - Push bookkeeping lives in memory.
 - Uploads in progress live under `.uploads`. They do not survive a restart.
-- Blob presence comes from the shared pool. Any stored blob counts as present in every repository, also after a restart. A repeated push therefore uploads only the missing blobs.
+- Blob presence comes from the shared pool. Any stored blob counts as present in every repository, also after a restart. A repeated push therefore uploads only the missing blobs. The server stores a blob uploaded by a non-sha256 digest under that digest and under its sha256 digest, and it logs a warning.
 - A blob delete through one repository is an in-memory mark. The pool file stays.
 - One process writes a store. Two writers overwrite each other's changes.
 - The server refuses a ref whose `imageLayoutVersion` it does not know. A flat store then fails at start, and the error names the ref and the version. A `modified-oci` store fails the request that reads the ref.
@@ -301,7 +301,7 @@ A clean store reports `nothing to remove`. `--yes` is a flag only. No config key
 
 Prune works offline. Stop every server on the store before running it, because a blob that a running server has just received looks unused.
 Prune handles `--dir` stores of the layouts `modified-oci` and `flat`. It refuses the `registry` layout, a tar store and a URL store. The default layout is `registry`, so pass `--layout`.
-Prune also refuses a store where a reachable manifest names a blob by a non-sha256 digest that the pool lacks, a ref directory whose name lies outside the path alphabet of the storage driver, and a `refset.json` that is a directory. A refused run reports `nothing changed` and leaves the store as it is.
+Prune also refuses a store where a reachable manifest names a blob by a non-sha256 digest that the pool lacks, a ref directory whose name lies outside the path alphabet of the storage driver, and a `refset.json` that is a directory. Earlier versions left the first kind of store, and pushing the image again with this version mends it. A refused run reports `nothing changed` and leaves the store as it is.
 
 ## Configuration
 
