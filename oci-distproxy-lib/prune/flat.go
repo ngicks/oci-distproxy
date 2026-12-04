@@ -54,14 +54,8 @@ func (s *scan) flat(ctx context.Context) error {
 		}
 	}
 
-	if !hasRefSet && len(s.pool) > 0 {
-		return fmt.Errorf(
-			"prune: store has blobs but no %s, so every blob would look floating; "+
-				"is it a store of layout %s?",
-			flatRefSet, exportlayout.Flat,
-		)
-	}
-
+	// A store without refset.json is what an interrupted first push leaves,
+	// so every blob in its pool is floating.
 	if hasRefSet {
 		if err := s.flatRoots(ctx); err != nil {
 			return err

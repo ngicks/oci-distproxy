@@ -11,8 +11,10 @@
 // A plan keeps whatever prune cannot interpret. NewPlan fails instead of
 // guessing when a ref, a referrer or a manifest reachable from them cannot
 // be decoded, when the store holds entries of an unknown kind where refs
-// live, or when the directory does not look like a store of the given
-// layout.
+// live, or when the directory holds the files of another layout.
+//
+// A store with blobs and no refs at all is what an interrupted first push
+// leaves. Its plan lists every pool blob as floating.
 package prune
 
 import (

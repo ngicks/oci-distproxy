@@ -34,30 +34,14 @@ func (s *scan) modoci(ctx context.Context) error {
 		return err
 	}
 
-	hasBlobs, err := exists(ctx, s.inner, modociBlobsDir)
-	if err != nil {
-		return err
-	}
-
-	hasRefs, err := exists(ctx, s.inner, modociRefsDir)
-	if err != nil {
-		return err
-	}
-
-	if hasBlobs && !hasRefs {
-		return fmt.Errorf(
-			"prune: store has %s but no %s, so every blob would look floating; "+
-				"is it a store of layout %s?",
-			modociBlobsDir, modociRefsDir, exportlayout.ModifiedOci,
-		)
-	}
-
 	s.reach = newReach(s.inner, modociBlobPath)
 
 	if err := s.modociPool(ctx); err != nil {
 		return err
 	}
 
+	// A missing refs directory lists no ref. An interrupted first push
+	// leaves blobs and no refs, and every blob in it is floating.
 	if err := s.modociRefs(ctx, modociRefsDir); err != nil {
 		return err
 	}

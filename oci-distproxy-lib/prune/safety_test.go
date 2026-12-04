@@ -48,20 +48,6 @@ func TestNewPlanRefusesOtherLayouts(t *testing.T) {
 	}
 }
 
-func TestNewPlanRefusesBlobsWithoutRefs(t *testing.T) {
-	for _, c := range layoutCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
-
-			baseUrl, stop := startServer(t, dir, c.layout, true)
-			registrytest.PushBlob(t, baseUrl, ubuntu, []byte("blob without a ref"))
-			stop()
-
-			assertRefused(t, dir, c.layout, "every blob would look floating")
-		})
-	}
-}
-
 func TestNewPlanRefusesCorruptManifest(t *testing.T) {
 	for _, c := range layoutCases {
 		t.Run(string(c.layout), func(t *testing.T) {
