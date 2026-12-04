@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy"
@@ -59,8 +60,49 @@ func TestRenderPrune(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			if err := cli.RenderPrune(&buf, tc.res); err != nil {
+			if err := cli.RenderPrune(&buf, tc.res, nil); err != nil {
 				t.Fatalf("RenderPrune: %v", err)
+			}
+
+			if got := buf.String(); got != tc.want {
+				t.Errorf("RenderPrune =\n%s\nwant\n%s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRenderPruneError(t *testing.T) {
+	plan := prune.Plan{Blobs: []prune.Item{{Path: "/sha256_aa", Size: 2048}}}
+	pruneErr := errors.New("prune failed")
+
+	for _, tc := range []struct {
+		name string
+		res  distproxy.PruneResult
+		want string
+	}{
+		{
+			name: "refused",
+			res:  distproxy.PruneResult{Plan: plan, Outcome: distproxy.PruneReported},
+			want: "",
+		},
+		{
+			name: "incomplete",
+			res:  distproxy.PruneResult{Plan: plan, Outcome: distproxy.PruneIncomplete},
+			want: "floating blob   sha256_aa   2.0 KiB (2048 bytes)\n" +
+				"removal incomplete: tried to remove 1 file, 2.0 KiB (2048 bytes); " +
+				"run again without --yes to list what is left\n",
+		},
+		{
+			name: "incomplete sweep of an empty plan",
+			res:  distproxy.PruneResult{Outcome: distproxy.PruneIncomplete},
+			want: "removal incomplete: tried to remove 0 files, 0 B (0 bytes); " +
+				"run again without --yes to list what is left\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := cli.RenderPrune(&buf, tc.res, pruneErr); !errors.Is(err, pruneErr) {
+				t.Errorf("RenderPrune = %v, want the error of Prune", err)
 			}
 
 			if got := buf.String(); got != tc.want {

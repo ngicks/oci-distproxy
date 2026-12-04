@@ -85,7 +85,7 @@ func TestPrune(t *testing.T) {
 			}
 
 			res, err = Prune(t.Context(), cfg, true)
-			if err != nil || !isEmptyPlan(res.Plan) {
+			if err != nil || !reflect.DeepEqual(res.Plan, prune.Plan{}) {
 				t.Errorf("second Prune = %+v, %v, want an empty plan", res, err)
 			}
 

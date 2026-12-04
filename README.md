@@ -230,7 +230,7 @@ podman pull --tls-verify=false 127.0.0.1:5000/docker.io/library/busybox:latest
 
 The store is read-only. A push fails with HTTP 405, and skopeo reports `StatusCode: 405, "Method not allowed\n"`.
 
-`--url` accepts `http` and `https`. User info in the URL is sent as basic authentication and never appears in error messages.
+`--url` accepts `http` and `https`. A URL without a host fails with `not a valid url: want http://<host>/<path> or https://<host>/<path>`. User info in the URL is sent as basic authentication. Error messages never show it, and `oci-distproxy config` masks the password and the query.
 
 ## Tar stores
 
@@ -285,7 +285,7 @@ Manifests written into a `registry` store by another registry are not listed eit
 ## Prune
 
 An interrupted push leaves files in an export store that no image uses.
-`oci-distproxy prune` lists pool blobs that no ref reaches, upload leftovers under `.uploads` and the temporary files of interrupted writes.
+`oci-distproxy prune` lists pool blobs that no ref reaches, upload leftovers under `.uploads` and the temporary files of interrupted writes. It ignores anything under `.uploads` that is not an upload file.
 A blob counts as reachable from every ref and every recorded referrer.
 
 ```sh
@@ -296,12 +296,12 @@ would remove 2 files, 2.0 KiB (2000 bytes); run again with --yes to remove them
 $ oci-distproxy prune --dir ./store --layout flat --yes
 ```
 
-The report changes nothing. With `--yes` prune removes the listed files, and the summary line reads `removed 2 files, 2.0 KiB (2000 bytes)`. A clean store reports `nothing to remove`.
-`--yes` is a flag only. No config key or environment variable sets it.
+The report changes nothing. With `--yes` prune removes the listed files and the empty directories that finished uploads leave under `.uploads`. The summary line then reads `removed 2 files, 2.0 KiB (2000 bytes)`.
+A clean store reports `nothing to remove`. `--yes` is a flag only. No config key or environment variable sets it.
 
 Prune works offline. Stop every server on the store before running it, because a blob that a running server has just received looks unused.
-Prune handles `--dir` stores of the layouts `modified-oci` and `flat`. It refuses the `registry` layout, a tar store and a URL store.
-The default layout is `registry`, so pass `--layout`.
+Prune handles `--dir` stores of the layouts `modified-oci` and `flat`. It refuses the `registry` layout, a tar store and a URL store. The default layout is `registry`, so pass `--layout`.
+Prune also refuses a store where a reachable manifest names a blob by a non-sha256 digest that the pool lacks, a ref directory whose name lies outside the path alphabet of the storage driver, and a `refset.json` that is a directory. A refused run reports `nothing changed` and leaves the store as it is.
 
 ## Configuration
 

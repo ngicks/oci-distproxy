@@ -21,7 +21,12 @@ import (
 // names, e.g. {{.Serve.Addr}}). Either form ends with a newline. A malformed
 // or failing template is returned as an error attributed to the --format
 // flag.
+//
+// Both forms render cfg.Redacted, so the output never shows the password or
+// the query of the store url.
 func RenderConfig(w io.Writer, cfg distproxy.Config, format string) error {
+	cfg = cfg.Redacted()
+
 	if format != "" {
 		tmpl, err := template.New("config").Parse(format)
 		if err != nil {

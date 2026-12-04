@@ -1,8 +1,6 @@
 package commands
 
 import (
-	"errors"
-
 	"github.com/ngicks/option/und"
 	"github.com/spf13/cobra"
 
@@ -24,7 +22,8 @@ func pruneCmd(parent *cobra.Command, flagConfig *string) {
 		Long: `prune lists what an interrupted push left in a store directory: pool blobs
 that no ref reaches, upload leftovers under .uploads and the temporary files
 of interrupted writes. Without --yes it changes nothing. With --yes it
-removes the files the report lists.
+removes the files the report lists and the empty directories that finished
+uploads leave under .uploads.
 
 prune takes a store directory of the layout modified-oci or flat. It never
 touches a store of the layout registry, and it refuses a tar or url store.
@@ -47,6 +46,16 @@ removed.`,
 	// runPrune reads the store flags back through FromFlagSet.
 	// RegisterFlags keeps nothing of its receiver.
 	(&distproxy.StoreConfigPartial{}).RegisterFlags(cmd.Flags())
+
+	// prune refuses a tar or url store. The flags stay registered so that
+	// Prune names them in its refusal, and are hidden so that the help
+	// offers only what prune takes. MarkHidden fails only for a flag that
+	// RegisterFlags did not add, which is a bug of this file.
+	for _, name := range []string{"tar", "url"} {
+		if err := cmd.Flags().MarkHidden(name); err != nil {
+			panic(err)
+		}
+	}
 
 	parent.AddCommand(cmd)
 }
@@ -72,9 +81,6 @@ func runPrune(cmd *cobra.Command, _ []string, flagConfig string, flagYes bool) e
 	}
 
 	res, err := distproxy.Prune(cmd.Context(), cfg.Store, flagYes)
-	if err != nil && res.Outcome != distproxy.PruneIncomplete {
-		return err
-	}
 
-	return errors.Join(err, cli.RenderPrune(cmd.OutOrStdout(), res))
+	return cli.RenderPrune(cmd.OutOrStdout(), res, err)
 }

@@ -37,6 +37,10 @@ type PruneResult struct {
 // while Prune runs. A server keeps its push bookkeeping in memory, so a blob
 // it has just received looks floating.
 //
+// With yes, Prune also removes the empty directories below .uploads that
+// finished uploads leave, even when the plan lists nothing. The report does
+// not list them, because they hold no data.
+//
 // The result carries the plan whenever Prune got as far as making one. On
 // an error the outcome is PruneIncomplete when files may have been removed,
 // and PruneReported when nothing was changed.
@@ -59,18 +63,15 @@ func Prune(ctx context.Context, cfg StoreConfig, yes bool) (res PruneResult, err
 
 	res = PruneResult{Plan: plan}
 
-	if !yes || isEmptyPlan(plan) {
+	if !yes {
 		return res, nil
 	}
 
-	if err := prune.Apply(ctx, s.inner, plan); err != nil {
-		res.Outcome = PruneIncomplete
-		return res, fmt.Errorf("prune: %s: removal incomplete: %w", s.location, err)
-	}
+	// An empty plan is applied too: Apply then removes the empty directories
+	// that finished uploads leave below .uploads.
+	res.Outcome, err = applyOutcome(s.location, prune.Apply(ctx, s.inner, plan))
 
-	res.Outcome = PruneRemoved
-
-	return res, nil
+	return res, err
 }
 
 var errPruneNeedsDir = errors.New(
@@ -131,6 +132,15 @@ func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
 	}
 }
 
-func isEmptyPlan(p prune.Plan) bool {
-	return len(p.Blobs) == 0 && len(p.Uploads) == 0 && len(p.Temporary) == 0
+// applyOutcome turns the error of prune.Apply on the store at location into
+// the outcome and the error of Prune. A refused plan changed nothing.
+func applyOutcome(location string, err error) (PruneOutcome, error) {
+	switch {
+	case err == nil:
+		return PruneRemoved, nil
+	case errors.Is(err, prune.ErrRefused):
+		return PruneReported, fmt.Errorf("prune: %s: nothing changed: %w", location, err)
+	default:
+		return PruneIncomplete, fmt.Errorf("prune: %s: removal incomplete: %w", location, err)
+	}
 }

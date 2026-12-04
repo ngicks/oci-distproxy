@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -10,13 +11,28 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/prune"
 )
 
-// RenderPrune writes the report of a prune run to w: one line per file
-// with its group, its path relative to the store root and its size, then a
-// summary line. The summary is "nothing to remove" for an empty plan,
-// "would remove ..." when nothing was changed, "removed ..." after a
-// complete removal and "removal incomplete: ..." after a removal that
-// failed for some files.
-func RenderPrune(w io.Writer, res distproxy.PruneResult) error {
+// RenderPrune reports the result and the error of distproxy.Prune and
+// returns the error the command exits with.
+//
+// The report goes to w: one line per file with its group, its path relative
+// to the store root and its size, then a summary line. The summary is
+// "removal incomplete: ..." after a removal that failed for some files,
+// "nothing to remove" for an empty plan, "would remove ..." when nothing was
+// changed and "removed ..." after a complete removal.
+//
+// An error of Prune other than an incomplete removal gets no report,
+// because Prune then changed nothing and made no usable plan, or refused
+// the plan it made. RenderPrune returns pruneErr joined with any error of
+// writing the report.
+func RenderPrune(w io.Writer, res distproxy.PruneResult, pruneErr error) error {
+	if pruneErr != nil && res.Outcome != distproxy.PruneIncomplete {
+		return pruneErr
+	}
+
+	return errors.Join(pruneErr, writePruneReport(w, res))
+}
+
+func writePruneReport(w io.Writer, res distproxy.PruneResult) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
 
 	var (
@@ -53,15 +69,15 @@ func RenderPrune(w io.Writer, res distproxy.PruneResult) error {
 	var summary string
 
 	switch {
-	case count == 0:
-		summary = "nothing to remove"
-	case res.Outcome == distproxy.PruneRemoved:
-		summary = "removed " + files
 	case res.Outcome == distproxy.PruneIncomplete:
 		// Apply does not tell which removals succeeded, so the line names
 		// the planned files only.
 		summary = "removal incomplete: tried to remove " + files +
 			"; run again without --yes to list what is left"
+	case count == 0:
+		summary = "nothing to remove"
+	case res.Outcome == distproxy.PruneRemoved:
+		summary = "removed " + files
 	default:
 		summary = "would remove " + files + "; run again with --yes to remove them"
 	}

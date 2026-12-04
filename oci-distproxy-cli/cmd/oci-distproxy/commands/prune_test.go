@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -53,5 +54,48 @@ func TestPruneCommand(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("blob after prune --yes: %v, want it gone", err)
+	}
+}
+
+func TestPruneHelpHidesTarAndUrl(t *testing.T) {
+	cmd := rootCmd()
+
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"prune", "--help"})
+
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatalf("prune --help: %v", err)
+	}
+
+	for _, want := range []string{"--dir", "--layout", "--yes"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("prune --help does not list %s:\n%s", want, stdout.String())
+		}
+	}
+
+	for _, hidden := range []string{"--tar", "--url"} {
+		if strings.Contains(stdout.String(), hidden) {
+			t.Errorf("prune --help lists %s:\n%s", hidden, stdout.String())
+		}
+	}
+}
+
+func TestPruneRefusesHiddenFlags(t *testing.T) {
+	for _, flag := range []string{"--tar", "--url"} {
+		cmd := rootCmd()
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetArgs([]string{
+			"prune",
+			"--config", filepath.Join(t.TempDir(), "absent.yaml"),
+			flag, "x",
+			"--layout", "flat",
+		})
+
+		err := cmd.ExecuteContext(t.Context())
+		if err == nil || !strings.Contains(err.Error(), flag+" is set") ||
+			!strings.Contains(err.Error(), "--dir") {
+			t.Errorf("prune %s x: %v, want a refusal that asks for --dir", flag, err)
+		}
 	}
 }

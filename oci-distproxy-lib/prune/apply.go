@@ -14,6 +14,10 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/exportdriver"
 )
 
+// ErrRefused is wrapped by the error of Apply when it refuses the plan
+// before removing anything. Nothing was removed then.
+var ErrRefused = errors.New("prune: plan refused")
+
 // Apply removes every file of plan from the store on inner, the driver
 // NewPlan scanned. No server may run on the store.
 //
@@ -23,12 +27,16 @@ import (
 // temporary files of atomic writes and the oci-layout of a modified-oci ref
 // without index.json.
 //
+// A refused plan leaves the store as it is, and the error wraps ErrRefused.
+//
 // Apply then removes the items, an item already gone included. A failed
 // removal does not stop the others, because each item stands alone and a
 // later NewPlan lists what is left. The returned error joins one error per
 // failed path. Apply finally removes the directory of each removed
-// oci-layout and the directories below .uploads when they are empty, and
-// .uploads itself.
+// oci-layout, every directory below .uploads that holds no file, and
+// .uploads itself when it ends up empty. It sweeps .uploads even for a plan
+// without uploads, because a finished upload leaves its empty directories
+// behind and the export drivers cannot remove them safely while serving.
 func Apply(ctx context.Context, inner storagedriver.StorageDriver, plan Plan) error {
 	for _, c := range []struct {
 		name  string
@@ -41,7 +49,7 @@ func Apply(ctx context.Context, inner storagedriver.StorageDriver, plan Plan) er
 	} {
 		for _, item := range c.items {
 			if err := c.check(ctx, inner, item.Path); err != nil {
-				return fmt.Errorf("prune: refuse %s %q: %w", c.name, item.Path, err)
+				return fmt.Errorf("%w: %s %q: %w", ErrRefused, c.name, item.Path, err)
 			}
 		}
 	}
@@ -68,10 +76,8 @@ func Apply(ctx context.Context, inner storagedriver.StorageDriver, plan Plan) er
 		}
 	}
 
-	if len(plan.Uploads) > 0 {
-		if err := removeEmptyTree(ctx, inner, exportdriver.UploadsDir); err != nil {
-			errs = append(errs, err)
-		}
+	if err := removeEmptyTree(ctx, inner, exportdriver.UploadsDir); err != nil {
+		errs = append(errs, err)
 	}
 
 	return errors.Join(errs...)
