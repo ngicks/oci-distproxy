@@ -7,6 +7,10 @@ github.com/ngicks/go-common/atomicsignal v0.0.2 h1:G3AUJpjsiHS1phWLnxMkc4Go5cytY
 github.com/ngicks/go-common/atomicsignal v0.0.2/go.mod h1:q7K6JVlcBjlZzPf4wK4IRWpZfZFKD1FFPFlAqXRIAuo=
 github.com/ngicks/go-fsys-helper/fsutil v0.0.0-20260816154526-c6c8f4c0c36f h1:4dK//MGxbGF9WYm1vx3cTcLST9+78i87qIjudSW3XjE=
 github.com/ngicks/go-fsys-helper/fsutil v0.0.0-20260816154526-c6c8f4c0c36f/go.mod h1:3Ko4N72NP33xyl3yIEj3JzbOAA8Ko/ZxgmbAl7uZhf4=
+github.com/ngicks/go-fsys-helper/stream v0.2.0 h1:u4lPPDq7frEvwxRmdMkyTzYhB652YGdOPMJuCljGYD4=
+github.com/ngicks/go-fsys-helper/stream v0.2.0/go.mod h1:+7p+ekRp4CjEkl6VWa9IjzOxNgvMmdsoj5IszCjVBUg=
+github.com/ngicks/go-fsys-helper/tarfs v0.0.4-0.20261115192526-4e496cb4e8cc h1:FGNLfWEAxpbFphurRbdC1Lc2ACU1XztXkKJKgHeg05g=
+github.com/ngicks/go-fsys-helper/tarfs v0.0.4-0.20261115192526-4e496cb4e8cc/go.mod h1:9NWSp6fGX7O9daEIIXRHaz+Atc6zoUq769Twqv+RPx0=
 github.com/ngicks/go-fsys-helper/vroot v0.0.2 h1:V2rA0lP3hAX1/ZIfWsPQy/nY6Cvnb1YSZioFXA27ZEg=
 github.com/ngicks/go-fsys-helper/vroot v0.0.2/go.mod h1:OoQS0gOug8ZAEPPNeMLvxDCn/S7tQhvWzgQvtZw2bXE=
 github.com/ngicks/kama/kamalib v0.0.0-20261128183000-0391ced116ed h1:BMKgiWgVIkT6qF/sDiu/VfsgFKTUmY4rihNPAQvuli0=

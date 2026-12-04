@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	github.com/ngicks/go-common/atomicsignal v0.0.2
+	github.com/ngicks/go-fsys-helper/tarfs v0.0.4-0.20261115192526-4e496cb4e8cc
 	github.com/ngicks/go-fsys-helper/vroot v0.0.2
 	github.com/ngicks/kama/kamalib v0.0.0-20261128183000-0391ced116ed
 	github.com/ngicks/option v0.0.5
@@ -13,6 +14,7 @@ require (
 require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/ngicks/go-fsys-helper/fsutil v0.0.0-20260816154526-c6c8f4c0c36f // indirect
+	github.com/ngicks/go-fsys-helper/stream v0.2.0 // indirect
 	github.com/ngicks/opiter v0.0.0-20261125032700-03a99644b6ce // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect

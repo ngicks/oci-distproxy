@@ -150,6 +150,9 @@ The server refuses to start on a store that holds another layout than `store.lay
 `store.url` names the base URL of a flat store on a plain HTTP file server.
 Any static file server works, for example `python3 -m http.server`.
 It needs `--layout flat` and serves the store read-only.
+`store.tar` names a tar file whose root is the root of a `modified-oci` or `flat` store.
+`tar -C ./store -cf store.tar .` creates one.
+It needs `--layout` and serves the store read-only.
 
 ```yaml
 store:
@@ -164,6 +167,7 @@ serve:
 | Key | Environment variable | Flag |
 | --- | --- | --- |
 | `store.dir` | `OCI_DISTPROXY_STORE_DIR` | `--dir` |
+| `store.tar` | `OCI_DISTPROXY_STORE_TAR` | `--tar` |
 | `store.url` | `OCI_DISTPROXY_STORE_URL` | `--url` |
 | `store.layout` | `OCI_DISTPROXY_STORE_LAYOUT` | `--layout` |
 | `serve.addr` | `OCI_DISTPROXY_SERVE_ADDR` | `--addr` |
