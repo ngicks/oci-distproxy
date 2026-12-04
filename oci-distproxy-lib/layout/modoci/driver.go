@@ -21,12 +21,22 @@ const driverName = "modified-oci"
 // The driver is safe for concurrent use. It keeps the delete marks of layer
 // links in memory, so every server of one store must share one driver value.
 func New(inner storagedriver.StorageDriver) storagedriver.StorageDriver {
-	return &driver{inner: inner, links: exportdriver.NewLayerLinks(), refLocks: stripedlock.New()}
+	return &driver{
+		inner: inner,
+		base: exportdriver.Base{
+			Inner:      inner,
+			Links:      exportdriver.NewLayerLinks(),
+			DriverName: driverName,
+			Prefix:     "modoci",
+			BlobPath:   blobPath,
+		},
+		refLocks: stripedlock.New(),
+	}
 }
 
 type driver struct {
 	inner storagedriver.StorageDriver
-	links *exportdriver.LayerLinks
+	base  exportdriver.Base
 	// refLocks serializes the writes and deletes of one ref directory.
 	refLocks *stripedlock.Locks
 }
@@ -40,7 +50,7 @@ func (d *driver) GetContent(ctx context.Context, p string) ([]byte, error) {
 
 	switch parsed.Kind {
 	case rp.KindLayerLink:
-		b, _, err := d.readLayerLink(ctx, parsed)
+		b, _, err := d.base.ReadLayerLink(ctx, parsed)
 		return b, err
 	case rp.KindRevisionLink, rp.KindTagCurrentLink:
 		b, _, err := d.readRefLink(ctx, parsed)
@@ -54,7 +64,7 @@ func (d *driver) GetContent(ctx context.Context, p string) ([]byte, error) {
 
 	b, err := d.inner.GetContent(ctx, lp)
 	if err != nil {
-		return nil, d.wrap("read", parsed, lp, err)
+		return nil, d.base.Wrap("read", parsed, lp, err)
 	}
 
 	return b, nil
@@ -65,7 +75,7 @@ func (d *driver) PutContent(ctx context.Context, p string, content []byte) error
 
 	switch parsed.Kind {
 	case rp.KindLayerLink:
-		return d.writeLayerLink(parsed, content)
+		return d.base.WriteLayerLink(parsed, content)
 	case rp.KindRevisionLink, rp.KindTagCurrentLink:
 		return d.writeRefLink(ctx, parsed, content)
 	case rp.KindTagIndex:
@@ -80,7 +90,7 @@ func (d *driver) PutContent(ctx context.Context, p string, content []byte) error
 	}
 
 	if err := d.inner.PutContent(ctx, lp, content); err != nil {
-		return d.wrap("put content", parsed, lp, err)
+		return d.base.Wrap("put content", parsed, lp, err)
 	}
 
 	return nil
@@ -92,7 +102,7 @@ func (d *driver) Reader(ctx context.Context, p string, offset int64) (io.ReadClo
 	if lp, ok := passthrough(parsed); ok {
 		r, err := d.inner.Reader(ctx, lp, offset)
 		if err != nil {
-			return nil, d.wrap("open", parsed, lp, err)
+			return nil, d.base.Wrap("open", parsed, lp, err)
 		}
 
 		return r, nil
@@ -128,7 +138,7 @@ func (d *driver) Writer(
 
 	w, err := d.inner.Writer(ctx, lp, appendMode)
 	if err != nil {
-		return nil, d.wrap("open writer", parsed, lp, err)
+		return nil, d.base.Wrap("open writer", parsed, lp, err)
 	}
 
 	return w, nil
@@ -155,7 +165,7 @@ func (d *driver) Move(ctx context.Context, sourcePath, destPath string) error {
 	}
 
 	if err := d.inner.Move(ctx, sourceLp, destLp); err != nil {
-		return d.wrap("move to "+destLp, source, sourceLp, err)
+		return d.base.Wrap("move to "+destLp, source, sourceLp, err)
 	}
 
 	return nil
@@ -166,12 +176,12 @@ func (d *driver) Delete(ctx context.Context, p string) error {
 
 	switch parsed.Kind {
 	case rp.KindLayerLink, rp.KindLayerDir:
-		return d.deleteLayerLink(ctx, parsed)
+		return d.base.DeleteLayerLink(ctx, parsed)
 	case rp.KindRevisionLink, rp.KindRevisionDir,
 		rp.KindTagDir, rp.KindTagCurrentDir, rp.KindTagCurrentLink:
 		return d.deleteRef(ctx, parsed)
 	case rp.KindTagIndex:
-		return d.notFound(parsed)
+		return d.base.NotFound(parsed)
 	case rp.KindRepository:
 		return d.deleteRepository(ctx, parsed)
 	}
@@ -182,7 +192,7 @@ func (d *driver) Delete(ctx context.Context, p string) error {
 	}
 
 	if err := d.inner.Delete(ctx, lp); err != nil {
-		return d.wrap("delete", parsed, lp, err)
+		return d.base.Wrap("delete", parsed, lp, err)
 	}
 
 	return nil
@@ -213,14 +223,14 @@ func (d *driver) deleteRepository(ctx context.Context, p rp.Path) error {
 	for _, lp := range []string{repoDir(p.Name), exportdriver.RepositoryUploads(p.Name)} {
 		err := d.inner.Delete(ctx, lp)
 		if err != nil && !exportdriver.IsNotFound(err) {
-			return d.wrap("delete", p, lp, err)
+			return d.base.Wrap("delete", p, lp, err)
 		}
 
 		found = found || err == nil
 	}
 
 	if !found {
-		return d.notFound(p)
+		return d.base.NotFound(p)
 	}
 
 	return nil

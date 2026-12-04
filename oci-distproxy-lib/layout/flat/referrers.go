@@ -17,7 +17,7 @@ import (
 // set holds.
 func (d *driver) readReferrerLink(p rp.Path) ([]byte, error) {
 	if !d.referrerExists(p) {
-		return nil, d.notFound(p)
+		return nil, d.base.NotFound(p)
 	}
 
 	return []byte(p.Digest.String()), nil
@@ -131,7 +131,7 @@ func (d *driver) listReferrers(p rp.Path) ([]string, error) {
 	// Each directory exists in the registry layout only while it holds an
 	// entry.
 	if len(out) == 0 {
-		return nil, d.notFound(p)
+		return nil, d.base.NotFound(p)
 	}
 
 	return out, nil

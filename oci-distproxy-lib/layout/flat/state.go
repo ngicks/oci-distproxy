@@ -24,8 +24,12 @@ import (
 // then replaces the current set. A failed write therefore leaves memory
 // and file as they were.
 type state struct {
-	mu  sync.RWMutex
-	set ocidir.RefSet
+	// changeMu serializes the changes. mu guards set and encoded, and a
+	// change holds it only to swap in the next set, so reads do not wait for
+	// the write of refset.json. Only a holder of changeMu replaces set.
+	changeMu sync.Mutex
+	mu       sync.RWMutex
+	set      ocidir.RefSet
 	// encoded is the canonical encoding of set, which a change compares
 	// with to skip a write that would not change the file content.
 	encoded []byte
@@ -83,9 +87,11 @@ func (s *state) update(
 	inner storagedriver.StorageDriver,
 	change func(next *ocidir.RefSet) error,
 ) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.changeMu.Lock()
+	defer s.changeMu.Unlock()
 
+	// Holding changeMu, update reads set and encoded without mu, because
+	// only a holder of changeMu replaces them.
 	next := cloneRefSet(s.set)
 	if err := change(&next); err != nil {
 		return err
@@ -104,8 +110,10 @@ func (s *state) update(
 		return fmt.Errorf("write %s: %w", refSetPath, err)
 	}
 
+	s.mu.Lock()
 	s.set = next
 	s.encoded = encoded
+	s.mu.Unlock()
 
 	return nil
 }

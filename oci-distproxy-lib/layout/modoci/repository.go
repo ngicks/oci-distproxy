@@ -63,7 +63,7 @@ func (d *driver) listManifests(ctx context.Context, p rp.Path) ([]string, error)
 	}
 
 	if len(out) == 0 {
-		return nil, d.notFound(p)
+		return nil, d.base.NotFound(p)
 	}
 
 	return out, nil

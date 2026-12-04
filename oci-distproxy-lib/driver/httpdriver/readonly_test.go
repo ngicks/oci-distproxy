@@ -98,14 +98,14 @@ func TestListWalkUnsupportedWithoutRequest(t *testing.T) {
 	srv, rec := newRecordingServer(t)
 	d := newDriver(t, srv.URL, srv.Client())
 
-	var unsupported storagedriver.ErrUnsupportedMethod
-
-	if _, err := d.List(t.Context(), "/"); !errors.As(err, &unsupported) {
-		t.Errorf("List: got %v, want ErrUnsupportedMethod", err)
+	_, listErr := d.List(t.Context(), "/")
+	if _, ok := errors.AsType[storagedriver.ErrUnsupportedMethod](listErr); !ok {
+		t.Errorf("List: got %v, want ErrUnsupportedMethod", listErr)
 	}
 
 	walkErr := d.Walk(t.Context(), "/", func(storagedriver.FileInfo) error { return nil })
-	if !errors.As(walkErr, &unsupported) || unsupported.DriverName != "http" {
+	if unsupported, ok := errors.AsType[storagedriver.ErrUnsupportedMethod](walkErr); !ok ||
+		unsupported.DriverName != "http" {
 		t.Errorf("Walk: got %v, want ErrUnsupportedMethod from http", walkErr)
 	}
 
@@ -179,17 +179,17 @@ func TestDotSegmentsRejectedWithoutRequest(t *testing.T) {
 	d := newDriver(t, srv.URL+"/store/", srv.Client())
 
 	for _, p := range []string{"/../secret", "/a/./b", "/a/.."} {
-		var invalid storagedriver.InvalidPathError
-
-		if _, err := d.GetContent(t.Context(), p); !errors.As(err, &invalid) {
-			t.Errorf("GetContent(%q): got %v, want InvalidPathError", p, err)
+		_, getErr := d.GetContent(t.Context(), p)
+		if !isInvalidPath(getErr) {
+			t.Errorf("GetContent(%q): got %v, want InvalidPathError", p, getErr)
 		}
 
-		if _, err := d.Reader(t.Context(), p, 0); !errors.As(err, &invalid) {
-			t.Errorf("Reader(%q): got %v, want InvalidPathError", p, err)
+		_, readErr := d.Reader(t.Context(), p, 0)
+		if !isInvalidPath(readErr) {
+			t.Errorf("Reader(%q): got %v, want InvalidPathError", p, readErr)
 		}
 
-		if _, err := d.Stat(t.Context(), p); !errors.As(err, &invalid) {
+		if _, err := d.Stat(t.Context(), p); !isInvalidPath(err) {
 			t.Errorf("Stat(%q): got %v, want InvalidPathError", p, err)
 		}
 	}
@@ -197,4 +197,9 @@ func TestDotSegmentsRejectedWithoutRequest(t *testing.T) {
 	if reqs := rec.take(); len(reqs) != 0 {
 		t.Errorf("dot segments sent requests: %+v", reqs)
 	}
+}
+
+func isInvalidPath(err error) bool {
+	_, ok := errors.AsType[storagedriver.InvalidPathError](err)
+	return ok
 }

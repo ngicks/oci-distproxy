@@ -42,8 +42,8 @@ func TestStatusErrors(t *testing.T) {
 		_, statErr := d.Stat(t.Context(), blobName)
 
 		for op, err := range map[string]error{"get": getErr, "read": readErr, "stat": statErr} {
-			var notFound storagedriver.PathNotFoundError
-			if err == nil || errors.As(err, &notFound) {
+			if _, notFound := errors.AsType[storagedriver.PathNotFoundError](err); err == nil ||
+				notFound {
 				t.Errorf("%d %s: got %v, want a non-NotFound error", code, op, err)
 				continue
 			}

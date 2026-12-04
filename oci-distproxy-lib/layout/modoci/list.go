@@ -99,7 +99,7 @@ func (d *driver) list(ctx context.Context, p string, parsed rp.Path) ([]string, 
 		// lists it.
 		return nil, unsupported("list", p)
 	default:
-		return nil, d.notFound(parsed)
+		return nil, d.base.NotFound(parsed)
 	}
 }
 
@@ -113,7 +113,7 @@ func (d *driver) listInner(
 ) ([]string, error) {
 	children, err := d.inner.List(ctx, lp)
 	if err != nil {
-		return nil, d.wrap("list", p, lp, err)
+		return nil, d.base.Wrap("list", p, lp, err)
 	}
 
 	out := make([]string, 0, len(children))

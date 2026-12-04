@@ -55,7 +55,7 @@ func (d *driver) list(ctx context.Context, p string, parsed rp.Path) ([]string, 
 		// lists them.
 		return nil, unsupported("list", p)
 	default:
-		return nil, d.notFound(parsed)
+		return nil, d.base.NotFound(parsed)
 	}
 }
 
@@ -65,7 +65,7 @@ func (d *driver) listUploads(ctx context.Context, p string, parsed rp.Path) ([]s
 
 	children, err := d.inner.List(ctx, lp)
 	if err != nil {
-		return nil, d.wrap("list", parsed, lp, err)
+		return nil, d.base.Wrap("list", parsed, lp, err)
 	}
 
 	out := make([]string, 0, len(children))
@@ -123,7 +123,7 @@ func (d *driver) listRepository(p rp.Path) ([]string, error) {
 	}
 
 	if len(out) == 0 && p.Kind == rp.KindRepository {
-		return nil, d.notFound(p)
+		return nil, d.base.NotFound(p)
 	}
 
 	return out, nil
@@ -165,7 +165,7 @@ func (d *driver) listManifests(p rp.Path) ([]string, error) {
 	})
 
 	if len(out) == 0 {
-		return nil, d.notFound(p)
+		return nil, d.base.NotFound(p)
 	}
 
 	slices.Sort(out)
@@ -190,12 +190,12 @@ func (d *driver) stat(
 		return exportdriver.DirInfo(p, time.Time{}), nil
 	case rp.KindBlobData, rp.KindUpload:
 		lp, _ := passthrough(parsed)
-		return d.statInner(ctx, parsed, lp, false)
+		return d.base.StatInner(ctx, parsed, lp, false)
 	case rp.KindBlobDir, rp.KindUploads:
 		lp, _ := deletable(parsed)
-		return d.statInner(ctx, parsed, lp, true)
+		return d.base.StatInner(ctx, parsed, lp, true)
 	case rp.KindLayerLink, rp.KindLayerDir:
-		content, fi, err := d.readLayerLink(ctx, parsed)
+		content, fi, err := d.base.ReadLayerLink(ctx, parsed)
 		if err != nil {
 			return nil, err
 		}
@@ -233,31 +233,6 @@ func (d *driver) stat(
 	case rp.KindBlobAlg, rp.KindBlobFanout:
 		return nil, unsupported("stat", p)
 	default:
-		return nil, d.notFound(parsed)
+		return nil, d.base.NotFound(parsed)
 	}
-}
-
-// statInner stats lp and reports it under the registry path of p. asDir
-// reports a file of the layout as a directory of the registry.
-func (d *driver) statInner(
-	ctx context.Context,
-	p rp.Path,
-	lp string,
-	asDir bool,
-) (storagedriver.FileInfo, error) {
-	fi, err := d.inner.Stat(ctx, lp)
-	if err != nil {
-		return nil, d.wrap("stat", p, lp, err)
-	}
-
-	if asDir {
-		return exportdriver.DirInfo(p.String(), fi.ModTime()), nil
-	}
-
-	return storagedriver.FileInfoInternal{FileInfoFields: storagedriver.FileInfoFields{
-		Path:    p.String(),
-		Size:    fi.Size(),
-		ModTime: fi.ModTime(),
-		IsDir:   fi.IsDir(),
-	}}, nil
 }

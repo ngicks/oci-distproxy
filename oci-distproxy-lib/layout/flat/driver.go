@@ -37,12 +37,24 @@ func New(
 		return nil, nil, err
 	}
 
-	return &driver{inner: inner, links: exportdriver.NewLayerLinks(), state: s}, warnings, nil
+	d := &driver{
+		inner: inner,
+		base: exportdriver.Base{
+			Inner:      inner,
+			Links:      exportdriver.NewLayerLinks(),
+			DriverName: driverName,
+			Prefix:     "flat",
+			BlobPath:   blobPath,
+		},
+		state: s,
+	}
+
+	return d, warnings, nil
 }
 
 type driver struct {
 	inner storagedriver.StorageDriver
-	links *exportdriver.LayerLinks
+	base  exportdriver.Base
 	state *state
 }
 
@@ -55,7 +67,7 @@ func (d *driver) GetContent(ctx context.Context, p string) ([]byte, error) {
 
 	switch parsed.Kind {
 	case rp.KindLayerLink:
-		b, _, err := d.readLayerLink(ctx, parsed)
+		b, _, err := d.base.ReadLayerLink(ctx, parsed)
 		return b, err
 	case rp.KindRevisionLink, rp.KindTagCurrentLink:
 		return d.readRefLink(parsed)
@@ -70,7 +82,7 @@ func (d *driver) GetContent(ctx context.Context, p string) ([]byte, error) {
 
 	b, err := d.inner.GetContent(ctx, lp)
 	if err != nil {
-		return nil, d.wrap("read", parsed, lp, err)
+		return nil, d.base.Wrap("read", parsed, lp, err)
 	}
 
 	return b, nil
@@ -81,7 +93,7 @@ func (d *driver) PutContent(ctx context.Context, p string, content []byte) error
 
 	switch parsed.Kind {
 	case rp.KindLayerLink:
-		return d.writeLayerLink(parsed, content)
+		return d.base.WriteLayerLink(parsed, content)
 	case rp.KindRevisionLink, rp.KindTagCurrentLink:
 		return d.writeRefLink(ctx, parsed, content)
 	case rp.KindReferrerLink:
@@ -98,7 +110,7 @@ func (d *driver) PutContent(ctx context.Context, p string, content []byte) error
 	}
 
 	if err := d.inner.PutContent(ctx, lp, content); err != nil {
-		return d.wrap("put content", parsed, lp, err)
+		return d.base.Wrap("put content", parsed, lp, err)
 	}
 
 	return nil
@@ -110,7 +122,7 @@ func (d *driver) Reader(ctx context.Context, p string, offset int64) (io.ReadClo
 	if lp, ok := passthrough(parsed); ok {
 		r, err := d.inner.Reader(ctx, lp, offset)
 		if err != nil {
-			return nil, d.wrap("open", parsed, lp, err)
+			return nil, d.base.Wrap("open", parsed, lp, err)
 		}
 
 		return r, nil
@@ -146,7 +158,7 @@ func (d *driver) Writer(
 
 	w, err := d.inner.Writer(ctx, lp, appendMode)
 	if err != nil {
-		return nil, d.wrap("open writer", parsed, lp, err)
+		return nil, d.base.Wrap("open writer", parsed, lp, err)
 	}
 
 	return w, nil
@@ -172,7 +184,7 @@ func (d *driver) Move(ctx context.Context, sourcePath, destPath string) error {
 	}
 
 	if err := d.inner.Move(ctx, sourceLp, destLp); err != nil {
-		return d.wrap("move to "+destLp, source, sourceLp, err)
+		return d.base.Wrap("move to "+destLp, source, sourceLp, err)
 	}
 
 	return nil
@@ -183,14 +195,14 @@ func (d *driver) Delete(ctx context.Context, p string) error {
 
 	switch parsed.Kind {
 	case rp.KindLayerLink, rp.KindLayerDir:
-		return d.deleteLayerLink(ctx, parsed)
+		return d.base.DeleteLayerLink(ctx, parsed)
 	case rp.KindRevisionLink, rp.KindRevisionDir,
 		rp.KindTagDir, rp.KindTagCurrentDir, rp.KindTagCurrentLink:
 		return d.deleteRef(ctx, parsed)
 	case rp.KindReferrers, rp.KindReferrerSubject, rp.KindReferrerDir:
 		return d.deleteReferrers(ctx, parsed)
 	case rp.KindTagIndex:
-		return d.notFound(parsed)
+		return d.base.NotFound(parsed)
 	case rp.KindRepository:
 		return d.deleteRepository(ctx, parsed)
 	}
@@ -201,7 +213,7 @@ func (d *driver) Delete(ctx context.Context, p string) error {
 	}
 
 	if err := d.inner.Delete(ctx, lp); err != nil {
-		return d.wrap("delete", parsed, lp, err)
+		return d.base.Wrap("delete", parsed, lp, err)
 	}
 
 	return nil

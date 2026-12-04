@@ -10,7 +10,18 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
 )
 
-const pruneLong = `prune lists what an interrupted push left in a store directory: pool blobs
+func pruneCmd(parent *cobra.Command, flagConfig *string) {
+	var (
+		// yes stays a flag of the command and is no config key. A
+		// confirmation of a removal set in a config file or the environment
+		// would remove files on every later run without anyone asking for it.
+		flagYes bool
+	)
+
+	cmd := &cobra.Command{
+		Use:   "prune",
+		Short: "Remove what an interrupted push left in an export store",
+		Long: `prune lists what an interrupted push left in a store directory: pool blobs
 that no ref reaches, upload leftovers under .uploads and the temporary files
 of interrupted writes. Without --yes it changes nothing. With --yes it
 removes the files the report lists.
@@ -21,22 +32,9 @@ Pass --layout, because the default layout is registry.
 
 prune is offline. No server may run on the store while prune runs: a blob
 that a running server has just received looks floating and would be
-removed.`
-
-const pruneExample = `  oci-distproxy prune --dir ./store --layout flat
-  oci-distproxy prune --dir ./store --layout flat --yes`
-
-func pruneCmd(parent *cobra.Command, flagConfig *string) {
-	// yes stays a flag of the command and is no config key: a confirmation
-	// of a removal set in a config file or the environment would remove
-	// files on every later run without anyone asking for it.
-	var flagYes bool
-
-	cmd := &cobra.Command{
-		Use:               "prune",
-		Short:             "Remove what an interrupted push left in an export store",
-		Long:              pruneLong,
-		Example:           pruneExample,
+removed.`,
+		Example: `  oci-distproxy prune --dir ./store --layout flat
+  oci-distproxy prune --dir ./store --layout flat --yes`,
 		Args:              cobra.NoArgs,
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {

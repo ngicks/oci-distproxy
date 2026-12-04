@@ -72,8 +72,8 @@ func newDriver(t *testing.T, rawUrl string, client *http.Client) *httpdriver.Dri
 func assertNotFound(t *testing.T, err error, subPath string) {
 	t.Helper()
 
-	var notFound storagedriver.PathNotFoundError
-	if !errors.As(err, &notFound) {
+	notFound, ok := errors.AsType[storagedriver.PathNotFoundError](err)
+	if !ok {
 		t.Fatalf("got %v, want PathNotFoundError", err)
 	}
 
@@ -139,8 +139,8 @@ func TestStaticReader(t *testing.T) {
 	_, err := d.Reader(t.Context(), "/missing", 3)
 	assertNotFound(t, err, "/missing")
 
-	var invalid storagedriver.InvalidOffsetError
-	if _, err := d.Reader(t.Context(), blobName, -1); !errors.As(err, &invalid) {
+	_, err = d.Reader(t.Context(), blobName, -1)
+	if _, ok := errors.AsType[storagedriver.InvalidOffsetError](err); !ok {
 		t.Errorf("Reader(-1): got %v, want InvalidOffsetError", err)
 	}
 }

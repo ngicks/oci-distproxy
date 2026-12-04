@@ -36,7 +36,7 @@ func (d *driver) listReferrers(ctx context.Context, p rp.Path) ([]string, error)
 	// The algorithm directories exist in the registry layout only while
 	// they hold an entry.
 	if len(out) == 0 && (p.Kind == rp.KindReferrerSubjectAlg || p.Kind == rp.KindReferrerAlg) {
-		return nil, d.notFound(p)
+		return nil, d.base.NotFound(p)
 	}
 
 	return out, nil

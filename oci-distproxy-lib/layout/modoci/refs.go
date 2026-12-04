@@ -49,6 +49,12 @@ func (d *driver) readRefLink(
 
 	layout, err := d.inner.GetContent(ctx, r.layoutFile())
 	if err != nil {
+		// A delete removes index.json first, so a ref deleted since index.json
+		// was read has none now and is missing.
+		if exists, statErr := d.refExists(ctx, r); statErr == nil && !exists {
+			return nil, nil, d.base.NotFound(p)
+		}
+
 		// A missing oci-layout beside an existing index.json is a broken ref,
 		// not a missing one. Wrapping the PathNotFoundError would let callers
 		// that unwrap, such as the write-once driver, take the ref as absent.
@@ -147,7 +153,7 @@ func (d *driver) deleteRef(ctx context.Context, p registrypath.Path) error {
 	}
 
 	if err != nil {
-		return d.notFound(p)
+		return d.base.NotFound(p)
 	}
 
 	return nil

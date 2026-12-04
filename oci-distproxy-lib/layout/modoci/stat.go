@@ -24,35 +24,35 @@ func (d *driver) stat(
 		return exportdriver.DirInfo(p, time.Time{}), nil
 	case rp.KindBlobData, rp.KindUpload, rp.KindReferrerLink:
 		lp, _ := passthrough(parsed)
-		return d.statInner(ctx, parsed, lp, false)
+		return d.base.StatInner(ctx, parsed, lp, false)
 	case rp.KindUploads:
-		return d.statInner(ctx, parsed, exportdriver.RepositoryUploads(parsed.Name), true)
+		return d.base.StatInner(ctx, parsed, exportdriver.RepositoryUploads(parsed.Name), true)
 	case rp.KindBlobDir:
-		return d.statInner(ctx, parsed, blobPath(parsed.Digest), true)
+		return d.base.StatInner(ctx, parsed, blobPath(parsed.Digest), true)
 	case rp.KindReferrerDir:
-		return d.statInner(
+		return d.base.StatInner(
 			ctx, parsed, referrerFile(parsed.Name, parsed.Subject, parsed.Digest), true,
 		)
 	case rp.KindBlobs:
-		return d.statInner(ctx, parsed, blobsDir, true)
+		return d.base.StatInner(ctx, parsed, blobsDir, true)
 	case rp.KindBlobAlg:
-		return d.statInner(ctx, parsed, path.Join(blobsDir, parsed.Alg.String()), true)
+		return d.base.StatInner(ctx, parsed, path.Join(blobsDir, parsed.Alg.String()), true)
 	case rp.KindRepositories:
-		return d.statInner(ctx, parsed, refsDir, true)
+		return d.base.StatInner(ctx, parsed, refsDir, true)
 	case rp.KindRepository:
-		return d.statInner(ctx, parsed, repoDir(parsed.Name), true)
+		return d.base.StatInner(ctx, parsed, repoDir(parsed.Name), true)
 	case rp.KindTags:
-		return d.statInner(ctx, parsed, path.Join(repoDir(parsed.Name), tagDirName), true)
+		return d.base.StatInner(ctx, parsed, path.Join(repoDir(parsed.Name), tagDirName), true)
 	case rp.KindRevisionAlg:
-		return d.statInner(
+		return d.base.StatInner(
 			ctx, parsed, path.Join(repoDir(parsed.Name), "_"+parsed.Alg.String()), true,
 		)
 	case rp.KindReferrers:
-		return d.statInner(ctx, parsed, referrersDir(parsed.Name), true)
+		return d.base.StatInner(ctx, parsed, referrersDir(parsed.Name), true)
 	case rp.KindReferrerSubject:
-		return d.statInner(ctx, parsed, subjectDir(parsed.Name, parsed.Subject), true)
+		return d.base.StatInner(ctx, parsed, subjectDir(parsed.Name, parsed.Subject), true)
 	case rp.KindLayerLink, rp.KindLayerDir:
-		content, fi, err := d.readLayerLink(ctx, parsed)
+		content, fi, err := d.base.ReadLayerLink(ctx, parsed)
 		if err != nil {
 			return nil, err
 		}
@@ -84,36 +84,11 @@ func (d *driver) stat(
 		}
 
 		if len(children) == 0 {
-			return nil, d.notFound(parsed)
+			return nil, d.base.NotFound(parsed)
 		}
 
 		return exportdriver.DirInfo(p, time.Time{}), nil
 	default:
 		return nil, storagedriver.PathNotFoundError{Path: p, DriverName: driverName}
 	}
-}
-
-// statInner stats lp and reports it under the registry path of p. asDir
-// reports a file of the layout as a directory of the registry.
-func (d *driver) statInner(
-	ctx context.Context,
-	p rp.Path,
-	lp string,
-	asDir bool,
-) (storagedriver.FileInfo, error) {
-	fi, err := d.inner.Stat(ctx, lp)
-	if err != nil {
-		return nil, d.wrap("stat", p, lp, err)
-	}
-
-	if asDir {
-		return exportdriver.DirInfo(p.String(), fi.ModTime()), nil
-	}
-
-	return storagedriver.FileInfoInternal{FileInfoFields: storagedriver.FileInfoFields{
-		Path:    p.String(),
-		Size:    fi.Size(),
-		ModTime: fi.ModTime(),
-		IsDir:   fi.IsDir(),
-	}}, nil
 }

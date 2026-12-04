@@ -35,7 +35,7 @@ func (d *driver) readRefLink(p rp.Path) ([]byte, error) {
 	d.state.view(func(set *ocidir.RefSet) { entry, found = set.Refs[r.String()] })
 
 	if !found {
-		return nil, d.notFound(p)
+		return nil, d.base.NotFound(p)
 	}
 
 	// The decode of refset.json and the writes of this driver check the
@@ -133,11 +133,11 @@ func (d *driver) deleteRepository(ctx context.Context, p rp.Path) error {
 
 	err = d.inner.Delete(ctx, lp)
 	if err != nil && !exportdriver.IsNotFound(err) {
-		return d.wrap("delete", p, lp, err)
+		return d.base.Wrap("delete", p, lp, err)
 	}
 
 	if !found && err != nil {
-		return d.notFound(p)
+		return d.base.NotFound(p)
 	}
 
 	return nil
