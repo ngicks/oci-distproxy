@@ -21,20 +21,29 @@ func serveCmd(parent *cobra.Command, flagConfig *string) {
 
 	// The flags of the config. runServe reads them back through FromFlagSet.
 	// RegisterFlags keeps nothing of its receiver.
+	(&distproxy.StoreConfigPartial{}).RegisterFlags(cmd.Flags())
 	(&distproxy.ServeConfigPartial{}).RegisterFlags(cmd.Flags())
 
 	parent.AddCommand(cmd)
 }
 
 func runServe(cmd *cobra.Command, _ []string, flagConfig string) error {
-	var fromFlags distproxy.ServeConfigPartial
-	if err := fromFlags.FromFlagSet(cmd.Flags()); err != nil {
+	var store distproxy.StoreConfigPartial
+	if err := store.FromFlagSet(cmd.Flags()); err != nil {
+		return err
+	}
+
+	var serve distproxy.ServeConfigPartial
+	if err := serve.FromFlagSet(cmd.Flags()); err != nil {
 		return err
 	}
 
 	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
-		Path:  flagConfig,
-		Flags: distproxy.ConfigPartial{Serve: und.Defined(fromFlags)},
+		Path: flagConfig,
+		Flags: distproxy.ConfigPartial{
+			Store: und.Defined(store),
+			Serve: und.Defined(serve),
+		},
 	})
 	if err != nil {
 		return err

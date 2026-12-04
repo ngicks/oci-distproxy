@@ -43,12 +43,16 @@ func isolateUserConfigDir(t *testing.T) string {
 }
 
 func TestLoadConfigLayers(t *testing.T) {
-	path := writeFile(t, "config.yaml", "serve:\n  dir: /from/file\n")
+	path := writeFile(t, "config.yaml", "store:\n  dir: /from/file\n")
 
 	cfg, warnings, err := LoadConfig(LoadConfigOption{
-		Path:      path,
-		LookupEnv: lookupIn(map[string]string{"OCI_DISTPROXY_SERVE_READ_ONLY": "true"}),
+		Path: path,
+		LookupEnv: lookupIn(map[string]string{
+			"OCI_DISTPROXY_SERVE_READ_ONLY": "true",
+			"OCI_DISTPROXY_STORE_LAYOUT":    "modified-oci",
+		}),
 		Flags: ConfigPartial{
+			Store: und.Defined(StoreConfigPartial{Layout: und.Defined("flat")}),
 			Serve: und.Defined(ServeConfigPartial{WriteOnce: und.Defined(false)}),
 		},
 	})
@@ -61,8 +65,11 @@ func TestLoadConfigLayers(t *testing.T) {
 	}
 
 	want := Config{
+		Store: StoreConfig{
+			Dir:    "/from/file",
+			Layout: "flat",
+		},
 		Serve: ServeConfig{
-			Dir:       "/from/file",
 			Addr:      "127.0.0.1:5000",
 			ReadOnly:  true,
 			WriteOnce: false,
@@ -99,20 +106,53 @@ func TestLoadConfigHigherLayerWins(t *testing.T) {
 	}
 }
 
+func TestLoadConfigStoreEnv(t *testing.T) {
+	path := writeFile(t, "config.yaml", "store:\n  dir: /from/file\n  layout: flat\n")
+
+	cfg, _, err := LoadConfig(LoadConfigOption{
+		Path: path,
+		LookupEnv: lookupIn(map[string]string{
+			"OCI_DISTPROXY_STORE_DIR": "/from/env",
+			"OCI_DISTPROXY_STORE_TAR": "/from/env.tar",
+			"OCI_DISTPROXY_STORE_URL": "http://from.env/",
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := StoreConfig{
+		Dir:    "/from/env",
+		Tar:    "/from/env.tar",
+		Url:    "http://from.env/",
+		Layout: "flat",
+	}
+	if !reflect.DeepEqual(cfg.Store, want) {
+		t.Errorf("store = %+v, want %+v", cfg.Store, want)
+	}
+}
+
 func TestLoadConfigUnknownKeyWarns(t *testing.T) {
-	path := writeFile(t, "config.yaml", "nope: 1\nserve:\n  dir: /x\n  bogus: 1\n")
+	path := writeFile(
+		t,
+		"config.yaml",
+		"nope: 1\nstore:\n  dir: /x\n  extra: 1\nserve:\n  dir: /old\n  bogus: 1\n",
+	)
 
 	cfg, warnings, err := LoadConfig(LoadConfigOption{Path: path, LookupEnv: lookupIn(nil)})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if cfg.Serve.Dir != "/x" {
-		t.Errorf("dir = %q, want /x", cfg.Serve.Dir)
+	if cfg.Store.Dir != "/x" {
+		t.Errorf("dir = %q, want /x", cfg.Store.Dir)
 	}
 
-	if cfg.Unknown != nil || cfg.Serve.Unknown != nil {
-		t.Errorf("resolved config carries unknown keys: %v, %v", cfg.Unknown, cfg.Serve.Unknown)
+	if cfg.Unknown != nil || cfg.Store.Unknown != nil || cfg.Serve.Unknown != nil {
+		t.Errorf(
+			"resolved config carries unknown keys: %v, %v, %v",
+			cfg.Unknown, cfg.Store.Unknown, cfg.Serve.Unknown,
+		)
 	}
 
 	var keys []string
@@ -125,7 +165,9 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 		keys = append(keys, w.Error()[strings.LastIndex(w.Error(), " ")+1:])
 	}
 
-	want := []string{"nope", "serve.bogus"}
+	// serve.dir moved to store.dir, so a config file written for the old
+	// key gets a warning instead of a silently ignored store directory.
+	want := []string{"nope", "store.extra", "serve.bogus", "serve.dir"}
 	if !reflect.DeepEqual(keys, want) {
 		t.Errorf("warned keys = %v, want %v", keys, want)
 	}
@@ -155,8 +197,8 @@ func TestLoadConfigDefaultFile(t *testing.T) {
 	}
 
 	for name, content := range map[string]string{
-		"config.yaml": "serve:\n  dir: /from/yaml\n",
-		"config.json": `{"serve": {"dir": "/from/json"}}`,
+		"config.yaml": "store:\n  dir: /from/yaml\n",
+		"config.json": `{"store": {"dir": "/from/json"}}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
@@ -168,15 +210,15 @@ func TestLoadConfigDefaultFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Serve.Dir != "/from/yaml" {
-		t.Errorf("dir = %q, want /from/yaml", cfg.Serve.Dir)
+	if cfg.Store.Dir != "/from/yaml" {
+		t.Errorf("dir = %q, want /from/yaml", cfg.Store.Dir)
 	}
 }
 
 func TestLoadConfigPathFromEnv(t *testing.T) {
 	isolateUserConfigDir(t)
 
-	path := writeFile(t, "distproxy.json", `{"serve": {"dir": "/from/env/path"}}`)
+	path := writeFile(t, "distproxy.json", `{"store": {"dir": "/from/env/path"}}`)
 
 	cfg, _, err := LoadConfig(
 		LoadConfigOption{LookupEnv: lookupIn(map[string]string{"OCI_DISTPROXY_CONF": path})},
@@ -185,8 +227,8 @@ func TestLoadConfigPathFromEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Serve.Dir != "/from/env/path" {
-		t.Errorf("dir = %q, want /from/env/path", cfg.Serve.Dir)
+	if cfg.Store.Dir != "/from/env/path" {
+		t.Errorf("dir = %q, want /from/env/path", cfg.Store.Dir)
 	}
 }
 

@@ -22,7 +22,7 @@ func TestServePushStoresInDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "store")
 
 	cfg := DefaultConfig()
-	cfg.Serve.Dir = dir
+	cfg.Store.Dir = dir
 
 	baseUrl, stop := startServe(t, cfg)
 
@@ -54,7 +54,7 @@ func TestServeReadOnly(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "store")
 
 	cfg := DefaultConfig()
-	cfg.Serve.Dir = dir
+	cfg.Store.Dir = dir
 
 	baseUrl, stop := startServe(t, cfg)
 
@@ -101,7 +101,7 @@ func TestServeReadOnlyCreatesNoStore(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "store")
 
 	cfg := DefaultConfig()
-	cfg.Serve.Dir = dir
+	cfg.Store.Dir = dir
 	cfg.Serve.Addr = "127.0.0.1:0"
 	cfg.Serve.ReadOnly = true
 
@@ -121,12 +121,14 @@ func TestServeNoDir(t *testing.T) {
 	var stderr bytes.Buffer
 
 	err := Serve(testDeadline(t), cfg, &stderr)
-	if !errors.Is(err, errNoStoreDir) {
-		t.Fatalf("Serve = %v, want %v", err, errNoStoreDir)
+	if !errors.Is(err, errNoStore) {
+		t.Fatalf("Serve = %v, want %v", err, errNoStore)
 	}
 
-	if !strings.Contains(err.Error(), "--dir") {
-		t.Errorf("error %q does not name --dir", err)
+	for _, want := range []string{"--dir", "store.dir", "OCI_DISTPROXY_STORE_DIR", "--tar", "--url"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %s", err, want)
+		}
 	}
 
 	if stderr.Len() != 0 {

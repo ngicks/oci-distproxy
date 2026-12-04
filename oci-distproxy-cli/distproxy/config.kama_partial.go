@@ -4,7 +4,7 @@
 //	merge_nested: "recursive"
 //	option_file: null
 //	package_option_file: null
-// generated: 2026-12-01T12:15:11Z
+// generated: 2026-12-04T08:21:44Z
 
 package distproxy
 
@@ -18,6 +18,7 @@ import (
 //
 //kama:generated kama:partial
 type ConfigPartial struct {
+	Store   und.Und[StoreConfigPartial] `json:"store,omitzero" yaml:"store,omitempty" envPrefix:"STORE_"`
 	Serve   und.Und[ServeConfigPartial] `json:"serve,omitzero" yaml:"serve,omitempty" envPrefix:"SERVE_"`
 	Unknown map[string]any              `json:",embed" yaml:"-"`
 }
@@ -27,6 +28,7 @@ type ConfigPartial struct {
 //
 //kama:generated kama:partial
 func (p *ConfigPartial) FromValue(v Config) {
+	p.Store = kamaPartialFromTarget_1d916723d1_12ae5840e7(v.Store)
 	p.Serve = kamaPartialFromTarget_ff7c9c5dd0_250f6fc4b3(v.Serve)
 	p.Unknown = v.Unknown
 }
@@ -37,6 +39,7 @@ func (p *ConfigPartial) FromValue(v Config) {
 //kama:generated kama:partial
 func (p ConfigPartial) ToValue() Config {
 	var v Config
+	v.Store = p.Store.Value().ToValue()
 	v.Serve = p.Serve.Value().ToValue()
 	v.Unknown = p.Unknown
 	return v
@@ -47,6 +50,7 @@ func (p ConfigPartial) ToValue() Config {
 //
 //kama:generated kama:partial
 func (p ConfigPartial) Merge(r ConfigPartial) ConfigPartial {
+	p.Store = kamaPartialMergeRecursive_32811d8dcc_12ae5840e7(p.Store, r.Store)
 	p.Serve = kamaPartialMergeRecursive_b31064dfe8_250f6fc4b3(p.Serve, r.Serve)
 	if r.Unknown != nil {
 		p.Unknown = r.Unknown
@@ -64,11 +68,130 @@ func (p ConfigPartial) ApplyTo(v Config) Config {
 	return base.Merge(p).ToValue()
 }
 
+// StoreConfigPartial is the partial variant of StoreConfig.
+//
+//kama:generated kama:partial
+type StoreConfigPartial struct {
+	Dir     und.Und[string] `json:"dir,omitzero" yaml:"dir,omitempty" env:"DIR"`
+	Tar     und.Und[string] `json:"tar,omitzero" yaml:"tar,omitempty" env:"TAR"`
+	Url     und.Und[string] `json:"url,omitzero" yaml:"url,omitempty" env:"URL"`
+	Layout  und.Und[string] `json:"layout,omitzero" yaml:"layout,omitempty" env:"LAYOUT"`
+	Unknown map[string]any  `json:",embed" yaml:"-"`
+}
+
+// FromValue sets every field of p to the partial form of the field of v.
+// A nil pointer, slice or map and a none option become null.
+//
+//kama:generated kama:partial
+func (p *StoreConfigPartial) FromValue(v StoreConfig) {
+	p.Dir = und.Defined(v.Dir)
+	p.Tar = und.Defined(v.Tar)
+	p.Url = und.Defined(v.Url)
+	p.Layout = und.Defined(v.Layout)
+	p.Unknown = v.Unknown
+}
+
+// ToValue returns the value p describes. An undefined or null field
+// gives the zero value of the field.
+//
+//kama:generated kama:partial
+func (p StoreConfigPartial) ToValue() StoreConfig {
+	var v StoreConfig
+	v.Dir = p.Dir.Value()
+	v.Tar = p.Tar.Value()
+	v.Url = p.Url.Value()
+	v.Layout = p.Layout.Value()
+	v.Unknown = p.Unknown
+	return v
+}
+
+// Merge returns p with the fields of r merged onto it. An undefined
+// field of r keeps the field of p. Merge writes to neither p nor r.
+//
+//kama:generated kama:partial
+func (p StoreConfigPartial) Merge(r StoreConfigPartial) StoreConfigPartial {
+	if !r.Dir.IsUndefined() {
+		p.Dir = r.Dir
+	}
+	if !r.Tar.IsUndefined() {
+		p.Tar = r.Tar
+	}
+	if !r.Url.IsUndefined() {
+		p.Url = r.Url
+	}
+	if !r.Layout.IsUndefined() {
+		p.Layout = r.Layout
+	}
+	if r.Unknown != nil {
+		p.Unknown = r.Unknown
+	}
+	return p
+}
+
+// ApplyTo returns v with the change p describes applied. It is
+// FromValue of v merged with p, converted back with ToValue.
+//
+//kama:generated kama:partial
+func (p StoreConfigPartial) ApplyTo(v StoreConfig) StoreConfig {
+	var base StoreConfigPartial
+	base.FromValue(v)
+	return base.Merge(p).ToValue()
+}
+
+// RegisterFlags defines on f a flag for each field of p with a flag
+// option. Every flag defaults to the zero value; FromFlagSet reads the
+// flags back after f is parsed.
+//
+//kama:generated kama:partial
+func (p *StoreConfigPartial) RegisterFlags(f PartialFlagSet) {
+	f.StringP("dir", "", "", "store directory")
+	f.StringP("tar", "", "", "tar file that holds an export store, read-only")
+	f.StringP("url", "", "", "base url of a flat store on an http file server, read-only")
+	f.StringP("layout", "", "", "store layout: registry, modified-oci or flat")
+}
+
+// FromFlagSet sets each field of p with a flag option to the value of
+// its flag when the flag was set on f. Other fields are left as they
+// are, so merging p onto another partial value keeps the fields of the
+// flags not set.
+//
+//kama:generated kama:partial
+func (p *StoreConfigPartial) FromFlagSet(f PartialFlagSet) error {
+	if f.Changed("dir") {
+		v, err := f.GetString("dir")
+		if err != nil {
+			return fmt.Errorf("flag --%s: %w", "dir", err)
+		}
+		p.Dir = und.Defined(v)
+	}
+	if f.Changed("tar") {
+		v, err := f.GetString("tar")
+		if err != nil {
+			return fmt.Errorf("flag --%s: %w", "tar", err)
+		}
+		p.Tar = und.Defined(v)
+	}
+	if f.Changed("url") {
+		v, err := f.GetString("url")
+		if err != nil {
+			return fmt.Errorf("flag --%s: %w", "url", err)
+		}
+		p.Url = und.Defined(v)
+	}
+	if f.Changed("layout") {
+		v, err := f.GetString("layout")
+		if err != nil {
+			return fmt.Errorf("flag --%s: %w", "layout", err)
+		}
+		p.Layout = und.Defined(v)
+	}
+	return nil
+}
+
 // ServeConfigPartial is the partial variant of ServeConfig.
 //
 //kama:generated kama:partial
 type ServeConfigPartial struct {
-	Dir       und.Und[string] `json:"dir,omitzero" yaml:"dir,omitempty" env:"DIR"`
 	Addr      und.Und[string] `json:"addr,omitzero" yaml:"addr,omitempty" env:"ADDR"`
 	ReadOnly  und.Und[bool]   `json:"read_only,omitzero" yaml:"read_only,omitempty" env:"READ_ONLY"`
 	WriteOnce und.Und[bool]   `json:"write_once,omitzero" yaml:"write_once,omitempty" env:"WRITE_ONCE"`
@@ -80,7 +203,6 @@ type ServeConfigPartial struct {
 //
 //kama:generated kama:partial
 func (p *ServeConfigPartial) FromValue(v ServeConfig) {
-	p.Dir = und.Defined(v.Dir)
 	p.Addr = und.Defined(v.Addr)
 	p.ReadOnly = und.Defined(v.ReadOnly)
 	p.WriteOnce = und.Defined(v.WriteOnce)
@@ -93,7 +215,6 @@ func (p *ServeConfigPartial) FromValue(v ServeConfig) {
 //kama:generated kama:partial
 func (p ServeConfigPartial) ToValue() ServeConfig {
 	var v ServeConfig
-	v.Dir = p.Dir.Value()
 	v.Addr = p.Addr.Value()
 	v.ReadOnly = p.ReadOnly.Value()
 	v.WriteOnce = p.WriteOnce.Value()
@@ -106,9 +227,6 @@ func (p ServeConfigPartial) ToValue() ServeConfig {
 //
 //kama:generated kama:partial
 func (p ServeConfigPartial) Merge(r ServeConfigPartial) ServeConfigPartial {
-	if !r.Dir.IsUndefined() {
-		p.Dir = r.Dir
-	}
 	if !r.Addr.IsUndefined() {
 		p.Addr = r.Addr
 	}
@@ -140,7 +258,6 @@ func (p ServeConfigPartial) ApplyTo(v ServeConfig) ServeConfig {
 //
 //kama:generated kama:partial
 func (p *ServeConfigPartial) RegisterFlags(f PartialFlagSet) {
-	f.StringP("dir", "", "", "store directory in the registry layout")
 	f.StringP("addr", "", "", "listen address")
 	f.BoolP("read-only", "", false, "reject every write")
 	f.BoolP("write-once", "", false, "never rewrite stored content")
@@ -153,13 +270,6 @@ func (p *ServeConfigPartial) RegisterFlags(f PartialFlagSet) {
 //
 //kama:generated kama:partial
 func (p *ServeConfigPartial) FromFlagSet(f PartialFlagSet) error {
-	if f.Changed("dir") {
-		v, err := f.GetString("dir")
-		if err != nil {
-			return fmt.Errorf("flag --%s: %w", "dir", err)
-		}
-		p.Dir = und.Defined(v)
-	}
 	if f.Changed("addr") {
 		v, err := f.GetString("addr")
 		if err != nil {

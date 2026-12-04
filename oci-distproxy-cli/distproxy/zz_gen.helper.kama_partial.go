@@ -4,11 +4,21 @@
 //	merge_nested: "recursive"
 //	option_file: null
 //	package_option_file: null
-// generated: 2026-12-01T12:15:11Z
+// generated: 2026-12-04T08:21:44Z
 
 package distproxy
 
 import "github.com/ngicks/option/und"
+
+// kamaPartialFromTarget_1d916723d1_12ae5840e7 converts StoreConfig into
+// und.Und[StoreConfigPartial], defined.
+//
+//kama:generated kama:partial
+func kamaPartialFromTarget_1d916723d1_12ae5840e7(v StoreConfig) und.Und[StoreConfigPartial] {
+	var x StoreConfigPartial
+	x.FromValue(v)
+	return und.Defined(x)
+}
 
 // kamaPartialFromTarget_ff7c9c5dd0_250f6fc4b3 converts ServeConfig into
 // und.Und[ServeConfigPartial], defined.
@@ -18,6 +28,21 @@ func kamaPartialFromTarget_ff7c9c5dd0_250f6fc4b3(v ServeConfig) und.Und[ServeCon
 	var x ServeConfigPartial
 	x.FromValue(v)
 	return und.Defined(x)
+}
+
+// kamaPartialMergeRecursive_32811d8dcc_12ae5840e7 merges r onto l, both
+// und.Und[StoreConfigPartial]: it returns the merge of their values when
+// both are defined, l when r is undefined, and r otherwise.
+//
+//kama:generated kama:partial
+func kamaPartialMergeRecursive_32811d8dcc_12ae5840e7(l, r und.Und[StoreConfigPartial]) und.Und[StoreConfigPartial] {
+	if r.IsUndefined() {
+		return l
+	}
+	if !l.IsDefined() || !r.IsDefined() {
+		return r
+	}
+	return und.Defined(l.Value().Merge(r.Value()))
 }
 
 // kamaPartialMergeRecursive_b31064dfe8_250f6fc4b3 merges r onto l, both

@@ -131,7 +131,7 @@ Manifests written into the store by another registry are not listed either.
 
 Each layer overrides the one before it:
 
-1. Built-in defaults: `addr` is `127.0.0.1:5000`, and `write_once` is `true`.
+1. Built-in defaults: `layout` is `registry`, `addr` is `127.0.0.1:5000`, and `write_once` is `true`.
 2. The config file.
 3. Environment variables.
 4. Flags set explicitly on the command line.
@@ -144,9 +144,15 @@ The config file is the first of these that exists:
 
 A missing config file is no error. Unknown keys produce a warning.
 
+`store.dir` names the store directory.
+`store.layout` names the layout of the store: `registry`, `modified-oci` or `flat`.
+The server refuses to start on a store that holds another layout than `store.layout`.
+
 ```yaml
-serve:
+store:
   dir: /srv/oci-store
+  layout: registry
+serve:
   addr: 127.0.0.1:6000
   read_only: false
   write_once: true
@@ -154,7 +160,8 @@ serve:
 
 | Key | Environment variable | Flag |
 | --- | --- | --- |
-| `serve.dir` | `OCI_DISTPROXY_SERVE_DIR` | `--dir` |
+| `store.dir` | `OCI_DISTPROXY_STORE_DIR` | `--dir` |
+| `store.layout` | `OCI_DISTPROXY_STORE_LAYOUT` | `--layout` |
 | `serve.addr` | `OCI_DISTPROXY_SERVE_ADDR` | `--addr` |
 | `serve.read_only` | `OCI_DISTPROXY_SERVE_READ_ONLY` | `--read-only` |
 | `serve.write_once` | `OCI_DISTPROXY_SERVE_WRITE_ONCE` | `--write-once` |

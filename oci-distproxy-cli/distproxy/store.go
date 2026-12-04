@@ -1,0 +1,165 @@
+package distproxy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
+	"github.com/ngicks/go-fsys-helper/vroot"
+	"github.com/ngicks/go-fsys-helper/vroot/osfs"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
+)
+
+var errNoStore = errors.New(
+	"no store: set --dir, store.dir in the config file, or " + EnvPrefix + "STORE_DIR, " +
+		"or serve a read-only store with --tar or --url",
+)
+
+// layouts lists the values of store.layout in the order error messages name
+// them.
+var layouts = []exportlayout.Layout{
+	exportlayout.Registry,
+	exportlayout.ModifiedOci,
+	exportlayout.Flat,
+}
+
+// openedStore is the inner driver of a store before the export driver of its
+// layout wraps it.
+type openedStore struct {
+	inner  storagedriver.StorageDriver
+	layout exportlayout.Layout
+	// location names the store in error messages. It never holds url user
+	// info.
+	location string
+	// readOnly reports a store that cannot take writes whatever the config
+	// says.
+	readOnly bool
+	close    func() error
+}
+
+// openStore opens the store cfg locates. A store opened with readOnly is not
+// changed on disk, and a directory store is then not created either. The
+// caller calls close of the result when done.
+func openStore(cfg StoreConfig, readOnly bool) (openedStore, error) {
+	layout, err := cfg.validate()
+	if err != nil {
+		return openedStore{}, err
+	}
+
+	var s openedStore
+
+	switch {
+	case cfg.Dir != "":
+		s, err = openDirStore(cfg.Dir, readOnly)
+	case cfg.Tar != "":
+		err = fmt.Errorf("store tar file %q: --tar is not supported yet", cfg.Tar)
+	case cfg.Url != "":
+		err = errors.New("store url: --url is not supported yet")
+	}
+
+	if err != nil {
+		return openedStore{}, err
+	}
+
+	s.layout = layout
+
+	return s, nil
+}
+
+// exportDriver wraps the inner driver with the export driver of the
+// configured layout. It refuses a store that holds another layout, because
+// the export driver would read nothing of it and write a second layout
+// beside it. The warnings report content of the store the export driver
+// does not know.
+func (s openedStore) exportDriver(
+	ctx context.Context,
+) (storagedriver.StorageDriver, []error, error) {
+	detected, ok, err := exportlayout.Detect(ctx, s.inner)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", s.location, err)
+	}
+
+	if ok && detected != s.layout {
+		return nil, nil, fmt.Errorf(
+			"%s holds the layout %q and the configured layout is %q: set --layout %s",
+			s.location, detected, s.layout, detected,
+		)
+	}
+
+	d, warnings, err := exportlayout.New(ctx, s.inner, s.layout)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", s.location, err)
+	}
+
+	return d, warnings, nil
+}
+
+// validate checks that exactly one location is set and that the layout is
+// known, and returns the layout.
+func (c StoreConfig) validate() (exportlayout.Layout, error) {
+	var set []string
+
+	for _, l := range []struct{ name, value string }{
+		{"dir", c.Dir}, {"tar", c.Tar}, {"url", c.Url},
+	} {
+		if l.value != "" {
+			set = append(set, "--"+l.name)
+		}
+	}
+
+	switch len(set) {
+	case 0:
+		return "", errNoStore
+	case 1:
+	default:
+		return "", fmt.Errorf(
+			"%s are set: set only one of --dir, --tar and --url",
+			strings.Join(set, " and "),
+		)
+	}
+
+	layout := exportlayout.Layout(c.Layout)
+	if !slices.Contains(layouts, layout) {
+		return "", fmt.Errorf(
+			"unknown store layout %q: want %q, %q or %q",
+			c.Layout, layouts[0], layouts[1], layouts[2],
+		)
+	}
+
+	return layout, nil
+}
+
+func openDirStore(dir string, readOnly bool) (openedStore, error) {
+	location := fmt.Sprintf("store directory %q", dir)
+
+	if !readOnly {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return openedStore{}, fmt.Errorf("create %s: %w", location, err)
+		}
+	}
+
+	osFsys, err := osfs.NewFs(dir)
+	if err != nil {
+		return openedStore{}, fmt.Errorf("open %s: %w", location, err)
+	}
+
+	fsys := vroot.Widen(osFsys)
+	if readOnly {
+		// The registry rejects writes over HTTP by itself. The wrapper also
+		// stops any write the registry or the export driver would make on its
+		// own.
+		fsys = vroot.Widen(vroot.NewReadOnlyFs(fsys))
+	}
+
+	return openedStore{
+		inner:    vrootdriver.New(fsys),
+		location: location,
+		close:    func() error { return nil },
+	}, nil
+}

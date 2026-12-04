@@ -23,7 +23,7 @@ const (
 	EnvConfigPath = "OCI_DISTPROXY_CONF"
 
 	// EnvPrefix is prepended to every tag-declared variable, yielding
-	// OCI_DISTPROXY_SERVE_DIR, OCI_DISTPROXY_SERVE_ADDR and so on.
+	// OCI_DISTPROXY_STORE_DIR, OCI_DISTPROXY_SERVE_ADDR and so on.
 	EnvPrefix = "OCI_DISTPROXY_"
 
 	// defaultConfigDir is the directory under os.UserConfigDir() holding the
@@ -45,18 +45,41 @@ var ErrUnknownKey = errors.New("oci-distproxy: unknown config key")
 //kama:partial
 //kama:fieldtree config
 type Config struct {
+	// Store locates the store and names its layout.
+	Store StoreConfig `json:"store" yaml:"store" envPrefix:"STORE_"`
 	// Serve configures serve.
 	Serve ServeConfig `json:"serve" yaml:"serve" envPrefix:"SERVE_"`
 	// Unknown captures the keys of a config file that name no field.
 	Unknown map[string]any `json:",embed" yaml:"-"`
 }
 
+// StoreConfig locates the store and names its layout. Exactly one of Dir,
+// Tar and Url locates the store.
+type StoreConfig struct {
+	// Dir is the store directory.
+	//
+	//kama:partial:flag name="dir", usage="store directory"
+	Dir string `json:"dir" yaml:"dir" env:"DIR"`
+	// Tar is a tar file that holds an export store.
+	// The store is served read-only.
+	//
+	//kama:partial:flag name="tar", usage="tar file that holds an export store, read-only"
+	Tar string `json:"tar" yaml:"tar" env:"TAR"`
+	// Url is the base url of a flat store on an http file server.
+	// The store is served read-only.
+	//
+	//kama:partial:flag name="url", usage="base url of a flat store on an http file server, read-only"
+	Url string `json:"url" yaml:"url" env:"URL"`
+	// Layout is the store layout: registry, modified-oci or flat.
+	//
+	//kama:partial:flag name="layout", usage="store layout: registry, modified-oci or flat"
+	Layout string `json:"layout" yaml:"layout" env:"LAYOUT"`
+	// Unknown captures the keys of a config file that name no field.
+	Unknown map[string]any `json:",embed" yaml:"-"`
+}
+
 // ServeConfig configures the serve subcommand.
 type ServeConfig struct {
-	// Dir is the store directory in the registry layout.
-	//
-	//kama:partial:flag name="dir", usage="store directory in the registry layout"
-	Dir string `json:"dir" yaml:"dir" env:"DIR"`
 	// Addr is the listen address.
 	//
 	//kama:partial:flag name="addr", usage="listen address"
@@ -76,6 +99,9 @@ type ServeConfig struct {
 // DefaultConfig is the lowest layer.
 func DefaultConfig() Config {
 	return Config{
+		Store: StoreConfig{
+			Layout: "registry",
+		},
 		Serve: ServeConfig{
 			Addr:      "127.0.0.1:5000",
 			WriteOnce: true,
@@ -127,14 +153,14 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 
 	// The unknown keys are reported as warnings above; the resolved config
 	// does not carry them on.
-	cfg.Unknown, cfg.Serve.Unknown = nil, nil
+	cfg.Unknown, cfg.Store.Unknown, cfg.Serve.Unknown = nil, nil, nil
 
 	return cfg, warnings, nil
 }
 
 // Validate reports a config the program cannot run with. LoadConfig already
 // turns unknown keys into warnings, so Validate does not repeat them. The
-// requirements of each subcommand, such as a store directory for serve, are
+// requirements of each subcommand, such as a store location for serve, are
 // checked by that subcommand.
 func (c Config) Validate() error {
 	return nil
@@ -142,6 +168,7 @@ func (c Config) Validate() error {
 
 func unknownKeys(path string, p ConfigPartial) []error {
 	paths := unknownkey.Paths(p.Unknown)
+	paths = append(paths, unknownkey.Paths(p.Store.Value().Unknown, "store")...)
 	paths = append(paths, unknownkey.Paths(p.Serve.Value().Unknown, "serve")...)
 
 	warnings := make([]error, 0, len(paths))
