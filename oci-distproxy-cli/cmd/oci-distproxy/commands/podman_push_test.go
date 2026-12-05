@@ -1,0 +1,63 @@
+package commands
+
+import (
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
+)
+
+func TestPodmanPushCommand(t *testing.T) {
+	bin, argv := recordingPodman(t, 3)
+
+	err := executePodman(t,
+		"podman", "push", "--dir", t.TempDir(), "--podman-bin", bin,
+		"docker.io/example/app:v1", "--", "--compression-level", "5",
+	)
+
+	e, ok := errors.AsType[*cli.ExitCodeError](err)
+	if !ok || e.Code != 3 || e.Err != nil {
+		t.Fatalf("podman push with podman exiting 3 = %#v, want exit code 3 and no error", err)
+	}
+
+	got := readArgv(t, argv)
+	if len(got) != 5 ||
+		!slices.Equal(
+			got[:4],
+			[]string{"push", "--compression-level", "5", "docker.io/example/app:v1"},
+		) ||
+		!strings.HasSuffix(got[4], "/docker.io/example/app:v1") {
+		t.Errorf("argv = %q, want push, the option, the image and the store destination", got)
+	}
+}
+
+func TestPodmanPushUsageErrors(t *testing.T) {
+	bin, argv := recordingPodman(t, 0)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--read-only", "docker.io/x/y:1"}, "unknown flag: --read-only"},
+		{[]string{"--all", "docker.io/x/y:1"}, "unknown flag: --all"},
+		{nil, "no image"},
+		{[]string{"docker.io/x/y:1", "docker.io/x/z:1"}, "the destination is always the store"},
+		{[]string{"ubuntu"}, `image ref "ubuntu" has no registry host`},
+	} {
+		err := executePodman(t, append(
+			[]string{"podman", "push", "--dir", t.TempDir(), "--podman-bin", bin}, tc.args...,
+		)...)
+
+		e, ok := errors.AsType[*cli.ExitCodeError](err)
+		if !ok || e.Code != cli.PodmanWrapperFailure || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("podman push %q = %v, want exit code 125 and %q", tc.args, err, tc.want)
+		}
+	}
+
+	if _, err := os.Stat(argv); err == nil {
+		t.Error("podman ran for a refused push")
+	}
+}

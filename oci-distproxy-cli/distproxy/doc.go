@@ -6,6 +6,7 @@
 //	oci-distproxy prune [flags] [--yes]            remove what an interrupted push left
 //	oci-distproxy podman [flags] -- <podman args>  run podman against a store
 //	oci-distproxy podman pull [flags] [ref...]     pull images of a store into podman
+//	oci-distproxy podman push [flags] <image>      push a podman image into a store
 //	oci-distproxy config [--format tmpl]           print the resolved configuration
 //
 // The global flag is --config.

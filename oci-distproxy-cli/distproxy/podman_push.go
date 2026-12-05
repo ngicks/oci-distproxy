@@ -1,0 +1,124 @@
+package distproxy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+)
+
+// PodmanPushRun is one run of podman push through PodmanPush.
+type PodmanPushRun struct {
+	// Image is the local image to push, by full name with an optional tag.
+	// podman pushes an image without tag as :latest.
+	Image string
+	// Args are options of podman push. They pass to podman as they are.
+	Args []string
+	// Stdout and Stderr are the standard streams of podman, as in PodmanRun.
+	Stdout io.Writer
+	Stderr io.Writer
+}
+
+// PodmanPush pushes a local image of podman into the store of cfg and
+// returns the exit code of podman. It runs podman as RunPodman does, with a
+// writable session.
+//
+// The destination is always the store, under the name of run.Image as
+// podman reads it: docker.io/app becomes docker.io/library/app, so a later
+// pull of the same name finds it. The push goes to the session address
+// directly and never reaches a real registry.
+//
+// Without --compression-format and --compression-level in run.Args,
+// PodmanPush adds --compression-format zstd:chunked --compression-level 20.
+// Either option of the user turns both defaults off. podman then keeps its
+// own default for the other one. Recompressed layers change the digests of
+// the layers and of the manifest.
+//
+// A store that takes no write is refused before anything starts: a config
+// with serve.read_only, a tar store, and a url store without url_write.
+func PodmanPush(ctx context.Context, cfg Config, run PodmanPushRun) (exitCode int, err error) {
+	image, err := checkPush(cfg, run)
+	if err != nil {
+		return 0, fmt.Errorf("podman push: %w", err)
+	}
+
+	return runPodman(ctx, cfg, PodmanRun{Stdout: run.Stdout, Stderr: run.Stderr}, podmanPlan{
+		args: func(addr string, _ *Session) ([][]string, error) {
+			return [][]string{pushArgs(addr, image, run.Args)}, nil
+		},
+	})
+}
+
+// pushCompressionDefaults keep layers small and let podman pull them in
+// parts. podman 6 gives the same zstd:chunked output for every level from
+// 10 up.
+var pushCompressionDefaults = []string{
+	"--compression-format", "zstd:chunked", "--compression-level", "20",
+}
+
+// checkPush refuses a push that cannot work before anything starts, and
+// returns the parsed image.
+func checkPush(cfg Config, run PodmanPushRun) (imageRef, error) {
+	if _, err := cfg.Store.validate(); err != nil {
+		return imageRef{}, err
+	}
+
+	switch {
+	case cfg.Serve.ReadOnly:
+		return imageRef{}, errors.New(
+			"serve.read_only is set: a push needs a store that takes writes",
+		)
+	case cfg.Store.Tar != "":
+		return imageRef{}, fmt.Errorf(
+			"tar store %q is read-only: a push needs a store that takes writes", cfg.Store.Tar,
+		)
+	case cfg.Store.Url != "" && !cfg.Store.UrlWrite:
+		return imageRef{}, errors.New(
+			"a url store without --url-write is read-only: set --url-write to push to it",
+		)
+	}
+
+	image, err := parseImageRef(run.Image)
+	if err != nil {
+		return imageRef{}, err
+	}
+
+	// The tag names the destination in the store, and a digest names none.
+	if strings.Contains(run.Image, "@") {
+		return imageRef{}, fmt.Errorf(
+			"image ref %q has a digest: give the image as <name>:<tag>", run.Image,
+		)
+	}
+
+	return image, nil
+}
+
+// pushArgs returns the podman push arguments for image. The defaults come
+// before the options of the user, so an option of the user wins in any case.
+func pushArgs(addr string, image imageRef, options []string) []string {
+	var defaults []string
+	if !slices.ContainsFunc(options, isCompressionOption) {
+		defaults = pushCompressionDefaults
+	}
+
+	return slices.Concat(
+		[]string{"push"},
+		defaults,
+		options,
+		[]string{image.given, "docker://" + addr + "/" + image.named.String()},
+	)
+}
+
+// isCompressionOption reports whether option sets the compression format or
+// level. podman has no short form of either.
+func isCompressionOption(option string) bool {
+	for _, name := range []string{"--compression-format", "--compression-level"} {
+		if option == name || strings.HasPrefix(option, name+"=") {
+			return true
+		}
+	}
+
+	return false
+}

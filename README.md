@@ -17,12 +17,12 @@ Available today:
 - The referrers API, write-once and read-only work on every layout.
 - `oci-distproxy prune` cleans up what an interrupted push left in an export store in a directory or a bucket.
 - `oci-distproxy podman -- <podman command>` runs podman against a store through an in-process server on a random port.
-- `oci-distproxy podman pull` loads images of a store into podman.
+- `oci-distproxy podman pull` loads images of a store into podman, and `oci-distproxy podman push` stores a podman image.
 - The OCI distribution-spec conformance suite v1.1.1 passes all four categories on every store kind and layout pair.
 
 Planned and not available yet:
 
-- `podman push` and a `skopeo` wrapper command.
+- A `skopeo` wrapper command.
 - A helper that copies images from one store to another.
 - A GPG sign and verify helper.
 
@@ -352,6 +352,17 @@ oci-distproxy podman pull --dir ./store --layout flat docker.io/library/ubuntu:2
 - `--all` pulls every tag of the store and takes no ref. It needs the layout `flat` or `modified-oci`.
 - podman cannot list tags behind the generated file. The wrapper expands `--all-tags` and `-a` after `--` to every tag of each given repository in the store.
 - A store cannot hold a registry host with a port, such as `localhost:5000`. The wrapper refuses such refs.
+
+`oci-distproxy podman push` pushes one local image into the store and takes the podman push options after `--`.
+
+```sh
+oci-distproxy podman push --dir ./store docker.io/example/app:v1
+```
+
+- The destination is always the store, under the original name of the image. The push never reaches a real registry.
+- The wrapper adds `--compression-format zstd:chunked --compression-level 20` when neither option follows `--`. Either option turns both defaults off.
+- Recompression changes the layer digests and the manifest digest. Under write-once, a second push of the same tag with other compression fails.
+- `serve.read_only`, a tar store and a url store without `--url-write` refuse a push.
 
 ## Configuration
 

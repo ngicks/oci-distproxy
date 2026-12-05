@@ -45,6 +45,7 @@ func podmanCmd(parent *cobra.Command, flagConfig *string) {
 	registerPodmanFlags(cmd)
 
 	podmanPullCmd(cmd, flagConfig)
+	podmanPushCmd(cmd, flagConfig)
 
 	parent.AddCommand(cmd)
 }
