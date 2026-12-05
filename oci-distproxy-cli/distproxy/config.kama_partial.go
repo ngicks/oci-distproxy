@@ -4,7 +4,7 @@
 //	merge_nested: "recursive"
 //	option_file: null
 //	package_option_file: null
-// generated: 2026-12-05T02:08:54Z
+// generated: 2026-12-05T02:11:17Z
 
 package distproxy
 
@@ -72,13 +72,14 @@ func (p ConfigPartial) ApplyTo(v Config) Config {
 //
 //kama:generated kama:partial
 type StoreConfigPartial struct {
-	Dir      und.Und[string] `json:"dir,omitzero" yaml:"dir,omitempty" env:"DIR"`
-	Tar      und.Und[string] `json:"tar,omitzero" yaml:"tar,omitempty" env:"TAR"`
-	Url      und.Und[string] `json:"url,omitzero" yaml:"url,omitempty" env:"URL"`
-	UrlWrite und.Und[bool]   `json:"url_write,omitzero" yaml:"url_write,omitempty" env:"URL_WRITE"`
-	StageDir und.Und[string] `json:"stage_dir,omitzero" yaml:"stage_dir,omitempty" env:"STAGE_DIR"`
-	Layout   und.Und[string] `json:"layout,omitzero" yaml:"layout,omitempty" env:"LAYOUT"`
-	Unknown  map[string]any  `json:",embed" yaml:"-"`
+	Dir      und.Und[string]          `json:"dir,omitzero" yaml:"dir,omitempty" env:"DIR"`
+	Tar      und.Und[string]          `json:"tar,omitzero" yaml:"tar,omitempty" env:"TAR"`
+	Url      und.Und[string]          `json:"url,omitzero" yaml:"url,omitempty" env:"URL"`
+	UrlWrite und.Und[bool]            `json:"url_write,omitzero" yaml:"url_write,omitempty" env:"URL_WRITE"`
+	StageDir und.Und[string]          `json:"stage_dir,omitzero" yaml:"stage_dir,omitempty" env:"STAGE_DIR"`
+	S3       und.Und[S3ConfigPartial] `json:"s3,omitzero" yaml:"s3,omitempty" envPrefix:"S3_"`
+	Layout   und.Und[string]          `json:"layout,omitzero" yaml:"layout,omitempty" env:"LAYOUT"`
+	Unknown  map[string]any           `json:",embed" yaml:"-"`
 }
 
 // FromValue sets every field of p to the partial form of the field of v.
@@ -91,6 +92,7 @@ func (p *StoreConfigPartial) FromValue(v StoreConfig) {
 	p.Url = und.Defined(v.Url)
 	p.UrlWrite = und.Defined(v.UrlWrite)
 	p.StageDir = und.Defined(v.StageDir)
+	p.S3 = kamaPartialFromTarget_c3276fb151_b913331a0b(v.S3)
 	p.Layout = und.Defined(v.Layout)
 	p.Unknown = v.Unknown
 }
@@ -106,6 +108,7 @@ func (p StoreConfigPartial) ToValue() StoreConfig {
 	v.Url = p.Url.Value()
 	v.UrlWrite = p.UrlWrite.Value()
 	v.StageDir = p.StageDir.Value()
+	v.S3 = p.S3.Value().ToValue()
 	v.Layout = p.Layout.Value()
 	v.Unknown = p.Unknown
 	return v
@@ -131,6 +134,7 @@ func (p StoreConfigPartial) Merge(r StoreConfigPartial) StoreConfigPartial {
 	if !r.StageDir.IsUndefined() {
 		p.StageDir = r.StageDir
 	}
+	p.S3 = kamaPartialMergeRecursive_2614123a4c_b913331a0b(p.S3, r.S3)
 	if !r.Layout.IsUndefined() {
 		p.Layout = r.Layout
 	}

@@ -2,7 +2,7 @@
 
 oci-distproxy serves a prepared image store as a catch-all OCI registry from a single binary.
 The binary embeds the reference distribution registry `github.com/distribution/distribution/v3` as a library.
-A store is a directory, a tar file or a plain HTTP file server, and it holds one of three layouts.
+A store is a directory, a tar file, a plain HTTP file server or an S3 bucket, and it holds one of three layouts.
 The server never contacts an upstream registry.
 Wrapper commands for `podman` and `skopeo` are meant to start the server in-process. These wrappers are planned.
 
@@ -13,13 +13,13 @@ Available today:
 - `oci-distproxy serve` serves a store of the layout `registry`, `modified-oci` or `flat` over plain HTTP.
 - The server reads an export store from a tar file or from a plain HTTP file server.
 - `--url-write` writes a flat store to a plain HTTP file server.
+- `--s3-bucket` serves a store of every layout from an S3-compatible bucket.
 - The referrers API, write-once and read-only work on every layout.
 - `oci-distproxy prune` cleans up what an interrupted push left in an export store.
 - The OCI distribution-spec conformance suite v1.1.1 passes all four categories on all three layouts.
 
 Planned and not available yet:
 
-- An S3 backend.
 - `podman` and `skopeo` wrapper commands that start the server in-process on a random port.
 - A helper that copies images from one store to another.
 - A GPG sign and verify helper.
@@ -76,14 +76,15 @@ Exactly one of these options locates the store:
 - `--dir <path>` names a store directory. The server reads and writes it.
 - `--tar <file>` names a tar file that holds an export store. The server serves it read-only.
 - `--url <base>` names the base URL of a flat store on a plain HTTP file server. The server serves it read-only unless `--url-write` is set.
+- `--s3-bucket <bucket>` names an S3 bucket. `--s3-prefix` names the key prefix of the store inside it. The server reads and writes it.
 
 `--layout` names the layout of the store. The default is `registry`.
 
 | Layout | Class | Location | Writable | Purpose |
 | --- | --- | --- | --- | --- |
-| `registry` | durable | `--dir` | yes | Long-lived store. The stock reference registry reads it too. |
-| `modified-oci` | export | `--dir`, `--tar` | `--dir` only | One OCI image layout directory per ref beside a shared blob directory. |
-| `flat` | export | `--dir`, `--tar`, `--url` | `--dir`, `--url` with `--url-write` | One directory with one index file. A plain HTTP file server can host it. |
+| `registry` | durable | `--dir`, `--s3-bucket` | yes | Long-lived store. The stock reference registry reads it too. |
+| `modified-oci` | export | `--dir`, `--tar`, `--s3-bucket` | `--dir`, `--s3-bucket` | One OCI image layout directory per ref beside a shared blob directory. |
+| `flat` | export | `--dir`, `--tar`, `--url`, `--s3-bucket` | `--dir`, `--s3-bucket`, `--url` with `--url-write` | One directory with one index file. A plain HTTP file server can host it. |
 
 The server detects the layout a store holds and refuses to start when it differs from `--layout`.
 The error reads `store directory "./flat" holds the layout "flat" and the configured layout is "modified-oci": set --layout flat`.
@@ -306,7 +307,7 @@ The report changes nothing. With `--yes` prune removes the listed files and the 
 A clean store reports `nothing to remove`. `--yes` is a flag only. No config key or environment variable sets it.
 
 Prune works offline. Stop every server on the store before running it, because a blob that a running server has just received looks unused.
-Prune handles `--dir` stores of the layouts `modified-oci` and `flat`. It refuses the `registry` layout, a tar store and a URL store. The default layout is `registry`, so pass `--layout`.
+Prune handles `--dir` and `--s3-bucket` stores of the layouts `modified-oci` and `flat`. It refuses the `registry` layout, a tar store and a URL store. The default layout is `registry`, so pass `--layout`.
 Prune also refuses a store where a reachable manifest names a blob by a non-sha256 digest that the pool lacks, a ref directory whose name lies outside the path alphabet of the storage driver, and a `refset.json` that is a directory. Earlier versions left the first kind of store, and pushing the image again with this version mends it. A refused run reports `nothing changed` and leaves the store as it is.
 
 ## Configuration
@@ -341,12 +342,20 @@ serve:
 | `store.url` | `OCI_DISTPROXY_STORE_URL` | `--url` |
 | `store.url_write` | `OCI_DISTPROXY_STORE_URL_WRITE` | `--url-write` |
 | `store.stage_dir` | `OCI_DISTPROXY_STORE_STAGE_DIR` | `--stage-dir` |
+| `store.s3.bucket` | `OCI_DISTPROXY_STORE_S3_BUCKET` | `--s3-bucket` |
+| `store.s3.prefix` | `OCI_DISTPROXY_STORE_S3_PREFIX` | `--s3-prefix` |
+| `store.s3.region` | `OCI_DISTPROXY_STORE_S3_REGION` | `--s3-region` |
+| `store.s3.endpoint` | `OCI_DISTPROXY_STORE_S3_ENDPOINT` | `--s3-endpoint` |
+| `store.s3.path_style` | `OCI_DISTPROXY_STORE_S3_PATH_STYLE` | `--s3-path-style` |
 | `store.layout` | `OCI_DISTPROXY_STORE_LAYOUT` | `--layout` |
 | `serve.addr` | `OCI_DISTPROXY_SERVE_ADDR` | `--addr` |
 | `serve.read_only` | `OCI_DISTPROXY_SERVE_READ_ONLY` | `--read-only` |
 | `serve.write_once` | `OCI_DISTPROXY_SERVE_WRITE_ONCE` | `--write-once` |
 
 `serve` and `prune` share the `store` section.
+
+`--s3-endpoint` names an S3-compatible service. `--s3-path-style` puts the bucket in the URL path. Most S3-compatible services need it.
+The S3 credentials come from the default credential chain of the AWS SDK only: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, the shared credentials file selected by `AWS_PROFILE`, or an instance role. No config key, flag or `OCI_DISTPROXY_` variable holds a credential.
 
 `oci-distproxy config` merges the defaults, the file and the environment and prints the result as JSON.
 `--format` renders a Go template instead.

@@ -28,12 +28,12 @@ type PruneResult struct {
 	Outcome PruneOutcome
 }
 
-// Prune lists what an interrupted push left in the directory store
-// cfg.Store locates, and removes it when yes is true.
+// Prune lists what an interrupted push left in the store directory or the
+// s3 store cfg locates, and removes it when yes is true.
 //
-// Prune takes only a store directory of the layout modified-oci or flat.
-// It refuses a tar or url store, the registry layout, a missing directory
-// and a directory that holds another layout. No server may run on the store
+// Prune takes only a store of the layout modified-oci or flat. It refuses
+// a tar or url store, the registry layout, a missing directory and a store
+// that holds another layout. No server may run on the store
 // while Prune runs. A server keeps its push bookkeeping in memory, so a blob
 // it has just received looks floating.
 //
@@ -75,13 +75,13 @@ func Prune(ctx context.Context, cfg StoreConfig, yes bool) (res PruneResult, err
 }
 
 var errPruneNeedsDir = errors.New(
-	"prune needs a store directory it can list and write: set --dir, store.dir in the " +
-		"config file, or " + EnvPrefix + "STORE_DIR",
+	"prune needs a store it can list and write: set --dir, store.dir in the " +
+		"config file, or " + EnvPrefix + "STORE_DIR, or an s3 store with --s3-bucket",
 )
 
-// openPruneStore opens the raw inner driver of the store directory cfg
-// locates. The store is neither created nor wrapped read-only, because
-// prune lists a store that must exist and removes files from it.
+// openPruneStore opens the raw inner driver of the store directory or the
+// s3 store cfg locates. The store is neither created nor wrapped read-only,
+// because prune lists a store that must exist and removes files from it.
 func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
 	for _, o := range []struct {
 		flag string
@@ -97,7 +97,7 @@ func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
 		}
 	}
 
-	if cfg.Dir == "" {
+	if cfg.Dir == "" && cfg.S3.Bucket == "" {
 		return openedStore{}, errPruneNeedsDir
 	}
 
@@ -115,7 +115,13 @@ func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
 		)
 	}
 
-	s, err := openDirStore(cfg.Dir, false, false)
+	var s openedStore
+	if cfg.Dir != "" {
+		s, err = openDirStore(cfg.Dir, false, false)
+	} else {
+		s, err = openS3Store(ctx, cfg.S3)
+	}
+
 	if err != nil {
 		return openedStore{}, err
 	}

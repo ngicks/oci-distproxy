@@ -18,7 +18,7 @@ import (
 
 var errNoStore = errors.New(
 	"no store: set --dir, store.dir in the config file, or " + EnvPrefix + "STORE_DIR, " +
-		"or serve a store with --tar or --url",
+		"or serve a store with --tar, --url or --s3-bucket",
 )
 
 // layouts lists the values of store.layout in the order error messages name
@@ -46,7 +46,7 @@ type openedStore struct {
 // openStore opens the store cfg locates. A store opened with readOnly is not
 // changed on disk, and neither a directory store nor a stage directory is
 // then created. The caller calls close of the result when done.
-func openStore(cfg StoreConfig, readOnly bool) (openedStore, error) {
+func openStore(ctx context.Context, cfg StoreConfig, readOnly bool) (openedStore, error) {
 	layout, err := cfg.validate()
 	if err != nil {
 		return openedStore{}, err
@@ -61,6 +61,8 @@ func openStore(cfg StoreConfig, readOnly bool) (openedStore, error) {
 		s, err = openTarStore(cfg.Tar, layout)
 	case cfg.Url != "":
 		s, err = openUrlStore(cfg.Url, layout, cfg.UrlWrite && !readOnly, cfg.StageDir)
+	case cfg.S3.Bucket != "":
+		s, err = openS3Store(ctx, cfg.S3)
 	}
 
 	if err != nil {
@@ -114,10 +116,14 @@ func (c StoreConfig) validate() (exportlayout.Layout, error) {
 		return "", err
 	}
 
+	if err := c.S3.validate(); err != nil {
+		return "", err
+	}
+
 	var set []string
 
 	for _, l := range []struct{ name, value string }{
-		{"dir", c.Dir}, {"tar", c.Tar}, {"url", c.Url},
+		{"dir", c.Dir}, {"tar", c.Tar}, {"url", c.Url}, {"s3-bucket", c.S3.Bucket},
 	} {
 		if l.value != "" {
 			set = append(set, "--"+l.name)
@@ -130,7 +136,7 @@ func (c StoreConfig) validate() (exportlayout.Layout, error) {
 	case 1:
 	default:
 		return "", fmt.Errorf(
-			"%s are set: set only one of --dir, --tar and --url",
+			"%s are set: set only one of --dir, --tar, --url and --s3-bucket",
 			strings.Join(set, " and "),
 		)
 	}

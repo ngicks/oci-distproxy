@@ -23,7 +23,7 @@ import (
 // a blob it stores twice, go to stderr as slog text lines. The end of ctx is
 // a clean stop and returns nil.
 func Serve(ctx context.Context, cfg Config, stderr io.Writer) (err error) {
-	s, err := openStore(cfg.Store, cfg.Serve.ReadOnly)
+	s, err := openStore(ctx, cfg.Store, cfg.Serve.ReadOnly)
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}

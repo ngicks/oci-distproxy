@@ -22,14 +22,17 @@ func serveCmd(parent *cobra.Command, flagConfig *string) {
 	// The flags of the config. runServe reads them back through FromFlagSet.
 	// RegisterFlags keeps nothing of its receiver.
 	(&distproxy.StoreConfigPartial{}).RegisterFlags(cmd.Flags())
+	// The generated RegisterFlags of a partial type leaves out the flags of
+	// its nested partial types.
+	(&distproxy.S3ConfigPartial{}).RegisterFlags(cmd.Flags())
 	(&distproxy.ServeConfigPartial{}).RegisterFlags(cmd.Flags())
 
 	parent.AddCommand(cmd)
 }
 
 func runServe(cmd *cobra.Command, _ []string, flagConfig string) error {
-	var store distproxy.StoreConfigPartial
-	if err := store.FromFlagSet(cmd.Flags()); err != nil {
+	store, err := storeFlags(cmd)
+	if err != nil {
 		return err
 	}
 

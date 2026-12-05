@@ -49,7 +49,7 @@ type Config struct {
 }
 
 // StoreConfig locates the store and names its layout. Exactly one of Dir,
-// Tar and Url locates the store.
+// Tar, Url and S3.Bucket locates the store.
 type StoreConfig struct {
 	// Dir is the store directory.
 	//
@@ -76,6 +76,8 @@ type StoreConfig struct {
 	//kama:partial:flag name="stage-dir"
 	//kama:partial:flag usage="local directory for --url-write uploads, sized for the largest layer"
 	StageDir string `json:"stage_dir" yaml:"stage_dir" env:"STAGE_DIR"`
+	// S3 locates a store in an S3-compatible bucket.
+	S3 S3Config `json:"s3" yaml:"s3" envPrefix:"S3_"`
 	// Layout is the store layout: registry, modified-oci or flat.
 	//
 	//kama:partial:flag name="layout", usage="store layout: registry, modified-oci or flat"
@@ -159,7 +161,7 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 
 	// The unknown keys are reported as warnings above; the resolved config
 	// does not carry them on.
-	cfg.Unknown, cfg.Store.Unknown, cfg.Serve.Unknown = nil, nil, nil
+	cfg.Unknown, cfg.Store.Unknown, cfg.Store.S3.Unknown, cfg.Serve.Unknown = nil, nil, nil, nil
 
 	return cfg, warnings, nil
 }
@@ -175,6 +177,7 @@ func (c Config) Validate() error {
 func unknownKeys(path string, p ConfigPartial) []error {
 	paths := unknownkey.Paths(p.Unknown)
 	paths = append(paths, unknownkey.Paths(p.Store.Value().Unknown, "store")...)
+	paths = append(paths, unknownkey.Paths(p.Store.Value().S3.Value().Unknown, "store", "s3")...)
 	paths = append(paths, unknownkey.Paths(p.Serve.Value().Unknown, "serve")...)
 
 	warnings := make([]error, 0, len(paths))

@@ -62,3 +62,25 @@ func TestRenderConfigShowsUrlWriteKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderConfigShowsS3Section(t *testing.T) {
+	cfg := distproxy.DefaultConfig()
+	cfg.Store.S3 = distproxy.S3Config{
+		Bucket: "images", Prefix: "stores/a", Region: "us-east-1",
+		Endpoint: "http://127.0.0.1:7070", PathStyle: true,
+	}
+
+	var buf bytes.Buffer
+	if err := cli.RenderConfig(&buf, cfg, ""); err != nil {
+		t.Fatalf("RenderConfig: %v", err)
+	}
+
+	for _, want := range []string{
+		`"s3": {`, `"bucket": "images"`, `"prefix": "stores/a"`, `"region": "us-east-1"`,
+		`"endpoint": "http://127.0.0.1:7070"`, `"path_style": true`,
+	} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("RenderConfig =\n%s\nwant it to contain %s", buf.String(), want)
+		}
+	}
+}
