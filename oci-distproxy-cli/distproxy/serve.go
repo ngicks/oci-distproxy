@@ -4,11 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log/slog"
-
-	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
-	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
-	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
 )
 
 // Serve builds the lib server from cfg and serves until ctx ends.
@@ -21,57 +16,20 @@ import (
 // stderr once the server listens. The registry's warnings and errors, and the
 // warning of the export driver about a blob it stores twice, go to stderr as
 // slog text lines. The end of ctx is a clean stop and returns nil.
-func Serve(ctx context.Context, cfg Config, stderr io.Writer) (err error) {
-	s, err := openStore(ctx, cfg.Store, cfg.Serve.ReadOnly)
+func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
+	s, err := startSession(ctx, cfg, cfg.Serve.ReadOnly, cfg.Serve.Addr, stderr)
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
-	}
-
-	defer func() {
-		if cerr := s.close(); cerr != nil && err == nil {
-			err = fmt.Errorf("serve: close %s: %w", s.location, cerr)
-		}
-	}()
-
-	// Errors of clients arrive at debug level, so warn level shows faults of
-	// the server without a line per missing image. The export driver warns
-	// through the same logger when it stores a blob twice.
-	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-
-	driver, warnings, err := s.exportDriver(ctx, exportlayout.WithLogger(logger))
-	if err != nil {
-		return fmt.Errorf("serve: %w", err)
-	}
-
-	writeWarnings(stderr, warnings)
-
-	// The referrers index and the tags live in the store, so the layout
-	// reads and writes through the driver the registry uses.
-	layout := registrylayout.New(driver)
-
-	running, err := server.Start(
-		ctx,
-		server.Config{
-			Driver:    driver,
-			Index:     layout,
-			Manifests: layout,
-			ReadOnly:  cfg.Serve.ReadOnly || s.readOnly,
-			WriteOnce: cfg.Serve.WriteOnce,
-			Tags:      layout,
-			Logger:    logger,
-		},
-		cfg.Serve.Addr,
-	)
-	if err != nil {
-		return fmt.Errorf("serve: %s: %w", s.location, err)
 	}
 
 	// Package cli imports this package, so the line is written here to avoid
 	// an import cycle. A failed write leaves the server serving.
-	_, _ = fmt.Fprintf(stderr, "listening on %s\n", running.Addr())
+	_, _ = fmt.Fprintf(stderr, "listening on %s\n", s.Addr())
 
-	if err := running.Wait(); err != nil {
-		return fmt.Errorf("serve: %s: %w", s.location, err)
+	s.wait()
+
+	if err := s.Close(); err != nil {
+		return fmt.Errorf("serve: %w", err)
 	}
 
 	return nil

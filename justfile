@@ -19,6 +19,21 @@ tidy:
 generate:
     cd oci-distproxy-cli && go generate ./...
 
+# Download the IANA list of top-level domains that the podman wrapper blocks.
+refresh-tlds:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dest=oci-distproxy-cli/distproxy/podmanconf/tlds-alpha-by-domain.txt
+    tmp="$(mktemp "$dest.XXXXXX")"
+    trap 'rm -f "$tmp"' EXIT
+    curl -fsSL -o "$tmp" https://data.iana.org/TLD/tlds-alpha-by-domain.txt
+    if ! head -n 1 "$tmp" | grep -q '^# Version '; then
+        echo "refresh-tlds: the download is empty or lacks the '# Version' header" >&2
+        exit 1
+    fi
+    chmod 644 "$tmp"
+    mv "$tmp" "$dest"
+
 build:
     for m in {{modules}}; do (cd $m && go build ./...); done
 
