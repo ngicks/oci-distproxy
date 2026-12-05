@@ -12,6 +12,7 @@ Available today:
 
 - `oci-distproxy serve` serves a store of the layout `registry`, `modified-oci` or `flat` over plain HTTP.
 - The server reads an export store from a tar file or from a plain HTTP file server.
+- `--url-write` writes a flat store to a plain HTTP file server.
 - The referrers API, write-once and read-only work on every layout.
 - `oci-distproxy prune` cleans up what an interrupted push left in an export store.
 - The OCI distribution-spec conformance suite v1.1.1 passes all four categories on all three layouts.
@@ -19,7 +20,6 @@ Available today:
 Planned and not available yet:
 
 - An S3 backend.
-- Writes to a file server over HTTP.
 - `podman` and `skopeo` wrapper commands that start the server in-process on a random port.
 - A helper that copies images from one store to another.
 - A GPG sign and verify helper.
@@ -75,7 +75,7 @@ Exactly one of these options locates the store:
 
 - `--dir <path>` names a store directory. The server reads and writes it.
 - `--tar <file>` names a tar file that holds an export store. The server serves it read-only.
-- `--url <base>` names the base URL of a flat store on a plain HTTP file server. The server serves it read-only.
+- `--url <base>` names the base URL of a flat store on a plain HTTP file server. The server serves it read-only unless `--url-write` is set.
 
 `--layout` names the layout of the store. The default is `registry`.
 
@@ -83,7 +83,7 @@ Exactly one of these options locates the store:
 | --- | --- | --- | --- | --- |
 | `registry` | durable | `--dir` | yes | Long-lived store. The stock reference registry reads it too. |
 | `modified-oci` | export | `--dir`, `--tar` | `--dir` only | One OCI image layout directory per ref beside a shared blob directory. |
-| `flat` | export | `--dir`, `--tar`, `--url` | `--dir` only | One directory with one index file. A plain HTTP file server can host it. |
+| `flat` | export | `--dir`, `--tar`, `--url` | `--dir`, `--url` with `--url-write` | One directory with one index file. A plain HTTP file server can host it. |
 
 The server detects the layout a store holds and refuses to start when it differs from `--layout`.
 The error reads `store directory "./flat" holds the layout "flat" and the configured layout is "modified-oci": set --layout flat`.
@@ -210,7 +210,7 @@ The warning reads `warning: ocidir: unknown key in refset.json: "futureKey"`.
 ## Serving a flat store from a plain HTTP file server
 
 A flat store needs no directory listing, so any static file server can host it.
-The server sends only `GET` and `HEAD` requests for known names.
+Without `--url-write`, the server sends only `GET` and `HEAD` requests for known names.
 At start it probes the layout markers `/docker/registry/v2`, `/refs`, `/blobs` and `/refset.json` with `HEAD`.
 It then reads `refset.json` and the `<alg>_<hex>` blob files.
 
@@ -229,6 +229,12 @@ podman pull --tls-verify=false 127.0.0.1:5000/docker.io/library/busybox:latest
 ```
 
 The store is read-only. A push fails with HTTP 405, and skopeo reports `StatusCode: 405, "Method not allowed\n"`.
+
+`--url-write` makes the store writable. The server then stores each finished file with one `PUT` and checks its size with `HEAD`.
+Uploads in progress stay in a local stage directory until they are complete.
+`--stage-dir` names that directory. It must be on a local disk with room for the largest layer.
+Without `--stage-dir`, the server creates a new directory below `$TMPDIR` and removes it when it stops.
+The server keeps a directory named by `--stage-dir` and removes only the `.uploads` directory inside it at start, because uploads never survive a restart. Run one server per stage directory.
 
 `--url` accepts `http` and `https`. A URL without a host fails with `not a valid url: want http://<host>/<path> or https://<host>/<path>`. User info in the URL is sent as basic authentication. Error messages never show it, and `oci-distproxy config` masks the password and the query.
 
@@ -333,6 +339,8 @@ serve:
 | `store.dir` | `OCI_DISTPROXY_STORE_DIR` | `--dir` |
 | `store.tar` | `OCI_DISTPROXY_STORE_TAR` | `--tar` |
 | `store.url` | `OCI_DISTPROXY_STORE_URL` | `--url` |
+| `store.url_write` | `OCI_DISTPROXY_STORE_URL_WRITE` | `--url-write` |
+| `store.stage_dir` | `OCI_DISTPROXY_STORE_STAGE_DIR` | `--stage-dir` |
 | `store.layout` | `OCI_DISTPROXY_STORE_LAYOUT` | `--layout` |
 | `serve.addr` | `OCI_DISTPROXY_SERVE_ADDR` | `--addr` |
 | `serve.read_only` | `OCI_DISTPROXY_SERVE_READ_ONLY` | `--read-only` |

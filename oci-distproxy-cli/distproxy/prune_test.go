@@ -152,6 +152,16 @@ func TestPruneRefuses(t *testing.T) {
 			want: []string{"--tar is set"},
 		},
 		{"url", StoreConfig{Url: "http://h/", Layout: "flat"}, []string{"--url is set", "--dir"}},
+		{
+			name: "url-write",
+			cfg:  StoreConfig{Dir: flat, UrlWrite: true, Layout: "flat"},
+			want: []string{"--url-write is set", "--dir"},
+		},
+		{
+			name: "stage-dir",
+			cfg:  StoreConfig{Dir: flat, StageDir: "stage", Layout: "flat"},
+			want: []string{"--stage-dir is set", "--dir"},
+		},
 		{"no store", StoreConfig{Layout: "flat"}, []string{"--dir"}},
 		{"missing directory", StoreConfig{Dir: missing, Layout: "flat"}, []string{missing}},
 		{

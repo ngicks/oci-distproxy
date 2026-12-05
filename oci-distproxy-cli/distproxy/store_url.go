@@ -6,13 +6,25 @@ import (
 	"net/url"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/httpdriver"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/stageddriver"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 )
 
-// openUrlStore opens a flat store on a plain HTTP file server. Such a server
-// takes no writes and lists no directories, so the store is read-only and
-// only the flat layout works: it finds every file by a known name.
-func openUrlStore(raw string, layout exportlayout.Layout) (openedStore, error) {
+// openUrlStore opens a flat store on a plain HTTP file server. Only the flat
+// layout works, because it finds every file by a known name and a plain file
+// server lists no directories.
+//
+// Without write the store is read-only. With write the driver stores pushed
+// files with PUT, and the uploads in progress stay in the stage directory
+// stageDir until each file is complete. The flat layout writes every file
+// except refset.json piece by piece, and a plain file server cannot append.
+// See openStageDir for the directory rules.
+func openUrlStore(
+	raw string,
+	layout exportlayout.Layout,
+	write bool,
+	stageDir string,
+) (openedStore, error) {
 	// The parse error quotes the input, which may hold a password, so it is
 	// not wrapped.
 	u, err := url.Parse(raw)
@@ -46,11 +58,24 @@ func openUrlStore(raw string, layout exportlayout.Layout) (openedStore, error) {
 		)
 	}
 
+	if !write {
+		return openedStore{
+			inner:    httpdriver.New(u, nil),
+			location: location,
+			readOnly: true,
+			close:    func() error { return nil },
+		}, nil
+	}
+
+	stage, err := openStageDir(stageDir)
+	if err != nil {
+		return openedStore{}, fmt.Errorf("%s: %w", location, err)
+	}
+
 	return openedStore{
-		inner:    httpdriver.New(u, nil),
+		inner:    stageddriver.New(stage.driver, httpdriver.New(u, nil, httpdriver.WithWrite())),
 		location: location,
-		readOnly: true,
-		close:    func() error { return nil },
+		close:    stage.close,
 	}, nil
 }
 

@@ -51,7 +51,7 @@ removed.`,
 	// Prune names them in its refusal, and are hidden so that the help
 	// offers only what prune takes. MarkHidden fails only for a flag that
 	// RegisterFlags did not add, which is a bug of this file.
-	for _, name := range []string{"tar", "url"} {
+	for _, name := range []string{"tar", "url", "url-write", "stage-dir"} {
 		if err := cmd.Flags().MarkHidden(name); err != nil {
 			panic(err)
 		}

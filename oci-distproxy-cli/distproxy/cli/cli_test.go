@@ -44,3 +44,21 @@ func TestRenderConfigRedactsStoreUrl(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderConfigShowsUrlWriteKeys(t *testing.T) {
+	cfg := distproxy.DefaultConfig()
+	cfg.Store.Url = "http://127.0.0.1:8080/"
+	cfg.Store.UrlWrite = true
+	cfg.Store.StageDir = "/var/tmp/stage"
+
+	var buf bytes.Buffer
+	if err := cli.RenderConfig(&buf, cfg, ""); err != nil {
+		t.Fatalf("RenderConfig: %v", err)
+	}
+
+	for _, want := range []string{`"url_write": true`, `"stage_dir": "/var/tmp/stage"`} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("RenderConfig =\n%s\nwant it to contain %s", buf.String(), want)
+		}
+	}
+}

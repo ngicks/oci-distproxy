@@ -4,7 +4,7 @@
 //	merge_nested: "recursive"
 //	option_file: null
 //	package_option_file: null
-// generated: 2026-12-04T08:21:44Z
+// generated: 2026-12-05T02:08:54Z
 
 package distproxy
 
@@ -72,11 +72,13 @@ func (p ConfigPartial) ApplyTo(v Config) Config {
 //
 //kama:generated kama:partial
 type StoreConfigPartial struct {
-	Dir     und.Und[string] `json:"dir,omitzero" yaml:"dir,omitempty" env:"DIR"`
-	Tar     und.Und[string] `json:"tar,omitzero" yaml:"tar,omitempty" env:"TAR"`
-	Url     und.Und[string] `json:"url,omitzero" yaml:"url,omitempty" env:"URL"`
-	Layout  und.Und[string] `json:"layout,omitzero" yaml:"layout,omitempty" env:"LAYOUT"`
-	Unknown map[string]any  `json:",embed" yaml:"-"`
+	Dir      und.Und[string] `json:"dir,omitzero" yaml:"dir,omitempty" env:"DIR"`
+	Tar      und.Und[string] `json:"tar,omitzero" yaml:"tar,omitempty" env:"TAR"`
+	Url      und.Und[string] `json:"url,omitzero" yaml:"url,omitempty" env:"URL"`
+	UrlWrite und.Und[bool]   `json:"url_write,omitzero" yaml:"url_write,omitempty" env:"URL_WRITE"`
+	StageDir und.Und[string] `json:"stage_dir,omitzero" yaml:"stage_dir,omitempty" env:"STAGE_DIR"`
+	Layout   und.Und[string] `json:"layout,omitzero" yaml:"layout,omitempty" env:"LAYOUT"`
+	Unknown  map[string]any  `json:",embed" yaml:"-"`
 }
 
 // FromValue sets every field of p to the partial form of the field of v.
@@ -87,6 +89,8 @@ func (p *StoreConfigPartial) FromValue(v StoreConfig) {
 	p.Dir = und.Defined(v.Dir)
 	p.Tar = und.Defined(v.Tar)
 	p.Url = und.Defined(v.Url)
+	p.UrlWrite = und.Defined(v.UrlWrite)
+	p.StageDir = und.Defined(v.StageDir)
 	p.Layout = und.Defined(v.Layout)
 	p.Unknown = v.Unknown
 }
@@ -100,6 +104,8 @@ func (p StoreConfigPartial) ToValue() StoreConfig {
 	v.Dir = p.Dir.Value()
 	v.Tar = p.Tar.Value()
 	v.Url = p.Url.Value()
+	v.UrlWrite = p.UrlWrite.Value()
+	v.StageDir = p.StageDir.Value()
 	v.Layout = p.Layout.Value()
 	v.Unknown = p.Unknown
 	return v
@@ -118,6 +124,12 @@ func (p StoreConfigPartial) Merge(r StoreConfigPartial) StoreConfigPartial {
 	}
 	if !r.Url.IsUndefined() {
 		p.Url = r.Url
+	}
+	if !r.UrlWrite.IsUndefined() {
+		p.UrlWrite = r.UrlWrite
+	}
+	if !r.StageDir.IsUndefined() {
+		p.StageDir = r.StageDir
 	}
 	if !r.Layout.IsUndefined() {
 		p.Layout = r.Layout
@@ -146,7 +158,9 @@ func (p StoreConfigPartial) ApplyTo(v StoreConfig) StoreConfig {
 func (p *StoreConfigPartial) RegisterFlags(f PartialFlagSet) {
 	f.StringP("dir", "", "", "store directory")
 	f.StringP("tar", "", "", "tar file that holds an export store, read-only")
-	f.StringP("url", "", "", "base url of a flat store on an http file server, read-only")
+	f.StringP("url", "", "", "base url of a flat store on an http file server, read-only by default")
+	f.BoolP("url-write", "", false, "write to the http file server of a flat store")
+	f.StringP("stage-dir", "", "", "local directory for --url-write uploads, sized for the largest layer")
 	f.StringP("layout", "", "", "store layout: registry, modified-oci or flat")
 }
 
@@ -177,6 +191,20 @@ func (p *StoreConfigPartial) FromFlagSet(f PartialFlagSet) error {
 			return fmt.Errorf("flag --%s: %w", "url", err)
 		}
 		p.Url = und.Defined(v)
+	}
+	if f.Changed("url-write") {
+		v, err := f.GetBool("url-write")
+		if err != nil {
+			return fmt.Errorf("flag --%s: %w", "url-write", err)
+		}
+		p.UrlWrite = und.Defined(v)
+	}
+	if f.Changed("stage-dir") {
+		v, err := f.GetString("stage-dir")
+		if err != nil {
+			return fmt.Errorf("flag --%s: %w", "stage-dir", err)
+		}
+		p.StageDir = und.Defined(v)
 	}
 	if f.Changed("layout") {
 		v, err := f.GetString("layout")

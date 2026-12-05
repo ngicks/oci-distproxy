@@ -83,8 +83,16 @@ var errPruneNeedsDir = errors.New(
 // locates. The store is neither created nor wrapped read-only, because
 // prune lists a store that must exist and removes files from it.
 func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
-	for _, o := range []struct{ flag, value string }{{"--tar", cfg.Tar}, {"--url", cfg.Url}} {
-		if o.value != "" {
+	for _, o := range []struct {
+		flag string
+		set  bool
+	}{
+		{"--tar", cfg.Tar != ""},
+		{"--url", cfg.Url != ""},
+		{"--url-write", cfg.UrlWrite},
+		{"--stage-dir", cfg.StageDir != ""},
+	} {
+		if o.set {
 			return openedStore{}, fmt.Errorf("%s is set: %w", o.flag, errPruneNeedsDir)
 		}
 	}

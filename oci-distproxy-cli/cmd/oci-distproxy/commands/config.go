@@ -22,15 +22,17 @@ fully-resolved configuration. With no flags it prints indented JSON; with
 
 The value passed to --format has this shape:
   Config
-  ├─ .Store  StoreConfig     # Store locates the store and names its layout.                  (store)
-  │   ├─ .Dir     string     #   Dir is the store directory.                                  (store.dir)
-  │   ├─ .Tar     string     #   Tar is a tar file that holds an export store.                (store.tar)
-  │   ├─ .Url     string     #   Url is the base url of a flat store on an http file server.  (store.url)
-  │   └─ .Layout  string     #   Layout is the store layout: registry, modified-oci or flat.  (store.layout)
-  └─ .Serve  ServeConfig     # Serve configures serve.                                        (serve)
-      ├─ .Addr       string  #   Addr is the listen address.                                  (serve.addr)
-      ├─ .ReadOnly   bool    #   ReadOnly rejects every write.                                (serve.read_only)
-      └─ .WriteOnce  bool    #   WriteOnce never rewrites stored content.                     (serve.write_once)
+  ├─ .Store  StoreConfig     # Store locates the store and names its layout.                         (store)
+  │   ├─ .Dir       string   #   Dir is the store directory.                                         (store.dir)
+  │   ├─ .Tar       string   #   Tar is a tar file that holds an export store.                       (store.tar)
+  │   ├─ .Url       string   #   Url is the base url of a flat store on an http file server.         (store.url)
+  │   ├─ .UrlWrite  bool     #   UrlWrite writes pushed content to the file server of Url with PUT.  (store.url_write)
+  │   ├─ .StageDir  string   #   StageDir holds the uploads in progress of a UrlWrite store.         (store.stage_dir)
+  │   └─ .Layout    string   #   Layout is the store layout: registry, modified-oci or flat.         (store.layout)
+  └─ .Serve  ServeConfig     # Serve configures serve.                                               (serve)
+      ├─ .Addr       string  #   Addr is the listen address.                                         (serve.addr)
+      ├─ .ReadOnly   bool    #   ReadOnly rejects every write.                                       (serve.read_only)
+      └─ .WriteOnce  bool    #   WriteOnce never rewrites stored content.                            (serve.write_once)
 Use the Go field names in --format (e.g. {{.Serve.Addr}}); the default JSON
 output uses the keys shown in parentheses.`
 

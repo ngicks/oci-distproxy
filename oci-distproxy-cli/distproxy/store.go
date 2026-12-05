@@ -18,7 +18,7 @@ import (
 
 var errNoStore = errors.New(
 	"no store: set --dir, store.dir in the config file, or " + EnvPrefix + "STORE_DIR, " +
-		"or serve a read-only store with --tar or --url",
+		"or serve a store with --tar or --url",
 )
 
 // layouts lists the values of store.layout in the order error messages name
@@ -44,8 +44,8 @@ type openedStore struct {
 }
 
 // openStore opens the store cfg locates. A store opened with readOnly is not
-// changed on disk, and a directory store is then not created either. The
-// caller calls close of the result when done.
+// changed on disk, and neither a directory store nor a stage directory is
+// then created. The caller calls close of the result when done.
 func openStore(cfg StoreConfig, readOnly bool) (openedStore, error) {
 	layout, err := cfg.validate()
 	if err != nil {
@@ -60,7 +60,7 @@ func openStore(cfg StoreConfig, readOnly bool) (openedStore, error) {
 	case cfg.Tar != "":
 		s, err = openTarStore(cfg.Tar, layout)
 	case cfg.Url != "":
-		s, err = openUrlStore(cfg.Url, layout)
+		s, err = openUrlStore(cfg.Url, layout, cfg.UrlWrite && !readOnly, cfg.StageDir)
 	}
 
 	if err != nil {
@@ -110,6 +110,10 @@ func (s openedStore) layoutMismatch(detected exportlayout.Layout) error {
 // validate checks that exactly one location is set and that the layout is
 // known, and returns the layout.
 func (c StoreConfig) validate() (exportlayout.Layout, error) {
+	if err := c.validateUrlWrite(); err != nil {
+		return "", err
+	}
+
 	var set []string
 
 	for _, l := range []struct{ name, value string }{
@@ -140,6 +144,23 @@ func (c StoreConfig) validate() (exportlayout.Layout, error) {
 	}
 
 	return layout, nil
+}
+
+// validateUrlWrite refuses the options of a written url store on any other
+// store. An option that does nothing would hide a mistake in the config.
+func (c StoreConfig) validateUrlWrite() error {
+	switch {
+	case c.UrlWrite && c.Url == "":
+		return errors.New(
+			"--url-write is set without --url: --url-write writes to the file server of --url",
+		)
+	case c.StageDir != "" && !c.UrlWrite:
+		return errors.New(
+			"--stage-dir is set without --url-write: the stage directory serves --url-write only",
+		)
+	}
+
+	return nil
 }
 
 // openDirStore opens the store directory dir. With create it creates a

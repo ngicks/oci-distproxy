@@ -112,9 +112,11 @@ func TestLoadConfigStoreEnv(t *testing.T) {
 	cfg, _, err := LoadConfig(LoadConfigOption{
 		Path: path,
 		LookupEnv: lookupIn(map[string]string{
-			"OCI_DISTPROXY_STORE_DIR": "/from/env",
-			"OCI_DISTPROXY_STORE_TAR": "/from/env.tar",
-			"OCI_DISTPROXY_STORE_URL": "http://from.env/",
+			"OCI_DISTPROXY_STORE_DIR":       "/from/env",
+			"OCI_DISTPROXY_STORE_TAR":       "/from/env.tar",
+			"OCI_DISTPROXY_STORE_URL":       "http://from.env/",
+			"OCI_DISTPROXY_STORE_URL_WRITE": "true",
+			"OCI_DISTPROXY_STORE_STAGE_DIR": "/from/env/stage",
 		}),
 	})
 	if err != nil {
@@ -122,10 +124,12 @@ func TestLoadConfigStoreEnv(t *testing.T) {
 	}
 
 	want := StoreConfig{
-		Dir:    "/from/env",
-		Tar:    "/from/env.tar",
-		Url:    "http://from.env/",
-		Layout: "flat",
+		Dir:      "/from/env",
+		Tar:      "/from/env.tar",
+		Url:      "http://from.env/",
+		UrlWrite: true,
+		StageDir: "/from/env/stage",
+		Layout:   "flat",
 	}
 	if !reflect.DeepEqual(cfg.Store, want) {
 		t.Errorf("store = %+v, want %+v", cfg.Store, want)
