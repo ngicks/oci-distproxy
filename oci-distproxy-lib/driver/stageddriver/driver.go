@@ -1,8 +1,8 @@
 // Package stageddriver keeps the uploads in progress of a store on a local
 // driver and sends only finished files to a remote driver.
 //
-// A path is local when it is /.uploads, lies below /.uploads/, or has a base
-// name of the form <target>.<26 characters A-Z2-7>.tmp. The last form is the
+// A path is local when its clean form is /.uploads, lies below /.uploads/,
+// or has a base name of the form <target>.<26 characters A-Z2-7>.tmp. The last form is the
 // temporary file of the alias copy of the export layouts and of the atomic
 // PutContent of vrootdriver. Every other path is remote.
 //
@@ -190,7 +190,14 @@ func (d *driver) route(p string) storagedriver.StorageDriver {
 }
 
 // isLocal reports whether p is an upload path or a temporary file.
+//
+// p is classified by its clean form. A local driver over a directory
+// resolves "." and ".." itself. Without the clean form,
+// "/.uploads/../refset.json" would reach the stage directory instead of the
+// remote.
 func isLocal(p string) bool {
+	p = path.Clean(p)
+
 	if p == exportdriver.UploadsDir || strings.HasPrefix(p, exportdriver.UploadsDir+"/") {
 		return true
 	}

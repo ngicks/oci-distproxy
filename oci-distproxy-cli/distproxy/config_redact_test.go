@@ -25,18 +25,29 @@ func TestConfigRedacted(t *testing.T) {
 		t.Run(tc.raw, func(t *testing.T) {
 			cfg := DefaultConfig()
 			cfg.Store.Url = tc.raw
+			cfg.Store.S3.Endpoint = tc.raw
 
 			got := cfg.Redacted()
-			if got.Store.Url != tc.want {
-				t.Errorf("Redacted().Store.Url = %q, want %q", got.Store.Url, tc.want)
+
+			for name, v := range map[string]string{
+				"Store.Url":         got.Store.Url,
+				"Store.S3.Endpoint": got.Store.S3.Endpoint,
+			} {
+				if v != tc.want {
+					t.Errorf("Redacted().%s = %q, want %q", name, v, tc.want)
+				}
+
+				if strings.Contains(v, "secret") {
+					t.Errorf("Redacted().%s = %q shows the secret", name, v)
+				}
 			}
 
-			if strings.Contains(got.Store.Url, "secret") {
-				t.Errorf("Redacted().Store.Url = %q shows the secret", got.Store.Url)
-			}
-
-			if cfg.Store.Url != tc.raw {
-				t.Errorf("Redacted changed the config to %q", cfg.Store.Url)
+			if cfg.Store.Url != tc.raw || cfg.Store.S3.Endpoint != tc.raw {
+				t.Errorf(
+					"Redacted changed the config to %q and %q",
+					cfg.Store.Url,
+					cfg.Store.S3.Endpoint,
+				)
 			}
 		})
 	}

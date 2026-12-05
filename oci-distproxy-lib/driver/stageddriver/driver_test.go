@@ -43,6 +43,9 @@ func TestRouting(t *testing.T) {
 		{blob + "." + strings.ToLower(temp26) + ".tmp", false},
 		{blob + ".ABCDEFGHIJKLMNOPQRSTUVWXY1.tmp", false},
 		{blob + "." + temp26 + ".tmpx", false},
+		{"/.uploads/../refset.json", false},
+		{"/.uploads/.." + blob + "." + temp26 + ".tmp/..", false},
+		{"/refs/../.uploads/a", true},
 	}
 
 	for _, tc := range cases {

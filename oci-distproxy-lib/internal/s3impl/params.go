@@ -96,9 +96,12 @@ func normalizePrefix(prefix string) (string, error) {
 // parseEndpoint accepts an absolute http or https url with a host and
 // nothing after it.
 //
-// Errors never echo raw input, because a url with user info carries a
-// password: url.Parse treats "user:pass@host:9000" as the scheme "user", and
-// *url.Error repeats the whole input.
+// Errors show no part of raw. A password or a signed query can sit in any
+// part of it. url.Parse treats "user:pass@host:9000" as the scheme "user",
+// puts the password of "http:/user:pass@host" in the path, and takes the
+// numeric password of "http://user:1234/x@host" as the port of the host
+// "user". It quotes a non-numeric password before a slash as an invalid
+// port, and *url.Error repeats the whole input.
 func parseEndpoint(raw string) (*url.URL, error) {
 	// A bare "host:port" parses as the scheme "host" or fails, depending on
 	// the host. Requiring "://" gives one clear rule instead.
@@ -108,10 +111,6 @@ func parseEndpoint(raw string) (*url.URL, error) {
 
 	u, err := url.Parse(raw)
 	if err != nil {
-		if ue, ok := errors.AsType[*url.Error](err); ok {
-			return nil, fmt.Errorf("s3driver: invalid endpoint url: %w", ue.Err)
-		}
-
 		return nil, errors.New("s3driver: invalid endpoint url")
 	}
 
@@ -120,17 +119,17 @@ func parseEndpoint(raw string) (*url.URL, error) {
 	}
 
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, fmt.Errorf("s3driver: endpoint %s: the scheme must be http or https", u)
+		return nil, errors.New("s3driver: endpoint url: the scheme must be http or https")
 	}
 
 	if u.Host == "" {
-		return nil, fmt.Errorf("s3driver: endpoint %s: no host", u)
+		return nil, errors.New("s3driver: endpoint url: no host")
 	}
 
 	// A key path belongs in the prefix. Rejecting a path here keeps one
 	// place for it.
 	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("s3driver: endpoint %s: only scheme, host and port are allowed", u)
+		return nil, errors.New("s3driver: endpoint url: only scheme, host and port are allowed")
 	}
 
 	return u, nil

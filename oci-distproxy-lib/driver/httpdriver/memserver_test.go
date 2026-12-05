@@ -12,11 +12,13 @@ import (
 
 // memConfig shapes the answers of a memServer. A zero putStatus answers
 // 201, a zero deleteStatus answers 405, and a positive truncate keeps only
-// that many bytes of each PUT.
+// that many bytes of each PUT. With abort a PUT keeps what truncate leaves
+// and drops the connection instead of answering.
 type memConfig struct {
 	putStatus    int
 	deleteStatus int
 	truncate     int
+	abort        bool
 }
 
 type memRequest struct {
@@ -63,6 +65,10 @@ func (m *memServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		m.files[r.URL.Path] = body
+
+		if m.cfg.abort {
+			panic(http.ErrAbortHandler)
+		}
 
 		w.WriteHeader(cmp.Or(m.cfg.putStatus, http.StatusCreated))
 	case http.MethodDelete:

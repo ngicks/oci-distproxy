@@ -102,6 +102,31 @@ func TestParametersErrors(t *testing.T) {
 			Params{Bucket: "b", Endpoint: "user:hunter2@host:9000"},
 			"needs the scheme",
 		},
+		{
+			"signed query",
+			Params{Bucket: "b", Endpoint: "http://host/?X-Amz-Signature=hunter2"},
+			"only scheme, host and port",
+		},
+		{
+			"password in the path of a url without host",
+			Params{Bucket: "b", Endpoint: "http:/user:hunter2@host://x"},
+			"no host",
+		},
+		{
+			"password with a slash",
+			Params{Bucket: "b", Endpoint: "http://user:hunter2/x@host"},
+			"invalid endpoint url",
+		},
+		{
+			"numeric password with a slash",
+			Params{Bucket: "b", Endpoint: "http://user:31415926/x@host"},
+			"only scheme, host and port",
+		},
+		{
+			"other scheme with a signed query",
+			Params{Bucket: "b", Endpoint: "ftp://host/?sig=hunter2"},
+			"must be http or https",
+		},
 	}
 
 	for _, tc := range cases {
@@ -115,8 +140,10 @@ func TestParametersErrors(t *testing.T) {
 				t.Errorf("error %q does not contain %q", err, tc.wantSub)
 			}
 
-			if strings.Contains(err.Error(), "hunter2") {
-				t.Errorf("error %q echoes the password of the endpoint", err)
+			for _, secret := range []string{"hunter2", "31415926"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Errorf("error %q echoes the password of the endpoint", err)
+				}
 			}
 		})
 	}

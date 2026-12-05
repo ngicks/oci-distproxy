@@ -82,8 +82,58 @@ func TestWriteStatuses(t *testing.T) {
 			t.Errorf("PUT answered %d: got PathNotFoundError", code)
 		}
 
-		assertMemRequests(t, mem.take(), []memRequest{{http.MethodPut, "/store" + blobName, 10}})
+		assertMemRequests(t, mem.take(), []memRequest{
+			{http.MethodPut, "/store" + blobName, 10},
+			{http.MethodHead, "/store" + blobName, 0},
+		})
 	}
+}
+
+// TestWritePutFileFailureDeletesPartialFile covers a server that writes a
+// PUT in place and fails it after part of the body arrived. The registry
+// takes an existing blob file as a finished upload, so the partial file
+// must not stay.
+func TestWritePutFileFailureDeletesPartialFile(t *testing.T) {
+	for name, cfg := range map[string]memConfig{
+		"error status":       {truncate: 4, putStatus: http.StatusInternalServerError},
+		"dropped connection": {truncate: 4, abort: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg.deleteStatus = http.StatusNoContent
+			srv, mem := newMemServer(t, cfg)
+			d := newWriteDriver(t, srv.URL+"/store/")
+
+			err := d.PutFile(t.Context(), blobName, bytes.NewReader(blobContent), 10)
+			if err == nil {
+				t.Fatal("PutFile succeeded on a failing server")
+			}
+
+			assertMemRequests(t, mem.take(), []memRequest{
+				{http.MethodPut, "/store" + blobName, 10},
+				{http.MethodHead, "/store" + blobName, 0},
+				{http.MethodDelete, "/store" + blobName, 0},
+			})
+
+			if got, ok := mem.file("/store" + blobName); ok {
+				t.Errorf("partial file %q kept", got)
+			}
+		})
+	}
+}
+
+func TestWritePutContentFailureKeepsPartialFile(t *testing.T) {
+	srv, mem := newMemServer(t, memConfig{
+		truncate: 4, abort: true, deleteStatus: http.StatusNoContent,
+	})
+	d := newWriteDriver(t, srv.URL+"/store/")
+
+	if err := d.PutContent(t.Context(), "/refset.json", refset); err == nil {
+		t.Fatal("PutContent succeeded on a failing server")
+	}
+
+	assertMemRequests(t, mem.take(), []memRequest{
+		{http.MethodPut, "/store/refset.json", int64(len(refset))},
+	})
 }
 
 func TestWritePutFileSizeMismatchDeletesOnce(t *testing.T) {

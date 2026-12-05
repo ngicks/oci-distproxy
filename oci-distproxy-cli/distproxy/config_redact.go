@@ -3,11 +3,16 @@ package distproxy
 import "net/url"
 
 // Redacted returns a copy of c to show to a user. The password, the query
-// and the fragment of Store.Url are masked, because they may hold
-// credentials or signatures. A Store.Url without a host is replaced as a
-// whole by a placeholder. c itself is left as it is.
+// and the fragment of Store.Url and Store.S3.Endpoint are masked, because
+// they may hold credentials or signatures. A url without a host is replaced
+// as a whole by a placeholder. c itself is left as it is.
+//
+// The s3 driver refuses an endpoint with user info or a query. The config
+// command shows the config without opening the store.
 func (c Config) Redacted() Config {
 	c.Store.Url = maskUrl(c.Store.Url)
+	c.Store.S3.Endpoint = maskUrl(c.Store.S3.Endpoint)
+
 	return c
 }
 

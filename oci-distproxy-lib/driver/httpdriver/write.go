@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 )
@@ -43,8 +44,8 @@ func (d *Driver) PutContent(ctx context.Context, subPath string, content []byte)
 // size must be the number of bytes r yields. The body is streamed and never
 // held in memory, so the request cannot be replayed and a failed PUT is not
 // retried. A file that the server stores with the wrong size is deleted
-// once, best effort. PutFile fails without a request unless the Driver was
-// built with WithWrite.
+// once, best effort, also after a failed PUT. PutFile fails without a request
+// unless the Driver was built with WithWrite.
 func (d *Driver) PutFile(ctx context.Context, subPath string, r io.Reader, size int64) error {
 	if !d.write {
 		return readOnlyErr("put", subPath)
@@ -58,7 +59,7 @@ func (d *Driver) PutFile(ctx context.Context, subPath string, r io.Reader, size 
 // put sends body with one PUT and checks the size the server then reports.
 //
 // body yields exactly size bytes. deleteTruncated selects the cleanup of
-// checkSize. The path is validated here because the
+// checkSize and of removePartial. The path is validated here because the
 // write methods bypass base.Base, which validates the paths of every other
 // method.
 func (d *driver) put(
@@ -93,13 +94,17 @@ func (d *driver) put(
 
 	resp, err := d.client.Do(req)
 	if err != nil {
+		if deleteTruncated {
+			d.removePartial(ctx, subPath, size)
+		}
+
 		return requestErr("put", http.MethodPut, subPath, u, err)
 	}
 
 	drainClose(resp.Body)
 
 	// The client follows 301, 302 and 303 with a GET, whose 200 says nothing
-	// about the upload.
+	// about the upload. The server that redirected stored nothing.
 	if resp.Request != nil && resp.Request.Method != http.MethodPut {
 		return wrapErr("put", subPath, fmt.Errorf(
 			"PUT %s: redirected to %s %s", redact(u), resp.Request.Method, redact(resp.Request.URL),
@@ -109,10 +114,34 @@ func (d *driver) put(
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusCreated, http.StatusNoContent:
 	default:
+		if deleteTruncated {
+			d.removePartial(ctx, subPath, size)
+		}
+
 		return statusErr("put", subPath, resp)
 	}
 
 	return d.checkSize(ctx, subPath, redact(u), size, deleteTruncated)
+}
+
+// removePartial deletes the file at subPath once, best effort, when it
+// exists with another size than size.
+//
+// A server that writes a PUT in place may keep the part of the body it
+// received before the transfer broke or before it answered with an error.
+// The registry would take that file as a finished blob, as checkSize
+// explains. A file of the full size stays, because it may be a complete
+// copy of an earlier PUT.
+func (d *driver) removePartial(ctx context.Context, subPath string, size int64) {
+	ctx, cancel := cleanupContext(ctx)
+	defer cancel()
+
+	fi, err := d.Stat(ctx, subPath)
+	if err != nil || fi.Size() == size {
+		return
+	}
+
+	d.deleteBestEffort(ctx, subPath)
 }
 
 // checkSize compares the size of the stored file with the size sent.
@@ -125,8 +154,8 @@ func (d *driver) put(
 // asks for it because the registry takes an existing blob file as a finished
 // upload and never writes it again, so a truncated blob would stay broken. The
 // DELETE is best effort: a file server is not required to support it, and the
-// error of the write is the same either way. It is the only DELETE the driver
-// sends.
+// error of the write is the same either way. checkSize and removePartial send
+// the only DELETE requests of the driver.
 //
 // PutContent keeps a truncated file. It writes small files such as the store
 // index, and a missing store index reads as an empty store. A truncated one
@@ -149,6 +178,9 @@ func (d *driver) checkSize(
 	}
 
 	if deleteTruncated {
+		ctx, cancel := cleanupContext(ctx)
+		defer cancel()
+
 		d.deleteBestEffort(ctx, subPath)
 	}
 
@@ -157,9 +189,20 @@ func (d *driver) checkSize(
 	))
 }
 
+// deleteBestEffort sends one DELETE of subPath. The caller passes a context
+// from cleanupContext.
 func (d *driver) deleteBestEffort(ctx context.Context, subPath string) {
 	resp, err := d.send(ctx, "delete", http.MethodDelete, subPath, "")
 	if err == nil {
 		drainClose(resp.Body)
 	}
 }
+
+// cleanupContext keeps the values of ctx and drops its cancellation. A PUT
+// often fails because ctx ended, and the cleanup of a partial file must
+// still reach the server then. The timeout bounds a server that hangs.
+func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+}
+
+const cleanupTimeout = 30 * time.Second
