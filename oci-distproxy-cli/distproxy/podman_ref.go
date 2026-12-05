@@ -2,7 +2,6 @@ package distproxy
 
 import (
 	"fmt"
-	"net"
 	"strings"
 
 	"github.com/distribution/reference"
@@ -24,8 +23,9 @@ type imageRef struct {
 // registry host, which holds a dot or is localhost, as podman decides it.
 // The wrapper never reads the registries.conf of the user, so a short name
 // such as ubuntu could only fail against the generated one. A registry host
-// with a port is refused, because the storage path rule of the registry
-// rejects the colon and a store cannot hold such a repository.
+// with a port or an IPv6 address is refused, because the storage path rule
+// of the registry rejects the colon and a store cannot hold such a
+// repository.
 func parseImageRef(ref string) (imageRef, error) {
 	if strings.Contains(ref, "://") {
 		return imageRef{}, fmt.Errorf(
@@ -61,10 +61,10 @@ func parseImageRef(ref string) (imageRef, error) {
 		)
 	}
 
-	if _, _, err := net.SplitHostPort(host); err == nil {
+	if strings.Contains(host, ":") {
 		return imageRef{}, fmt.Errorf(
-			"image ref %q names the registry host %q with a port: "+
-				"a store cannot hold a registry host with a port yet",
+			"image ref %q names the registry host %q: "+
+				"a store cannot hold a registry host with a port or an IPv6 address yet",
 			ref, host,
 		)
 	}

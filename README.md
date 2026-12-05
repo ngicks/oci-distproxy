@@ -336,7 +336,8 @@ The wrapper removes the directory when podman exits. Your podman configuration f
 
 - Image refs need their full name. A short name such as `busybox` fails.
 - The file blocks every other registry with one wildcard entry per top-level domain and per last number of an IPv4 address.
-- The block is best-effort. It misses a registry host without a dot, such as `localhost:5000`.
+- The block is best-effort. It misses a registry host without a dot, such as `localhost:5000`, and an IPv6 address.
+- podman matches a wildcard entry at the first place its suffix appears in the host. The block therefore also misses a host where a label between the first and the last starts with the last label, such as `registry.company.com` or `192.168.1.1`.
 - `--read-only` rejects every write. `serve.read_only` and `serve.write_once` apply as well.
 - `--podman-bin` names the podman executable. The default is `podman` from `PATH`.
 - The exit code is the exit code of podman. A failure of the wrapper itself exits with 125.
@@ -351,7 +352,7 @@ oci-distproxy podman pull --dir ./store --layout flat docker.io/library/ubuntu:2
 - Each ref needs its full name with a registry host. `ubuntu` and `library/ubuntu` fail before podman runs.
 - `--all` pulls every tag of the store and takes no ref. It needs the layout `flat` or `modified-oci`.
 - podman cannot list tags behind the generated file. The wrapper expands `--all-tags` and `-a` after `--` to every tag of each given repository in the store.
-- A store cannot hold a registry host with a port, such as `localhost:5000`. The wrapper refuses such refs.
+- A store cannot hold a registry host with a port, such as `localhost:5000`, or an IPv6 address. The wrapper refuses such refs.
 
 `oci-distproxy podman push` pushes one local image into the store and takes the podman push options after `--`.
 

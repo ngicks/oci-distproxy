@@ -7,7 +7,13 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
 )
 
-const podmanPullLong = `pull serves the store read-only and runs podman pull for the image refs.
+func podmanPullCmd(parent *cobra.Command, flagConfig *string) {
+	var flagAll bool
+
+	cmd := &cobra.Command{
+		Use:   "pull [flags] [ref...] [-- podman-pull-options...]",
+		Short: "Pull images of a store into podman",
+		Long: `pull serves the store read-only and runs podman pull for the image refs.
 Each ref needs its full name with a registry host, such as
 docker.io/library/ubuntu:24.04. A ref without tag and digest pulls :latest.
 The options after -- pass to podman pull.
@@ -19,26 +25,16 @@ podman cannot list tags behind the generated registries.conf, so pull
 expands --all-tags (or -a) after -- itself: each ref then names a repository
 without tag, and pull passes every tag of that repository in the store.
 
-A registry host with a port, such as localhost:5000, cannot be stored yet,
-and pull refuses its refs.
+A registry host with a port, such as localhost:5000, or an IPv6 address
+cannot be stored yet, and pull refuses its refs.
 
 The exit code is the exit code of podman. A failure of the wrapper itself
-exits with 125.`
-
-const podmanPullExample = `  oci-distproxy podman pull --dir ./store --layout flat \
+exits with 125.`,
+		Example: `  oci-distproxy podman pull --dir ./store --layout flat \
     docker.io/library/ubuntu:24.04
   oci-distproxy podman pull --dir ./store --layout flat \
     docker.io/library/ubuntu:24.04 -- --platform linux/arm64
-  oci-distproxy podman pull --dir ./store --layout flat --all`
-
-func podmanPullCmd(parent *cobra.Command, flagConfig *string) {
-	var flagAll bool
-
-	cmd := &cobra.Command{
-		Use:                   "pull [flags] [ref...] [-- podman-pull-options...]",
-		Short:                 "Pull images of a store into podman",
-		Long:                  podmanPullLong,
-		Example:               podmanPullExample,
+  oci-distproxy podman pull --dir ./store --layout flat --all`,
 		DisableFlagsInUseLine: true,
 		Args:                  cobra.ArbitraryArgs,
 		ValidArgsFunction:     cobra.NoFileCompletions,

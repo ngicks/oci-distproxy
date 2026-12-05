@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 )
@@ -40,9 +42,9 @@ type PodmanPullRun struct {
 //
 // podman lists the tags for --all-tags at the original registry, which the
 // generated registries.conf blocks. PodmanPull therefore takes --all-tags,
-// --all-tags=true and -a out of run.Args and replaces each ref, a
-// repository without tag and digest, by its tags in the store.
-// --all-tags=false is taken out as well. Any other option passes through.
+// -a and --all-tags=<boolean> out of run.Args. With --all-tags in effect it
+// replaces each ref, a repository without tag and digest, by its tags in the
+// store. Any other option passes through.
 //
 // Many refs run podman several times, each time with at most 500 refs and
 // 64 KiB of arguments, so the command line stays below the limit of the
@@ -166,19 +168,26 @@ func pullNames(
 }
 
 // takeAllTags takes the --all-tags options out of options. The last of them
-// decides, as for podman.
+// decides, as for podman. A value that is no boolean stays in rest, so
+// podman reports it.
 func takeAllTags(options []string) (rest []string, allTags bool) {
 	rest = make([]string, 0, len(options))
 
 	for _, o := range options {
-		switch o {
-		case "--all-tags", "--all-tags=true", "-a":
+		if o == "--all-tags" || o == "-a" {
 			allTags = true
-		case "--all-tags=false":
-			allTags = false
-		default:
-			rest = append(rest, o)
+			continue
 		}
+
+		// podman parses the value with strconv.ParseBool, as pflag does.
+		if v, ok := strings.CutPrefix(o, "--all-tags="); ok {
+			if b, err := strconv.ParseBool(v); err == nil {
+				allTags = b
+				continue
+			}
+		}
+
+		rest = append(rest, o)
 	}
 
 	return rest, allTags

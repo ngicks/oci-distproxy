@@ -9,30 +9,28 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
 )
 
-const podmanLong = `podman serves the store on a random port of 127.0.0.1 and runs podman
-with the arguments after --. podman gets a registries.conf written for the
-run: every registry host the store holds goes to the local server, and every
-other registry is blocked as far as podman allows. Hosts without a dot, such
-as localhost:5000, cannot be blocked. Image refs need their full name.
-
-The exit code is the exit code of podman. A failure of the wrapper itself
-exits with 125.`
-
-const podmanExample = `  oci-distproxy podman --dir ./store -- \
-    run --rm docker.io/library/busybox:latest true
-  oci-distproxy podman --dir ./store --layout flat --read-only -- \
-    pull docker.io/library/busybox:latest`
-
 func podmanCmd(parent *cobra.Command, flagConfig *string) {
 	// read-only is a plain flag of this command. The generated flags of
 	// ServeConfigPartial would also add --addr, which a session ignores.
 	var flagReadOnly bool
 
 	cmd := &cobra.Command{
-		Use:                   "podman [flags] -- <podman command>...",
-		Short:                 "Run podman against a store",
-		Long:                  podmanLong,
-		Example:               podmanExample,
+		Use:   "podman [flags] -- <podman command>...",
+		Short: "Run podman against a store",
+		Long: `podman serves the store on a random port of 127.0.0.1 and runs podman
+with the arguments after --. podman gets a registries.conf written for the
+run: every registry host the store holds goes to the local server, and every
+other registry is blocked as far as podman allows. Hosts without a dot, such
+as localhost:5000, IPv6 addresses and hosts where a label between the first
+and the last starts with the last label, such as registry.company.com or
+192.168.1.1, cannot be blocked. Image refs need their full name.
+
+The exit code is the exit code of podman. A failure of the wrapper itself
+exits with 125.`,
+		Example: `  oci-distproxy podman --dir ./store -- \
+    run --rm docker.io/library/busybox:latest true
+  oci-distproxy podman --dir ./store --layout flat --read-only -- \
+    pull docker.io/library/busybox:latest`,
 		DisableFlagsInUseLine: true,
 		Args:                  podmanArgs,
 		ValidArgsFunction:     cobra.NoFileCompletions,

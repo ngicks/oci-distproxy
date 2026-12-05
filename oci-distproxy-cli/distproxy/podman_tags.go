@@ -2,13 +2,13 @@ package distproxy
 
 import (
 	"context"
-	"encoding/json/v2"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
-	"strings"
+
+	"github.com/distribution/reference"
 )
 
 // tagsPageSize is the page size the wrapper asks the tag list for.
@@ -76,11 +76,14 @@ type tagsResponse struct {
 
 // repositoryTags lists the tags of repo that h serves, sorted, following the
 // pages of the tag list. A repository the registry does not know has no tag.
+// A tag outside the tag grammar is an error naming it.
 func repositoryTags(ctx context.Context, h http.Handler, repo string) ([]string, error) {
 	var (
 		tags []string
 		last string
 	)
+
+	path := "/v2/" + repo + "/tags/list"
 
 	for {
 		q := url.Values{"n": {fmt.Sprint(tagsPageSize)}}
@@ -88,36 +91,22 @@ func repositoryTags(ctx context.Context, h http.Handler, repo string) ([]string,
 			q.Set("last", last)
 		}
 
-		path := "/v2/" + repo + "/tags/list"
+		var body tagsResponse
 
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, path+"?"+q.Encode(), nil)
+		status, header, err := getJson(ctx, h, path, q, &body, http.StatusNotFound)
 		if err != nil {
 			return nil, err
 		}
 
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-
-		if rec.Code == http.StatusNotFound {
+		if status == http.StatusNotFound {
 			return nil, nil
-		}
-
-		if rec.Code != http.StatusOK {
-			return nil, fmt.Errorf(
-				"GET %s: status %d: %s", path, rec.Code, strings.TrimSpace(rec.Body.String()),
-			)
-		}
-
-		var body tagsResponse
-		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-			return nil, fmt.Errorf("GET %s: %w", path, err)
 		}
 
 		tags = append(tags, body.Tags...)
 
 		// The registry sets a Link header with rel="next" when more tags
 		// follow.
-		if rec.Header().Get("Link") == "" {
+		if header.Get("Link") == "" {
 			break
 		}
 
@@ -128,7 +117,20 @@ func repositoryTags(ctx context.Context, h http.Handler, repo string) ([]string,
 		last = body.Tags[len(body.Tags)-1]
 	}
 
+	// The modified-oci layout lists a tag by the name of its directory, so a
+	// hand-made directory can list a tag the registry would never store.
+	// Each tag becomes part of a podman argument.
+	for _, tag := range tags {
+		if !tagRegexp.MatchString(tag) {
+			return nil, fmt.Errorf("repository %s lists the invalid tag %q", repo, tag)
+		}
+	}
+
 	slices.Sort(tags)
 
 	return slices.Compact(tags), nil
 }
+
+// tagRegexp is the tag grammar of image references. The exported regexp of
+// the reference package is not anchored.
+var tagRegexp = regexp.MustCompile(`^(?:` + reference.TagRegexp.String() + `)$`)

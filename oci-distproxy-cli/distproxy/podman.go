@@ -226,11 +226,3 @@ func writeRegistriesConf(
 
 	return conf, cleanup, nil
 }
-
-func orDefault(d, def time.Duration) time.Duration {
-	if d == 0 {
-		return def
-	}
-
-	return d
-}

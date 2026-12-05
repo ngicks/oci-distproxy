@@ -1,6 +1,7 @@
 package distproxy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,8 +30,8 @@ func runPodmanOnce(
 		return 0, fmt.Errorf("podman: start %s: %w", bin, err)
 	}
 
-	waitErr := waitPodman(ctx, cmd, orDefault(plan.termGrace, podmanTermGrace),
-		orDefault(plan.killGrace, podmanKillGrace))
+	waitErr := waitPodman(ctx, cmd, cmp.Or(plan.termGrace, podmanTermGrace),
+		cmp.Or(plan.killGrace, podmanKillGrace))
 
 	return podmanExitCode(bin, cmd.ProcessState, waitErr)
 }
@@ -102,9 +103,8 @@ func podmanExitCode(bin string, state *os.ProcessState, waitErr error) (int, err
 	// An exit status other than 0 arrives as *exec.ExitError. ErrWaitDelay
 	// reports a standard stream that stayed open after podman exited, and
 	// podman has an exit status then too.
-	var exitErr *exec.ExitError
-	if state == nil ||
-		waitErr != nil && !errors.As(waitErr, &exitErr) && !errors.Is(waitErr, exec.ErrWaitDelay) {
+	_, exited := errors.AsType[*exec.ExitError](waitErr)
+	if state == nil || waitErr != nil && !exited && !errors.Is(waitErr, exec.ErrWaitDelay) {
 		return 0, fmt.Errorf("podman: wait for %s: %w", bin, waitErr)
 	}
 

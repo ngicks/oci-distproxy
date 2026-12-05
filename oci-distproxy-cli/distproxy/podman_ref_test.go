@@ -24,7 +24,7 @@ func TestParseImageRef(t *testing.T) {
 	for _, ref := range []string{
 		"ubuntu", "library/ubuntu", "ubuntu:24.04", "registry/x", "Foo/bar", "",
 		"my_org.x/app", "a_b.io/x",
-		"localhost:5000/x", "10.0.0.1:5000/x", "docker://docker.io/x", "docker.io/x:",
+		"localhost:5000/x", "10.0.0.1:5000/x", "[::1]/x", "docker://docker.io/x", "docker.io/x:",
 	} {
 		if _, err := parseImageRef(ref); err == nil {
 			t.Errorf("parseImageRef(%q) = nil error, want a refusal", ref)

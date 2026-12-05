@@ -2,10 +2,8 @@ package distproxy
 
 import (
 	"context"
-	"encoding/json/v2"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -87,27 +85,15 @@ func catalogPage(ctx context.Context, h http.Handler, last string) ([]string, bo
 		q.Set("last", last)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "/v2/_catalog?"+q.Encode(), nil)
+	var body catalogResponse
+
+	_, header, err := getJson(ctx, h, "/v2/_catalog", q, &body)
 	if err != nil {
 		return nil, false, err
 	}
 
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		return nil, false, fmt.Errorf(
-			"GET /v2/_catalog: status %d: %s", rec.Code, strings.TrimSpace(rec.Body.String()),
-		)
-	}
-
-	var body catalogResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		return nil, false, fmt.Errorf("GET /v2/_catalog: %w", err)
-	}
-
 	// The registry sets a Link header with rel="next" when more names follow.
-	return body.Repositories, rec.Header().Get("Link") != "", nil
+	return body.Repositories, header.Get("Link") != "", nil
 }
 
 // repositoryHost returns the registry host that repo starts with, as podman

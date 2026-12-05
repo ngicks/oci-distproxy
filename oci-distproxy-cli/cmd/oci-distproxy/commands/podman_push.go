@@ -10,7 +10,11 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
 )
 
-const podmanPushLong = `push serves the store and runs podman push for one local image. The
+func podmanPushCmd(parent *cobra.Command, flagConfig *string) {
+	cmd := &cobra.Command{
+		Use:   "push [flags] <image> [-- podman-push-options...]",
+		Short: "Push a podman image into a store",
+		Long: `push serves the store and runs podman push for one local image. The
 destination is always the store, under the original name of the image, so a
 later podman pull of that name finds it. The push never reaches a real
 registry. The image needs its full name with a registry host, such as
@@ -27,18 +31,10 @@ without --url-write are refused. With write-once, a push that moves a tag to
 other content fails.
 
 The exit code is the exit code of podman. A failure of the wrapper itself
-exits with 125.`
-
-const podmanPushExample = `  oci-distproxy podman push --dir ./store docker.io/example/app:v1
+exits with 125.`,
+		Example: `  oci-distproxy podman push --dir ./store docker.io/example/app:v1
   oci-distproxy podman push --dir ./store docker.io/example/app:v1 -- \
-    --compression-format gzip`
-
-func podmanPushCmd(parent *cobra.Command, flagConfig *string) {
-	cmd := &cobra.Command{
-		Use:                   "push [flags] <image> [-- podman-push-options...]",
-		Short:                 "Push a podman image into a store",
-		Long:                  podmanPushLong,
-		Example:               podmanPushExample,
+    --compression-format gzip`,
 		DisableFlagsInUseLine: true,
 		Args:                  podmanPushArgs,
 		ValidArgsFunction:     cobra.NoFileCompletions,

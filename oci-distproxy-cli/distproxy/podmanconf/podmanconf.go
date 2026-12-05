@@ -25,7 +25,11 @@ import (
 // other registry is blocked by one wildcard entry per top-level domain and
 // per last number of an IPv4 address. podman picks the entry with the longest
 // prefix, so a host entry wins over the wildcard of its top-level domain. No
-// wildcard matches a host without a dot, such as localhost:5000.
+// wildcard matches a host without a dot, such as localhost:5000, or an IPv6
+// address. podman matches a wildcard at the first place its suffix appears
+// in the host. No wildcard matches a host where a label between the first
+// and the last starts with the last label either, such as
+// registry.company.com or 192.168.1.1.
 //
 // addr is host:port. A host is a registry host as image references name it,
 // with an optional port. A host equal to addr is skipped. An invalid addr or

@@ -14,7 +14,10 @@ type PodmanPushRun struct {
 	// Image is the local image to push, by full name with an optional tag.
 	// podman pushes an image without tag as :latest.
 	Image string
-	// Args are options of podman push. They pass to podman as they are.
+	// Args are options of podman push. They pass to podman as they are,
+	// before Image and the destination. podman push takes at most two
+	// positional arguments and reads the last one as the destination. A
+	// positional argument in Args therefore cannot replace the destination.
 	Args []string
 	// Stdout and Stderr are the standard streams of podman, as in PodmanRun.
 	Stdout io.Writer
