@@ -4,11 +4,11 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"sync"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/cmd/oci-distproxy/commands"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/internal/cmdsignals"
 )
 
@@ -33,7 +33,6 @@ func main() {
 	wg.Wait()
 
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(1)
+		os.Exit(cli.Exit(os.Stderr, err))
 	}
 }

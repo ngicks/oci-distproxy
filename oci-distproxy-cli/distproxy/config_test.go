@@ -74,6 +74,9 @@ func TestLoadConfigLayers(t *testing.T) {
 			ReadOnly:  true,
 			WriteOnce: false,
 		},
+		Podman: PodmanConfig{
+			Bin: "podman",
+		},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("cfg = %+v, want %+v", cfg, want)
@@ -140,7 +143,8 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 	path := writeFile(
 		t,
 		"config.yaml",
-		"nope: 1\nstore:\n  dir: /x\n  extra: 1\nserve:\n  dir: /old\n  bogus: 1\n",
+		"nope: 1\nstore:\n  dir: /x\n  extra: 1\nserve:\n  dir: /old\n  bogus: 1\n"+
+			"podman:\n  bin: /opt/podman\n  colour: 1\n",
 	)
 
 	cfg, warnings, err := LoadConfig(LoadConfigOption{Path: path, LookupEnv: lookupIn(nil)})
@@ -148,14 +152,19 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Store.Dir != "/x" {
-		t.Errorf("dir = %q, want /x", cfg.Store.Dir)
+	if cfg.Store.Dir != "/x" || cfg.Podman.Bin != "/opt/podman" {
+		t.Errorf(
+			"dir = %q, podman bin = %q, want /x and /opt/podman",
+			cfg.Store.Dir,
+			cfg.Podman.Bin,
+		)
 	}
 
-	if cfg.Unknown != nil || cfg.Store.Unknown != nil || cfg.Serve.Unknown != nil {
+	if cfg.Unknown != nil || cfg.Store.Unknown != nil || cfg.Serve.Unknown != nil ||
+		cfg.Podman.Unknown != nil {
 		t.Errorf(
-			"resolved config carries unknown keys: %v, %v, %v",
-			cfg.Unknown, cfg.Store.Unknown, cfg.Serve.Unknown,
+			"resolved config carries unknown keys: %v, %v, %v, %v",
+			cfg.Unknown, cfg.Store.Unknown, cfg.Serve.Unknown, cfg.Podman.Unknown,
 		)
 	}
 
@@ -171,7 +180,7 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 
 	// serve.dir moved to store.dir, so a config file written for the old
 	// key gets a warning instead of a silently ignored store directory.
-	want := []string{"nope", "store.extra", "serve.bogus", "serve.dir"}
+	want := []string{"nope", "store.extra", "serve.bogus", "serve.dir", "podman.colour"}
 	if !reflect.DeepEqual(keys, want) {
 		t.Errorf("warned keys = %v, want %v", keys, want)
 	}

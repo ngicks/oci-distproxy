@@ -44,6 +44,8 @@ type Config struct {
 	Store StoreConfig `json:"store" yaml:"store" envPrefix:"STORE_"`
 	// Serve configures serve.
 	Serve ServeConfig `json:"serve" yaml:"serve" envPrefix:"SERVE_"`
+	// Podman configures the podman wrapper.
+	Podman PodmanConfig `json:"podman" yaml:"podman" envPrefix:"PODMAN_"`
 	// Unknown captures the keys of a config file that name no field.
 	Unknown map[string]any `json:",embed" yaml:"-"`
 }
@@ -114,6 +116,9 @@ func DefaultConfig() Config {
 			Addr:      "127.0.0.1:5000",
 			WriteOnce: true,
 		},
+		Podman: PodmanConfig{
+			Bin: "podman",
+		},
 	}
 }
 
@@ -161,7 +166,8 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 
 	// The unknown keys are reported as warnings above; the resolved config
 	// does not carry them on.
-	cfg.Unknown, cfg.Store.Unknown, cfg.Store.S3.Unknown, cfg.Serve.Unknown = nil, nil, nil, nil
+	cfg.Unknown, cfg.Store.Unknown, cfg.Store.S3.Unknown = nil, nil, nil
+	cfg.Serve.Unknown, cfg.Podman.Unknown = nil, nil
 
 	return cfg, warnings, nil
 }
@@ -179,6 +185,7 @@ func unknownKeys(path string, p ConfigPartial) []error {
 	paths = append(paths, unknownkey.Paths(p.Store.Value().Unknown, "store")...)
 	paths = append(paths, unknownkey.Paths(p.Store.Value().S3.Value().Unknown, "store", "s3")...)
 	paths = append(paths, unknownkey.Paths(p.Serve.Value().Unknown, "serve")...)
+	paths = append(paths, unknownkey.Paths(p.Podman.Value().Unknown, "podman")...)
 
 	warnings := make([]error, 0, len(paths))
 	for _, k := range paths {

@@ -16,11 +16,12 @@ Available today:
 - `--s3-bucket` serves a store of every layout from an S3-compatible bucket.
 - The referrers API, write-once and read-only work on every layout.
 - `oci-distproxy prune` cleans up what an interrupted push left in an export store in a directory or a bucket.
+- `oci-distproxy podman -- <podman command>` runs podman against a store through an in-process server on a random port.
 - The OCI distribution-spec conformance suite v1.1.1 passes all four categories on every store kind and layout pair.
 
 Planned and not available yet:
 
-- `podman` and `skopeo` wrapper commands that start the server in-process on a random port.
+- `podman pull`, `podman push` and a `skopeo` wrapper command.
 - A helper that copies images from one store to another.
 - A GPG sign and verify helper.
 
@@ -320,6 +321,25 @@ It refuses a tar store with `--tar is set: prune needs a store it can list and w
 Prune also refuses a store where a reachable manifest names a blob by a non-sha256 digest that the pool lacks, a ref directory whose name lies outside the path alphabet of the storage driver, and a `refset.json` that is a directory.
 Earlier versions left the first kind of store, and pushing the image again with this version mends it. A refused run reports `nothing changed` and leaves the store as it is.
 
+## Podman wrapper
+
+`oci-distproxy podman` serves the store on a random port of `127.0.0.1` and runs podman with every argument after `--`.
+
+```sh
+oci-distproxy podman --dir ./store --layout flat -- run --rm docker.io/library/busybox:latest true
+```
+
+The wrapper writes a `registries.conf` for the run into a temporary directory and points `CONTAINERS_REGISTRIES_CONF` at it.
+The file sends every registry host of the store to the local server, and podman keeps the original image name.
+The wrapper removes the directory when podman exits. Your podman configuration files stay unchanged.
+
+- Image refs need their full name. A short name such as `busybox` fails.
+- The file blocks every other registry with one wildcard entry per top-level domain and per last number of an IPv4 address.
+- The block is best-effort. It misses a registry host without a dot, such as `localhost:5000`.
+- `--read-only` rejects every write. `serve.read_only` and `serve.write_once` apply as well.
+- `--podman-bin` names the podman executable. The default is `podman` from `PATH`.
+- The exit code is the exit code of podman. A failure of the wrapper itself exits with 125.
+
 ## Configuration
 
 Each layer overrides the one before it:
@@ -362,8 +382,9 @@ serve:
 | `serve.addr` | `OCI_DISTPROXY_SERVE_ADDR` | `--addr` |
 | `serve.read_only` | `OCI_DISTPROXY_SERVE_READ_ONLY` | `--read-only` |
 | `serve.write_once` | `OCI_DISTPROXY_SERVE_WRITE_ONCE` | `--write-once` |
+| `podman.bin` | `OCI_DISTPROXY_PODMAN_BIN` | `--podman-bin` |
 
-`serve` and `prune` share the `store` section. `prune` takes the `--dir`, `--layout` and S3 flags.
+`serve`, `prune` and `podman` share the `store` section. `prune` takes the `--dir`, `--layout` and S3 flags.
 The AWS SDK reads its own variables, for example `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE` and `AWS_SHARED_CREDENTIALS_FILE`. oci-distproxy neither reads nor prints them.
 
 `oci-distproxy config` merges the defaults, the file and the environment and prints the result as JSON. `--format` renders a Go template instead.

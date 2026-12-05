@@ -1,0 +1,162 @@
+package distproxy
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakePodmanScript records its arguments, selected variables and the
+// registries.conf it gets into files named after $FAKE_PODMAN_OUT, and exits
+// with $FAKE_PODMAN_EXIT. With $FAKE_PODMAN_STDIN it copies stdin to stdout.
+// With $FAKE_PODMAN_SLEEP it sleeps, records SIGTERM and exits 7 on it, or
+// ignores SIGTERM with $FAKE_PODMAN_IGNORE_TERM. With $FAKE_PODMAN_EXEC_SLEEP
+// the sleep replaces the script, so SIGTERM ends the process.
+const fakePodmanScript = `#!/bin/sh
+out="$FAKE_PODMAN_OUT"
+printf '%s\0' "$@" > "$out.argv"
+{
+  echo "conf=$CONTAINERS_REGISTRIES_CONF"
+  echo "override=${CONTAINERS_REGISTRIES_CONF_OVERRIDE-<unset>}"
+  echo "other=${FAKE_PODMAN_OTHER-<unset>}"
+  ls -ld "$(dirname "$CONTAINERS_REGISTRIES_CONF")" | cut -c1-10
+  ls -l "$CONTAINERS_REGISTRIES_CONF" | cut -c1-10
+} > "$out.env"
+cp "$CONTAINERS_REGISTRIES_CONF" "$out.conf"
+if [ -n "$FAKE_PODMAN_STDIN" ]; then cat; fi
+if [ -n "$FAKE_PODMAN_EXEC_SLEEP" ]; then
+  : > "$out.started"
+  exec sleep "$FAKE_PODMAN_EXEC_SLEEP"
+fi
+if [ -n "$FAKE_PODMAN_SLEEP" ]; then
+  if [ -n "$FAKE_PODMAN_IGNORE_TERM" ]; then
+    trap 'echo TERM >> "$out.signal"' TERM
+  else
+    trap 'echo TERM >> "$out.signal"; kill $pid 2>/dev/null; exit 7' TERM
+  fi
+  sleep "$FAKE_PODMAN_SLEEP" </dev/null >/dev/null 2>&1 &
+  pid=$!
+  : > "$out.started"
+  while kill -0 $pid 2>/dev/null; do wait $pid; done
+fi
+exit "${FAKE_PODMAN_EXIT:-0}"
+`
+
+// fakePodman writes the fake podman into a new directory and points
+// FAKE_PODMAN_OUT at a file prefix next to it. It returns the executable and
+// the prefix.
+func fakePodman(t *testing.T) (bin, out string) {
+	t.Helper()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake podman is a shell script")
+	}
+
+	dir := t.TempDir()
+	bin = filepath.Join(dir, "podman")
+
+	if err := os.WriteFile(bin, []byte(fakePodmanScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	out = filepath.Join(dir, "record")
+	t.Setenv("FAKE_PODMAN_OUT", out)
+
+	return bin, out
+}
+
+// fakeRecord reads one record file of the fake podman.
+func fakeRecord(t *testing.T, out, kind string) string {
+	t.Helper()
+
+	b, err := os.ReadFile(out + "." + kind)
+	if err != nil {
+		t.Fatalf("record %s of the fake podman: %v", kind, err)
+	}
+
+	return string(b)
+}
+
+// fakeArgv decodes the NUL-separated arguments the fake podman recorded.
+func fakeArgv(t *testing.T, out string) []string {
+	t.Helper()
+
+	return strings.Split(strings.TrimSuffix(fakeRecord(t, out, "argv"), "\x00"), "\x00")
+}
+
+var sessionAddrRegexp = regexp.MustCompile(
+	`\[\[registry\]\]\nlocation = "([^"/]+)"\ninsecure = true\n`,
+)
+
+// confAddr returns the session address the registries.conf text names.
+func confAddr(t *testing.T, conf string) string {
+	t.Helper()
+
+	m := sessionAddrRegexp.FindStringSubmatch(conf)
+	if m == nil {
+		t.Fatalf("registries.conf names no session address:\n%s", conf)
+	}
+
+	return m[1]
+}
+
+// waitForFile waits up to 15 seconds until name exists and reports whether
+// it does. It takes no testing.T, so it runs in any goroutine.
+func waitForFile(name string) bool {
+	deadline := time.Now().Add(15 * time.Second)
+
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(name); err == nil {
+			return true
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	return false
+}
+
+// podmanTempDirs lists the directories of registries.conf left in dir.
+func podmanTempDirs(t *testing.T, dir string) []string {
+	t.Helper()
+
+	matches, err := filepath.Glob(filepath.Join(dir, podmanTempPattern))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return matches
+}
+
+// multiHostStore returns a flat store directory with repositories below
+// docker.io, ghcr.io, localhost and one without a registry host. A store
+// directory refuses the colon of a host with a port.
+func multiHostStore(t *testing.T) string {
+	t.Helper()
+
+	cfg := DefaultConfig()
+	cfg.Store.Dir = t.TempDir()
+	cfg.Store.Layout = "flat"
+
+	sess := startTestSession(t, cfg, SessionOption{})
+
+	for _, repo := range []string{
+		"docker.io/library/ubuntu", "ghcr.io/a/b", "localhost/c", "library/plain",
+	} {
+		resp, body := pushImage(t, "http://"+sess.Addr(), repo, "v1")
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("PUT manifest %s: status %d, body %s", repo, resp.StatusCode, body)
+		}
+	}
+
+	if err := sess.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	return cfg.Store.Dir
+}
