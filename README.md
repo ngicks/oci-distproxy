@@ -2,9 +2,9 @@
 
 oci-distproxy serves a prepared image store as a catch-all OCI registry from a single binary.
 The binary embeds the reference distribution registry `github.com/distribution/distribution/v3` as a library.
-A store is a directory, a tar file, a plain HTTP file server or an S3 bucket, and it holds one of three layouts.
+A store is a directory, a tar file, a plain HTTP file server or an S3-compatible bucket, and it holds one of three layouts.
+The server reads a file server store read-only by default and writes a flat store to it with `--url-write`.
 The server never contacts an upstream registry.
-Wrapper commands for `podman` and `skopeo` are meant to start the server in-process. These wrappers are planned.
 
 ## Status
 
@@ -15,8 +15,8 @@ Available today:
 - `--url-write` writes a flat store to a plain HTTP file server.
 - `--s3-bucket` serves a store of every layout from an S3-compatible bucket.
 - The referrers API, write-once and read-only work on every layout.
-- `oci-distproxy prune` cleans up what an interrupted push left in an export store.
-- The OCI distribution-spec conformance suite v1.1.1 passes all four categories on all three layouts.
+- `oci-distproxy prune` cleans up what an interrupted push left in an export store in a directory or a bucket.
+- The OCI distribution-spec conformance suite v1.1.1 passes all four categories on every store kind and layout pair.
 
 Planned and not available yet:
 
@@ -34,28 +34,17 @@ cd oci-distproxy-cli
 go build -o ~/.local/bin/oci-distproxy ./cmd/oci-distproxy
 ```
 
-Serve a store directory. `serve` creates the directory when it is missing.
-The address `127.0.0.1:0` picks a random port, and the server prints the chosen address on stderr.
+Serve a store directory. `serve` creates the directory when it is missing. The address `127.0.0.1:0` picks a random port, and the server prints the chosen address on stderr.
+The server speaks plain HTTP. Push a multi-arch image with skopeo, and pull it back with skopeo or podman:
 
 ```sh
 oci-distproxy serve --dir ./store --addr 127.0.0.1:5000
 # listening on 127.0.0.1:5000
-```
-
-The server speaks plain HTTP. Push a multi-arch image with skopeo:
-
-```sh
 skopeo copy --all --preserve-digests --dest-tls-verify=false \
   docker://docker.io/library/busybox:latest \
   docker://127.0.0.1:5000/docker.io/library/busybox:latest
-```
-
-Pull it back into an OCI layout directory, or pull it with podman:
-
-```sh
 skopeo copy --all --preserve-digests --src-tls-verify=false \
-  docker://127.0.0.1:5000/docker.io/library/busybox:latest \
-  oci:./out:latest
+  docker://127.0.0.1:5000/docker.io/library/busybox:latest oci:./out:latest
 podman pull --tls-verify=false 127.0.0.1:5000/docker.io/library/busybox:latest
 ```
 
@@ -65,29 +54,28 @@ A copy between two running servers takes both `--src-tls-verify=false` and `--de
 
 The first component of a repository name is the registry host of the original image.
 The image `docker.io/library/ubuntu:24.04` lives at `<addr>/docker.io/library/ubuntu:24.04`.
-The image `ghcr.io/example/app:v1` lives at `<addr>/ghcr.io/example/app:v1`.
-One server holds images of any number of registries side by side.
-A request for a missing image returns 404.
+One server holds images of any number of registries side by side. A request for a missing image returns 404.
 
 ## Stores
 
 Exactly one of these options locates the store:
 
-- `--dir <path>` names a store directory. The server reads and writes it.
-- `--tar <file>` names a tar file that holds an export store. The server serves it read-only.
-- `--url <base>` names the base URL of a flat store on a plain HTTP file server. The server serves it read-only unless `--url-write` is set.
-- `--s3-bucket <bucket>` names an S3 bucket. `--s3-prefix` names the key prefix of the store inside it. The server reads and writes it.
+- `--dir <path>` names a store directory.
+- `--tar <file>` names a tar file that holds an export store. See [Tar stores](#tar-stores).
+- `--url <base>` names the base URL of a flat store on a plain HTTP file server. See [HTTP file servers](#http-file-servers).
+- `--s3-bucket <bucket>` names an S3-compatible bucket, and `--s3-prefix` names the key prefix of the store. See [S3 stores](#s3-stores).
 
 `--layout` names the layout of the store. The default is `registry`.
 
-| Layout | Class | Location | Writable | Purpose |
-| --- | --- | --- | --- | --- |
-| `registry` | durable | `--dir`, `--s3-bucket` | yes | Long-lived store. The stock reference registry reads it too. |
-| `modified-oci` | export | `--dir`, `--tar`, `--s3-bucket` | `--dir`, `--s3-bucket` | One OCI image layout directory per ref beside a shared blob directory. |
-| `flat` | export | `--dir`, `--tar`, `--url`, `--s3-bucket` | `--dir`, `--s3-bucket`, `--url` with `--url-write` | One directory with one index file. A plain HTTP file server can host it. |
+| Layout | Class | Directory | S3 bucket | Tar file | HTTP file server |
+| --- | --- | --- | --- | --- | --- |
+| `registry` | durable | read-write | read-write | no | no |
+| `modified-oci` | export | read-write | read-write | read-only | no |
+| `flat` | export | read-write | read-write | read-only | read-only, or read-write with `--url-write` |
 
 The server detects the layout a store holds and refuses to start when it differs from `--layout`.
 The error reads `store directory "./flat" holds the layout "flat" and the configured layout is "modified-oci": set --layout flat`.
+A bucket appears as `s3 bucket "images" prefix "stores/f"` in the same message.
 
 ### registry
 
@@ -99,19 +87,15 @@ oci-distproxy adds one directory per repository, `_referrers`, for the referrers
 ├── blobs/sha256/<first 2 hex>/<hex>/data
 └── repositories/<name>/
     ├── _layers/sha256/<hex>/link
-    ├── _manifests/
-    │   ├── revisions/sha256/<hex>/link
-    │   └── tags/<tag>/
-    │       ├── current/link
-    │       └── index/sha256/<hex>/link
+    ├── _manifests/revisions/sha256/<hex>/link
+    ├── _manifests/tags/<tag>/{current/link,index/sha256/<hex>/link}
     ├── _uploads/
     └── _referrers/<alg>/<subject hex>/<alg>/<referrer hex>/link
 ```
 
-Each `link` file holds a digest.
-The registry catalog skips directories that start with an underscore, so `_referrers` stays out of `/v2/_catalog`.
+Each `link` file holds a digest. The registry catalog skips directories that start with an underscore, so `_referrers` stays out of `/v2/_catalog`.
 The unmodified reference registry v3.1.2 reads a store written by oci-distproxy and serves the same digests.
-The reference registry has no referrers API and answers `/v2/<name>/referrers/<digest>` with 404.
+It has no referrers API and answers `/v2/<name>/referrers/<digest>` with 404.
 
 ### modified-oci
 
@@ -129,115 +113,150 @@ Every ref is a standard OCI image layout directory without blobs. All refs share
 
 Each `index.json` holds exactly one descriptor. A tag directory annotates it with `org.opencontainers.image.ref.name`.
 A referrer file holds the referrer digest as text.
-
-skopeo reads a ref directory directly with its `oci:` transport. No server is needed:
+skopeo reads a ref directory directly with its `oci:` transport, and no server is needed. A `_sha256/<hex>` directory works the same way.
 
 ```sh
 skopeo copy --src-shared-blob-dir ./store/blobs \
-  oci:./store/refs/docker.io/library/busybox/_tag/latest \
-  dir:./out
+  oci:./store/refs/docker.io/library/busybox/_tag/latest dir:./out
 ```
-
-A `_sha256/<hex>` directory works the same way. `--all --preserve-digests` with an `oci:` destination copies the whole index.
 
 ### flat
 
-The flat layout keeps every file in one directory and every ref in the file `refset.json`.
-
-```text
-<store>/
-├── refset.json
-├── <alg>_<hex>
-└── .uploads/
-```
-
-Each blob lives in a file named `<alg>_<hex>`, for example `sha256_<hex>`. Manifests, indexes, configs and layers are all blobs.
-`refset.json` has two top-level keys:
-
-- `refs` maps a ref to the folded content of an OCI image layout directory. The keys `oci-layout` and `index.json` hold the content of the two files of a `modified-oci` ref directory.
-- `referrers` maps a repository name and a subject digest to the referrer digests. The key is absent while the store holds no referrer.
-
-A ref is `<name>:<tag>` or `<name>@<digest>`.
-This `refset.json` comes from a real store and is shortened:
+The flat layout keeps every file in one directory: the index file `refset.json`, one file `<alg>_<hex>` per blob, and `.uploads/`.
+Manifests, indexes, configs and layers are all blobs.
+`refset.json` maps each ref to the folded content of a `modified-oci` ref directory under `refs`.
+It maps a repository name and a subject digest to the referrer digests under `referrers`. A ref is `<name>:<tag>` or `<name>@<digest>`.
 
 ```json
 {
-  "refs": {
-    "docker.io/library/busybox:latest": {
-      "oci-layout": { "imageLayoutVersion": "1.0.0" },
-      "index.json": {
-        "schemaVersion": 2,
-        "mediaType": "application/vnd.oci.image.index.v1+json",
-        "manifests": [{
-          "mediaType": "application/vnd.oci.image.index.v1+json",
-          "digest": "sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4",
-          "size": 9535,
-          "annotations": { "org.opencontainers.image.ref.name": "latest" }
-        }]
-      }
-    },
-    "docker.io/library/busybox@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4": {
-      "oci-layout": { "imageLayoutVersion": "1.0.0" },
-      "index.json": { "schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": ["..."] }
-    }
-  },
-  "referrers": {
-    "docker.io/library/busybox": {
-      "sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4": [
-        "sha256:2c6c40c60f561aa075b5496c80c32b7101af14d030a5b5f7b7a655c10d2ea580"
-      ]
-    }
-  }
+  "refs": { "docker.io/library/busybox:latest": { "oci-layout": { "imageLayoutVersion": "1.0.0" }, "index.json": { "schemaVersion": 2, "manifests": ["..."] } } },
+  "referrers": { "docker.io/library/busybox": { "sha256:a462...": ["sha256:0a75..."] } }
 }
 ```
 
-The server reads `refset.json` once at start and rewrites the whole file on every change of a ref or a referrer.
-An unknown top-level key produces a warning, and the server starts.
-The warning reads `warning: ocidir: unknown key in refset.json: "futureKey"`.
+The server reads `refset.json` once at start and rewrites the whole file on every change of a ref or a referrer. An unknown top-level key produces the warning `warning: ocidir: unknown key in refset.json: "futureKey"`, and the server starts.
 
 ## Export layouts are not durable forms
 
 `modified-oci` and `flat` are export forms. Use `registry` for a store that must survive interrupted pushes and restarts in every detail.
 
-- Push bookkeeping lives in memory.
-- Uploads in progress live under `.uploads`. They do not survive a restart.
-- Blob presence comes from the shared pool. Any stored blob counts as present in every repository, also after a restart. A repeated push therefore uploads only the missing blobs. The server stores a blob uploaded by a non-sha256 digest under that digest and under its sha256 digest, and it logs a warning.
-- A blob delete through one repository is an in-memory mark. The pool file stays.
+- Push bookkeeping lives in memory. Uploads in progress do not survive a restart.
+- Blob presence comes from the shared pool. Any stored blob counts as present in every repository, also after a restart. A repeated push therefore uploads only the missing blobs.
+- The server stores a blob uploaded by a non-sha256 digest under that digest and under its sha256 digest, and it logs a warning.
+- A blob delete through one repository is an in-memory mark. The pool file stays, and a restart forgets the mark.
 - One process writes a store. Two writers overwrite each other's changes.
-- The server refuses a ref whose `imageLayoutVersion` it does not know. A flat store then fails at start, and the error names the ref and the version. A `modified-oci` store fails the request that reads the ref.
-- The server refuses to start when the directory holds another layout than `--layout` names. See [Stores](#stores).
+- The server refuses a ref whose `imageLayoutVersion` it does not know. A flat store then fails at start with an error that names the ref and the version. A `modified-oci` store fails the request that reads the ref.
 - An interrupted push leaves blobs that no ref reaches. `oci-distproxy prune` removes them.
 
-## Serving a flat store from a plain HTTP file server
+## S3 stores
+
+A bucket holds a store of any layout below a key prefix. Several stores share one bucket under different prefixes.
+
+```sh
+export AWS_ACCESS_KEY_ID=<key id> AWS_SECRET_ACCESS_KEY=<secret>
+oci-distproxy serve --s3-bucket images --s3-prefix stores/f \
+  --s3-endpoint http://127.0.0.1:7070 --s3-path-style --layout flat --addr 127.0.0.1:5000
+```
+
+The credentials come from the default credential chain of the AWS SDK only.
+The chain reads `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, the shared credentials file selected by `AWS_PROFILE` and `AWS_SHARED_CREDENTIALS_FILE`, or an instance role.
+No config key, flag or `OCI_DISTPROXY_` variable holds a credential. Error messages and `oci-distproxy config` never show one.
+
+- `--s3-endpoint` names an S3-compatible service with an `http://` or `https://` URL of a host and an optional port. A path, a query or user info fails. `http` turns TLS off. Without an endpoint the server talks to AWS S3.
+- `--s3-region` names the region. AWS S3 requires it. With an endpoint the region defaults to `us-east-1`.
+- `--s3-path-style` puts the bucket in the URL path. Most S3-compatible services need it.
+- `--s3-prefix` ignores leading, trailing and repeated slashes and rejects the segments `.` and `..`. An empty prefix stores at the bucket root.
+- An S3 option without `--s3-bucket` fails with `--s3-prefix is set without --s3-bucket: set --s3-bucket to use an s3 store`.
+
+The server checks the bucket once at start. These messages follow the prefix `s3driver:` for the four common failures:
+
+```text
+bucket "nosuchbucket" does not exist at endpoint http://127.0.0.1:7070: NoSuchBucket: ...
+access to bucket "images" at endpoint http://127.0.0.1:7070 denied: check the credentials: SignatureDoesNotMatch: ...
+no credentials for bucket "images" at endpoint http://127.0.0.1:7070: the AWS default chain found none in the environment, the shared credentials file or an instance role: ...
+cannot reach endpoint http://127.0.0.1:1 for bucket "images": RequestError: send request failed ...
+```
+
+The keys below a prefix mirror the files of a store directory.
+A flat store at the prefix `stores/f` has the keys `stores/f/refset.json` and `stores/f/sha256_<hex>`.
+A `modified-oci` store has `blobs/` and `refs/` below its prefix, and a `registry` store has `docker/registry/v2/`.
+A flat prefix therefore works as a static website, and `--url` serves it to readers without S3 credentials.
+Point `--url` at the static hosting URL of the prefix or at any file server with the same files. This example serves the backend directory of a local S3 service:
+
+```sh
+python3 -m http.server 8080 --bind 127.0.0.1 --directory <bucket directory>/stores/f
+oci-distproxy serve --url http://127.0.0.1:8080/ --layout flat --addr 127.0.0.1:5001
+```
+
+The data of an unfinished upload is an incomplete multipart upload. No listing shows it, and `prune` cannot remove it.
+Give the bucket a lifecycle rule that aborts incomplete multipart uploads:
+
+```json
+{
+  "Rules": [{
+    "ID": "abort-incomplete-uploads", "Status": "Enabled", "Filter": { "Prefix": "stores/" },
+    "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+  }]
+}
+```
+
+A bucket store differs from a directory store in these points:
+
+- After the last tag of a repository is deleted, the tags list of a `modified-oci` store answers 404 on a bucket. A directory answers 200 with no tags.
+- A finished upload leaves nothing under `.uploads` on a bucket. An unfinished one leaves its small files there for `prune` and its data in the multipart upload.
+- A blob uploaded by a non-sha256 digest costs more. The server reads the blob back, uploads it under a temporary key and moves it into place with a server-side copy.
+- No read-only wrapper exists for a bucket. `--read-only` relies on the registry to reject writes with 405. The server sends no write request at start or on reads.
+
+The server ignores keys outside the path alphabet `[A-Za-z0-9._-]` of the registry. Keys with a space or `+` from other S3 clients stay invisible, and `prune` leaves them alone.
+The driver is the `s3-aws` storage driver of the reference registry on the AWS SDK for Go v1. oci-distproxy wraps it with an exact `Stat`. The key `refset.json` therefore never makes `refs` look like a directory.
+
+## HTTP file servers
 
 A flat store needs no directory listing, so any static file server can host it.
-Without `--url-write`, the server sends only `GET` and `HEAD` requests for known names.
-At start it probes the layout markers `/docker/registry/v2`, `/refs`, `/blobs` and `/refset.json` with `HEAD`.
-It then reads `refset.json` and the `<alg>_<hex>` blob files.
-
-The file server must meet these requirements:
-
-- It answers `GET` and `HEAD` for existing files with 200.
-- It answers a missing name with 404 or 410. Any other status fails the request.
-- Range support is optional. oci-distproxy discards the unwanted prefix when a server ignores `Range`.
+Without `--url-write` the server sends only `GET` and `HEAD` requests for known names. At start it probes the layout markers `/docker/registry/v2`, `/refs`, `/blobs` and `/refset.json` with `HEAD`.
+The file server answers `GET` and `HEAD` for existing files with 200 and a missing name with 404 or 410. Any other status fails the request. Range support is optional. oci-distproxy discards the unwanted prefix when a server ignores `Range`.
 
 ```sh
 python3 -m http.server 8080 --bind 127.0.0.1 --directory ./flat-store
 oci-distproxy serve --url http://127.0.0.1:8080/ --layout flat --addr 127.0.0.1:5000
-skopeo copy --all --preserve-digests --src-tls-verify=false \
-  docker://127.0.0.1:5000/docker.io/library/busybox:latest oci:./out:latest
-podman pull --tls-verify=false 127.0.0.1:5000/docker.io/library/busybox:latest
 ```
 
-The store is read-only. A push fails with HTTP 405, and skopeo reports `StatusCode: 405, "Method not allowed\n"`.
-
-`--url-write` makes the store writable. The server then stores each finished file with one `PUT` and checks its size with `HEAD`.
-Uploads in progress stay in a local stage directory until they are complete.
-`--stage-dir` names that directory. It must be on a local disk with room for the largest layer.
-Without `--stage-dir`, the server creates a new directory below `$TMPDIR` and removes it when it stops.
-The server keeps a directory named by `--stage-dir` and removes only the `.uploads` directory inside it at start, because uploads never survive a restart. Run one server per stage directory.
-
+A push to this server fails with HTTP 405, and skopeo reports `StatusCode: 405, "Method not allowed\n"`.
+The `modified-oci` and `registry` layouts do not run on a file server, because they list directories.
 `--url` accepts `http` and `https`. A URL without a host fails with `not a valid url: want http://<host>/<path> or https://<host>/<path>`. User info in the URL is sent as basic authentication. Error messages never show it, and `oci-distproxy config` masks the password and the query.
+
+### Writing a flat store to a file server
+
+`--url-write` publishes pushed images to the file server. Serve the result later without `--url-write`:
+
+```sh
+oci-distproxy serve --url http://127.0.0.1:8080/ --layout flat --url-write --addr 127.0.0.1:5000
+skopeo copy --all --preserve-digests --dest-tls-verify=false \
+  docker://docker.io/library/busybox:latest \
+  docker://127.0.0.1:5000/docker.io/library/busybox:latest
+oci-distproxy serve --url http://127.0.0.1:8080/ --layout flat --addr 127.0.0.1:5000
+```
+
+The file server then holds only `refset.json` and `<alg>_<hex>` files.
+Uploads in progress stay in a local stage directory. Each finished blob and each new `refset.json` go to the file server with one `PUT`. After each `PUT` the server checks the stored size with `HEAD`.
+The file server must answer `GET`, `HEAD` and `PUT` on file names. A `PUT` answers 200, 201 or 204. The file server needs no listing, no rename, no append and no `DELETE`.
+
+- Without `--stage-dir` the server creates a new `oci-distproxy-stage-*` directory under the system temp directory for each run and removes it when it stops.
+- `--stage-dir <dir>` names a stage directory the server creates when missing and never removes. At start the server removes the `.uploads` directory inside it, because uploads never survive a restart.
+- The stage directory needs room for the largest layer. Run one server per stage directory.
+- `--read-only` with `--url-write` rejects writes with 405 and creates no stage directory.
+- A blob delete through the registry API is an in-memory mark, and the server sends no `DELETE`. Blobs that nothing references stay on the file server, and `prune` cannot run there.
+
+Use a file server whose `PUT` writes a temporary file and renames it into place.
+A file server that writes in place can expose a partial file to readers or keep one after a broken transfer.
+The size check catches a stored size that differs from the sent size. The push then fails with HTTP 500, and the server log names the file and both sizes:
+
+```text
+httpdriver: put "/sha256_<hex>": PUT http://127.0.0.1:8080/sha256_<hex>: file server stored 1113081 bytes, sent 2226163 bytes
+```
+
+The server then sends one `DELETE` for the blob and ignores a refusal. A file server that refuses it keeps the truncated blob, and the registry treats that file as stored. Remove it by hand.
+The server keeps a truncated `refset.json`, and the next start fails to decode it.
 
 ## Tar stores
 
@@ -249,8 +268,7 @@ tar -C ./store -cf store.tar .
 oci-distproxy serve --tar store.tar --layout flat --addr 127.0.0.1:5000
 ```
 
-The archive must contain entries for its directories, as the `tar` command above produces.
-An archive without directory entries is not supported at present.
+The archive must contain entries for its directories, as the `tar` command above produces. An archive without directory entries is not supported at present.
 
 ## Write-once and read-only
 
@@ -261,54 +279,46 @@ Write-once is on by default. Turn it off with `--write-once=false`.
 - The check applies per repository. The same tag name in another repository is independent.
 - Deletes stay allowed. Deleting a manifest by digest also removes the tags that point at it, and those tags then accept new content.
 
-The error message reads `write-once: tag latest points at sha256:a462..., refusing sha256:6944...` with full digests.
+The error message reads `write-once: tag latest points at sha256:a462..., refusing sha256:73aa...` with full digests.
+skopeo 1.25 with `--all --preserve-digests` hides the 409 of an index push. It reports `Manifest list was edited, but we cannot modify it: "Instructed to preserve digests"`. Run skopeo with `--debug` to see the `denied: write-once: ...` message.
 
-skopeo 1.25 with `--all --preserve-digests` hides the 409 of an index push.
-skopeo retries the push with the Docker manifest list type and then reports `Manifest list was edited, but we cannot modify it: "Instructed to preserve digests"`.
-Run skopeo with `--debug` to see the `denied: write-once: ...` message of the server.
-
-`--read-only` rejects every write.
-
-- Write requests fail with HTTP 405.
-- The server wraps the store directory in a read-only filesystem, so nothing on disk changes.
-- A missing store directory is an error. A read-only server creates no directory.
+`--read-only` rejects every write with HTTP 405. The server also wraps a store directory in a read-only filesystem. It creates no store directory, so a missing one is an error.
+A bucket store has no such wrapper. See [S3 stores](#s3-stores).
 
 ## Referrers API
 
 `GET /v2/<name>/referrers/<digest>` returns an OCI image index of the manifests that name `<digest>` in their `subject` field.
 The `artifactType` query parameter filters the list, and the response then carries `OCI-Filters-Applied: artifactType`.
-The API works on every layout. Tar and URL stores answer it too.
+The API works on every store and layout.
 
-The server maintains the index on its own:
-
-- A successful manifest push whose body has a `subject` field adds an entry.
-  The response carries the `OCI-Subject` header, so clients skip the fallback tag schema.
+- A successful manifest push whose body has a `subject` field adds an entry. The response carries the `OCI-Subject` header.
 - Deleting such a manifest by digest removes its entry.
-
-The server builds the index only from manifest pushes it receives.
-Referrers recorded only under a `sha256-<hex>` fallback tag are not listed.
-Manifests written into a `registry` store by another registry are not listed either.
+- The server builds the index only from manifest pushes it receives. Referrers recorded only under a `sha256-<hex>` fallback tag are not listed. Manifests written into a `registry` store by another registry are not listed either.
 
 ## Prune
 
 An interrupted push leaves files in an export store that no image uses.
-`oci-distproxy prune` lists pool blobs that no ref reaches, upload leftovers under `.uploads` and the temporary files of interrupted writes. It ignores anything under `.uploads` that is not an upload file.
-A blob counts as reachable from every ref and every recorded referrer.
+`oci-distproxy prune` lists pool blobs that no ref reaches, upload leftovers under `.uploads` and the temporary files of interrupted writes.
+It ignores anything under `.uploads` that is not an upload file. A blob counts as reachable from every ref and every recorded referrer.
 
 ```sh
-$ oci-distproxy prune --dir ./store --layout flat
-floating blob   sha256_9ab68868b560d1a4d1c64643dd6c8c060f69d5a761741d0e10b53512f1ec142c   1000 B (1000 bytes)
-floating blob   sha256_ac868d6e222c170292801d3de9fa0474adf5f780d5f6f1fa5cb9def9ded4a947   1000 B (1000 bytes)
-would remove 2 files, 2.0 KiB (2000 bytes); run again with --yes to remove them
-$ oci-distproxy prune --dir ./store --layout flat --yes
+$ oci-distproxy prune --s3-bucket images --s3-prefix stores/f --s3-endpoint http://127.0.0.1:7070 --s3-path-style --layout flat
+floating blob   sha256_b65199f1264049d44652fea431c55bfa0380c54c0eea19ba03d9c862e5735a47     1000 B (1000 bytes)
+floating blob   sha256_dc0082993069caf0eb9a53c4ee643aa5c2b53c5276543822a1bf35ee53800fca     1000 B (1000 bytes)
+upload          .uploads/docker.io/e2e/floating/01a2441b-.../hashstates/sha256/0            108 B (108 bytes)
+upload          .uploads/docker.io/e2e/floating/01a2441b-.../startedat                      20 B (20 bytes)
+would remove 4 files, 2.1 KiB (2128 bytes); run again with --yes to remove them
 ```
 
-The report changes nothing. With `--yes` prune removes the listed files and the empty directories that finished uploads leave under `.uploads`. The summary line then reads `removed 2 files, 2.0 KiB (2000 bytes)`.
-A clean store reports `nothing to remove`. `--yes` is a flag only. No config key or environment variable sets it.
+The report changes nothing. With `--yes` prune removes the listed files and the empty directories that finished uploads leave under `.uploads`.
+The summary line then reads `removed 4 files, 2.1 KiB (2128 bytes)`. A clean store reports `nothing to remove`. `--yes` is a flag only. No config key or environment variable sets it.
 
 Prune works offline. Stop every server on the store before running it, because a blob that a running server has just received looks unused.
-Prune handles `--dir` and `--s3-bucket` stores of the layouts `modified-oci` and `flat`. It refuses the `registry` layout, a tar store and a URL store. The default layout is `registry`, so pass `--layout`.
-Prune also refuses a store where a reachable manifest names a blob by a non-sha256 digest that the pool lacks, a ref directory whose name lies outside the path alphabet of the storage driver, and a `refset.json` that is a directory. Earlier versions left the first kind of store, and pushing the image again with this version mends it. A refused run reports `nothing changed` and leaves the store as it is.
+Prune handles a directory or an S3 store of the layout `modified-oci` or `flat`. The default layout is `registry`, so pass `--layout`.
+It refuses the `registry` layout with `store layout "registry" is not supported`.
+It refuses a tar store with `--tar is set: prune needs a store it can list and write`. A URL store fails the same way with `--url is set`, with or without `--url-write`.
+Prune also refuses a store where a reachable manifest names a blob by a non-sha256 digest that the pool lacks, a ref directory whose name lies outside the path alphabet of the storage driver, and a `refset.json` that is a directory.
+Earlier versions left the first kind of store, and pushing the image again with this version mends it. A refused run reports `nothing changed` and leaves the store as it is.
 
 ## Configuration
 
@@ -321,18 +331,19 @@ Each layer overrides the one before it:
 
 The `--config` flag names the config file. Without it, the `OCI_DISTPROXY_CONF` environment variable names the file.
 Without both, the server reads the first of `config.yaml`, `config.yml` and `config.json` in `oci-distproxy` under the user config directory, such as `~/.config/oci-distproxy/config.yaml` on Linux.
-
-A missing config file is no error. Unknown keys produce a warning.
-A key without a value keeps the value of the lower layer.
+A missing config file is no error. A key without a value keeps the value of the lower layer.
+An unknown key produces a warning such as `warning: oci-distproxy: unknown config key: ./config.yaml: serve.colour`.
 
 ```yaml
 store:
-  dir: /srv/oci-store
   layout: flat
+  s3:
+    bucket: images
+    prefix: stores/a
+    endpoint: http://127.0.0.1:7070
+    path_style: true
 serve:
   addr: 127.0.0.1:6000
-  read_only: false
-  write_once: true
 ```
 
 | Key | Environment variable | Flag |
@@ -352,21 +363,15 @@ serve:
 | `serve.read_only` | `OCI_DISTPROXY_SERVE_READ_ONLY` | `--read-only` |
 | `serve.write_once` | `OCI_DISTPROXY_SERVE_WRITE_ONCE` | `--write-once` |
 
-`serve` and `prune` share the `store` section.
+`serve` and `prune` share the `store` section. `prune` takes the `--dir`, `--layout` and S3 flags.
+The AWS SDK reads its own variables, for example `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE` and `AWS_SHARED_CREDENTIALS_FILE`. oci-distproxy neither reads nor prints them.
 
-`--s3-endpoint` names an S3-compatible service. `--s3-path-style` puts the bucket in the URL path. Most S3-compatible services need it.
-The S3 credentials come from the default credential chain of the AWS SDK only: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, the shared credentials file selected by `AWS_PROFILE`, or an instance role. No config key, flag or `OCI_DISTPROXY_` variable holds a credential.
-
-`oci-distproxy config` merges the defaults, the file and the environment and prints the result as JSON.
-`--format` renders a Go template instead.
+`oci-distproxy config` merges the defaults, the file and the environment and prints the result as JSON. `--format` renders a Go template instead.
 
 ```sh
-$ OCI_DISTPROXY_SERVE_ADDR=127.0.0.1:7000 oci-distproxy --config ./config.yaml config --format '{{.Store.Layout}} {{.Serve.Addr}}'
-warning: oci-distproxy: unknown config key: ./config.yaml: serve.colour
-flat 127.0.0.1:7000
+$ OCI_DISTPROXY_STORE_S3_REGION=eu-west-1 oci-distproxy --config ./config.yaml config --format '{{.Store.S3.Bucket}} {{.Store.S3.Prefix}} {{.Store.S3.Region}}'
+images stores/a eu-west-1
 ```
-
-The `config.yaml` of this example sets `store.layout: flat` and holds the misspelled key `serve.colour`.
 
 ## Development
 
@@ -375,41 +380,36 @@ The repository holds two Go modules:
 - `oci-distproxy-lib` contains the storage drivers, the layouts, the embedded registry server, the referrers API, write-once and prune.
 - `oci-distproxy-cli` contains the `oci-distproxy` binary and its configuration.
 
-The cli module resolves the lib module through `go.work` until the lib module is published.
-`go.work` is not committed. Run `just work` to create it.
+The cli module resolves the lib module through `go.work` until the lib module is published. `go.work` is not committed. Run `just work` to create it. `go generate` needs it as well.
 Until the lib module is published, `go mod tidy` fails in the cli module, and so does `just tidy`.
-`go generate` needs `go.work` as well.
-
-The root `justfile` runs each task in both modules:
 
 | Recipe | Action |
 | --- | --- |
 | `just work` | Create or update `go.work`. |
-| `just build` | `go build ./...` |
-| `just test` | `go test -short ./...` |
-| `just test-full` | `go test ./...` including the 5 GiB stream test |
-| `just fmt` | `golangci-lint fmt ./...` |
-| `just lint` | `golangci-lint run ./...` |
-| `just vet` | `go vet` with the `ngcheckers` analyzers |
+| `just build` | `go build ./...` in both modules |
+| `just test` | `go test -short ./...` in both modules. It skips the 5 GiB stream test and the S3 tests. |
+| `just test-full` | `go test ./...` in both modules. The stream test needs about 8 GiB free under `TMPDIR`. |
+| `just fmt`, `just lint`, `just vet` | `golangci-lint fmt`, `golangci-lint run`, `go vet` with the `ngcheckers` analyzers |
 | `just generate` | `go generate ./...` in the cli module |
 | `just check` | `fmt`, `lint`, `vet` and `test` |
 
-`just test` passes `-short` because the storage driver suite of the reference registry writes a 5 GiB stream otherwise.
-`just test-full` runs that test and needs about 8 GiB free under `TMPDIR`.
+The S3 tests run `versitygw` as the S3 service with `go run github.com/versity/versitygw/cmd/versitygw@v1.11.0`.
+When `go run` fails, they use a `versitygw` binary on `PATH`. The first run needs network access and takes about a minute.
+The S3 driver suite of the reference registry writes the 5 GiB stream outside short mode as well.
+Do not run the full S3 driver suite with the race detector on a small machine. The race detector multiplies the memory the suite and `versitygw` need.
 
-Run the OCI distribution-spec conformance suite with the `conformance` build tag.
-It runs every category on the `registry`, `modified-oci` and `flat` layouts.
+The OCI distribution-spec conformance suite runs with the `conformance` build tag.
+It runs every category on `dir` with `registry`, `modified-oci` and `flat`, on `s3` with the same three, and on `http-write` with `flat`.
+The subtests are named `TestConformance/<kind>/<layout>/<category>`. `TestConformance/s3/flat/push` is one of them.
+The `s3` rows skip in short mode and when `versitygw` cannot start. The test downloads and builds the suite on first use and caches the binary under the user cache directory.
 
 ```sh
 cd oci-distproxy-lib
-go test -tags conformance ./internal/conformance/
+go test -tags conformance -count=1 -v ./internal/conformance/
 ```
 
-The test downloads and builds the suite on first use and caches the binary under the user cache directory.
-
 The kama generator writes the partial config models and the field tree in the help text of `oci-distproxy config`.
-Regenerate them after changing `Config` with `just generate`, or with `go generate ./distproxy` inside `oci-distproxy-cli`.
-Never edit the `*.kama_partial.go` files by hand.
+Regenerate them after changing `Config` with `just generate`, or with `go generate ./distproxy` inside `oci-distproxy-cli`. Never edit the `*.kama_partial.go` files by hand.
 
 ## License
 
