@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -19,18 +17,18 @@ import (
 // sha512 file is reachable. The plan lists the sha256 twin, and the image
 // pulls completely without it.
 func TestPlanPrunesSha256TwinOfAliasDigest(t *testing.T) {
-	for _, lc := range layoutCases {
-		t.Run(string(lc.layout), func(t *testing.T) {
-			dir := t.TempDir()
-			baseUrl, stop := startServer(t, dir, lc.layout, false)
+	for _, lc := range storeCases {
+		t.Run(lc.name(), func(t *testing.T) {
+			st := lc.newStore(t)
+			baseUrl, stop := startServer(t, st, lc.layout, false)
 			a := pushAliasImage(t, baseUrl)
 
 			stop()
 
 			temp := lc.blobPath(a.layerSha512) + tempSuffix
-			writeFile(t, dir, temp, a.layer[:4])
+			writeFile(t, st, temp, a.layer[:4])
 
-			inner := newDriver(t, dir)
+			inner := st.open(t)
 
 			plan, err := prune.NewPlan(t.Context(), inner, lc.layout)
 			if err != nil {
@@ -52,7 +50,7 @@ func TestPlanPrunesSha256TwinOfAliasDigest(t *testing.T) {
 				t.Fatalf("Apply: %v", err)
 			}
 
-			baseUrl, _ = startServer(t, dir, lc.layout, false)
+			baseUrl, _ = startServer(t, st, lc.layout, false)
 
 			resp, body := registrytest.GetManifest(t, baseUrl, ubuntu, "alias")
 			if resp.StatusCode != http.StatusOK || !bytes.Equal(body, a.manifest) {
@@ -83,30 +81,28 @@ func TestPlanPrunesSha256TwinOfAliasDigest(t *testing.T) {
 // layer the manifest names, so NewPlan fails and tells to push again, which
 // mends the store.
 func TestPlanRefusesMissingAliasDigest(t *testing.T) {
-	for _, lc := range layoutCases {
-		t.Run(string(lc.layout), func(t *testing.T) {
-			dir := t.TempDir()
-			baseUrl, stop := startServer(t, dir, lc.layout, false)
+	for _, lc := range storeCases {
+		t.Run(lc.name(), func(t *testing.T) {
+			st := lc.newStore(t)
+			baseUrl, stop := startServer(t, st, lc.layout, false)
 			a := pushAliasImage(t, baseUrl)
 
 			stop()
 
-			if err := os.Remove(filepath.Join(dir, lc.blobPath(a.layerSha512))); err != nil {
-				t.Fatalf("remove the sha512 pool file: %v", err)
-			}
+			removeFile(t, st, lc.blobPath(a.layerSha512))
 
-			plan, err := prune.NewPlan(t.Context(), newDriver(t, dir), lc.layout)
+			plan, err := prune.NewPlan(t.Context(), st.open(t), lc.layout)
 			if err == nil || !strings.Contains(err.Error(), a.layerSha512) ||
 				!strings.Contains(err.Error(), "push") {
 				t.Errorf("NewPlan = %+v, %v, want an error naming %s and a push", plan, err,
 					a.layerSha512)
 			}
 
-			baseUrl, stop = startServer(t, dir, lc.layout, true)
+			baseUrl, stop = startServer(t, st, lc.layout, true)
 			registrytest.PushBlobAs(t, baseUrl, ubuntu, a.layerSha512, a.layer)
 			stop()
 
-			if _, err := prune.NewPlan(t.Context(), newDriver(t, dir), lc.layout); err != nil {
+			if _, err := prune.NewPlan(t.Context(), st.open(t), lc.layout); err != nil {
 				t.Errorf("NewPlan after the push again: %v", err)
 			}
 		})

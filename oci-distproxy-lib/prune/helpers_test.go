@@ -3,19 +3,11 @@ package prune_test
 import (
 	"bytes"
 	"context"
-	"io/fs"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
-	"github.com/ngicks/go-fsys-helper/vroot"
-	"github.com/ngicks/go-fsys-helper/vroot/osfs"
-
-	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrytest"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
@@ -55,28 +47,17 @@ func hexOf(dgst string) string {
 	return hex
 }
 
-func newDriver(t *testing.T, dir string) storagedriver.StorageDriver {
-	t.Helper()
-
-	fsys, err := osfs.NewFs(dir)
-	if err != nil {
-		t.Fatalf("osfs.NewFs: %v", err)
-	}
-
-	return vrootdriver.New(vroot.Widen(fsys))
-}
-
-// startServer serves the store in dir the way the command does. The
-// returned function stops the server, which prune requires before it runs.
+// startServer serves st the way the command does. The returned function
+// stops the server, which prune requires before it runs.
 func startServer(
 	t *testing.T,
-	dir string,
+	st store,
 	layout exportlayout.Layout,
 	writeOnce bool,
 ) (string, func()) {
 	t.Helper()
 
-	exp, warnings, err := exportlayout.New(t.Context(), newDriver(t, dir), layout)
+	exp, warnings, err := exportlayout.New(t.Context(), st.open(t), layout)
 	if err != nil {
 		t.Fatalf("exportlayout.New: %v", err)
 	}
@@ -201,57 +182,4 @@ func sortedItems(items ...prune.Item) []prune.Item {
 
 func item(path string, content []byte) prune.Item {
 	return prune.Item{Path: path, Size: int64(len(content))}
-}
-
-// writeFile writes content at the slash-separated path p of the store in
-// dir.
-func writeFile(t *testing.T, dir, p string, content []byte) {
-	t.Helper()
-
-	name := filepath.Join(dir, filepath.FromSlash(p))
-	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(name, content, 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// snapshot returns the content of every file of the store in dir, and an
-// empty value for every directory.
-func snapshot(t *testing.T, dir string) map[string]string {
-	t.Helper()
-
-	out := map[string]string{}
-
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-
-		if d.IsDir() {
-			out[filepath.ToSlash(rel)+"/"] = ""
-			return nil
-		}
-
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-
-		out[filepath.ToSlash(rel)] = string(b)
-
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk %s: %v", dir, err)
-	}
-
-	return out
 }

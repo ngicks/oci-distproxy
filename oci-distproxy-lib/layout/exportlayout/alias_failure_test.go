@@ -5,7 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
-	"path/filepath"
+	"path"
+	"strings"
 	"sync"
 	"testing"
 
@@ -19,29 +20,29 @@ func TestAliasCopyFailureLeavesNoFile(t *testing.T) {
 	for _, c := range aliasCases {
 		for _, step := range []string{"write", "move"} {
 			t.Run(string(c.layout)+"/"+step, func(t *testing.T) {
-				dir := t.TempDir()
-				inner := &failingCopy{StorageDriver: newOsDriver(t, dir)}
-				d := newExport(t, inner, c.layout, io.Discard)
-				content := bytes.Repeat([]byte("large layer "), 100_000)
-				canonical, alias := digest.FromBytes(content), digest.SHA512.FromBytes(content)
+				forEachStore(t, func(t *testing.T, st store) {
+					inner := &failingCopy{StorageDriver: st.open(t)}
+					d := newExport(t, inner, c.layout, io.Discard)
+					content := bytes.Repeat([]byte("large layer "), 100_000)
+					canonical, alias := digest.FromBytes(content), digest.SHA512.FromBytes(content)
 
-				putPool(t, d, content)
-				inner.fail(step)
+					putPool(t, d, content)
+					inner.fail(step)
 
-				err := d.PutContent(t.Context(), layerLink(alias), []byte(canonical))
-				if !errors.Is(err, errInjected) {
-					t.Errorf("PutContent: %v, want the injected error", err)
-				}
+					err := d.PutContent(t.Context(), layerLink(alias), []byte(canonical))
+					if !errors.Is(err, errInjected) {
+						t.Errorf("PutContent: %v, want the injected error", err)
+					}
 
-				aliasFile := filepath.Join(dir, c.poolFile(alias))
-				assertNoFile(t, aliasFile)
+					aliasFile := c.poolFile(alias)
+					for _, e := range storeEntries(t, st, path.Dir(aliasFile)) {
+						if strings.HasPrefix(e, path.Base(aliasFile)) {
+							t.Errorf("file left: %s", e)
+						}
+					}
 
-				matches, _ := filepath.Glob(aliasFile + ".*")
-				if len(matches) > 0 {
-					t.Errorf("temporary files left: %v", matches)
-				}
-
-				assertLinkMissing(t, d, layerLink(alias))
+					assertLinkMissing(t, d, layerLink(alias))
+				})
 			})
 		}
 	}

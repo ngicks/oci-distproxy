@@ -15,20 +15,20 @@ import (
 )
 
 func TestApplyRefusalWrapsErrRefused(t *testing.T) {
-	for _, c := range layoutCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
-			writeFile(t, dir, "refset.json", []byte("{}"))
-			before := snapshot(t, dir)
+	for _, c := range storeCases {
+		t.Run(c.name(), func(t *testing.T) {
+			st := c.newStore(t)
+			writeFile(t, st, "refset.json", []byte("{}"))
+			before := snapshot(t, st)
 
 			plan := prune.Plan{Blobs: []prune.Item{{Path: "/refset.json"}}}
 
-			err := prune.Apply(t.Context(), newDriver(t, dir), plan)
+			err := prune.Apply(t.Context(), st.open(t), plan)
 			if !errors.Is(err, prune.ErrRefused) {
 				t.Errorf("Apply = %v, want an error wrapping ErrRefused", err)
 			}
 
-			if !maps.Equal(snapshot(t, dir), before) {
+			if !maps.Equal(snapshot(t, st), before) {
 				t.Error("the refused Apply changed the store")
 			}
 		})
@@ -36,14 +36,14 @@ func TestApplyRefusalWrapsErrRefused(t *testing.T) {
 }
 
 func TestApplyDeleteFailureIsNoRefusal(t *testing.T) {
-	for _, c := range layoutCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+	for _, c := range storeCases {
+		t.Run(c.name(), func(t *testing.T) {
+			st := c.newStore(t)
 			blob := []byte("floating")
 			p := c.blobPath(registrytest.Digest(blob))
-			writeFile(t, dir, p, blob)
+			writeFile(t, st, p, blob)
 
-			inner := failingDeleteDriver{newDriver(t, dir)}
+			inner := failingDeleteDriver{st.open(t)}
 
 			err := prune.Apply(t.Context(), inner, prune.Plan{Blobs: []prune.Item{item(p, blob)}})
 			if err == nil || errors.Is(err, prune.ErrRefused) {
@@ -57,26 +57,32 @@ func TestApplyDeleteFailureIsNoRefusal(t *testing.T) {
 // directories finished uploads leave below .uploads even when the plan
 // lists nothing, and keeps a file below .uploads that is no upload file.
 func TestApplySweepsEmptyUploads(t *testing.T) {
-	for _, c := range layoutCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+	for _, c := range storeCases {
+		t.Run(c.name(), func(t *testing.T) {
+			st := c.newStore(t)
 
-			baseUrl, stop := startServer(t, dir, c.layout, true)
+			baseUrl, stop := startServer(t, st, c.layout, true)
 			f := pushFixture(t, baseUrl)
 
 			stop()
 
-			uploads := filepath.Join(dir, ".uploads")
-
-			entries, err := os.ReadDir(filepath.Join(uploads, ubuntu))
-			if err != nil || len(entries) != 0 {
-				t.Fatalf("after the push: %v, %v, want an empty repository directory", entries, err)
+			// A finished upload leaves its empty directories in a directory
+			// store. A bucket keeps no directory without a key below it, so
+			// the sweep has nothing to remove there.
+			if st.dir != "" {
+				entries, err := os.ReadDir(filepath.Join(st.dir, ".uploads", ubuntu))
+				if err != nil || len(entries) != 0 {
+					t.Fatalf("after the push: %v, %v, want an empty repository directory",
+						entries, err)
+				}
+			} else if exists(t, st, ".uploads") {
+				t.Fatal("after the push: .uploads exists in the bucket")
 			}
 
 			stray := ".uploads/keep/notes.txt"
-			writeFile(t, dir, stray, []byte("not an upload"))
+			writeFile(t, st, stray, []byte("not an upload"))
 
-			inner := newDriver(t, dir)
+			inner := st.open(t)
 
 			plan, err := prune.NewPlan(t.Context(), inner, c.layout)
 			if err != nil {
@@ -91,16 +97,15 @@ func TestApplySweepsEmptyUploads(t *testing.T) {
 				t.Fatalf("Apply: %v", err)
 			}
 
-			repos := filepath.Join(uploads, "docker.io")
-			if _, err := os.Stat(repos); !errors.Is(err, os.ErrNotExist) {
-				t.Errorf("upload directories after Apply: %v, want them gone", err)
+			if exists(t, st, ".uploads/docker.io") {
+				t.Error("upload directories exist after Apply, want them gone")
 			}
 
-			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(stray))); err != nil {
-				t.Errorf("stray file after Apply: %v, want it kept", err)
+			if !exists(t, st, stray) {
+				t.Error("stray file is gone after Apply, want it kept")
 			}
 
-			baseUrl, _ = startServer(t, dir, c.layout, true)
+			baseUrl, _ = startServer(t, st, c.layout, true)
 			assertServes(t, baseUrl, f)
 		})
 	}

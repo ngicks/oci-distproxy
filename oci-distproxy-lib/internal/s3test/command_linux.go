@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"testing"
 	"time"
 )
 
@@ -21,38 +20,37 @@ const (
 
 // versitygwCommand returns the program and leading arguments that run
 // versitygw, checked by running it with --version.
-func versitygwCommand(t testing.TB, dir string) []string {
-	t.Helper()
-
+func versitygwCommand(logf func(format string, args ...any), dir string) ([]string, error) {
 	goRun := []string{"go", "run", versitygwPackage}
 
 	began := time.Now()
 
 	goRunErr := preflight(dir, goRun)
 	if goRunErr == nil {
-		t.Logf(
+		logf(
 			"s3test: go run %s ready in %v",
 			versitygwPackage,
 			time.Since(began).Round(time.Millisecond),
 		)
 
-		return goRun
+		return goRun, nil
 	}
 
 	bin, err := exec.LookPath("versitygw")
 	if err != nil {
-		t.Skipf("s3test: cannot run versitygw: go run %s: %v; and no versitygw in PATH: %v",
-			versitygwPackage, goRunErr, err)
+		return nil, skipError(fmt.Sprintf(
+			"s3test: cannot run versitygw: go run %s: %v; and no versitygw in PATH: %v",
+			versitygwPackage, goRunErr, err))
 	}
 
 	if err := preflight(dir, []string{bin}); err != nil {
-		t.Skipf("s3test: cannot run versitygw: go run %s: %v; and %s: %v",
-			versitygwPackage, goRunErr, bin, err)
+		return nil, skipError(fmt.Sprintf("s3test: cannot run versitygw: go run %s: %v; and %s: %v",
+			versitygwPackage, goRunErr, bin, err))
 	}
 
-	t.Logf("s3test: go run %s failed, using %s: %v", versitygwPackage, bin, goRunErr)
+	logf("s3test: go run %s failed, using %s: %v", versitygwPackage, bin, goRunErr)
 
-	return []string{bin}
+	return []string{bin}, nil
 }
 
 func preflight(dir string, prog []string) error {

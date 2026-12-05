@@ -17,10 +17,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ngicks/go-fsys-helper/vroot"
-	"github.com/ngicks/go-fsys-helper/vroot/osfs"
+	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 
-	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
@@ -41,13 +39,6 @@ var categories = []category{
 	{"content-management", "OCI_TEST_CONTENT_MANAGEMENT"},
 }
 
-// Every layout runs every category on its own stores.
-var layouts = []exportlayout.Layout{
-	exportlayout.Registry,
-	exportlayout.ModifiedOci,
-	exportlayout.Flat,
-}
-
 // disabledSkipMarker is part of the skip message the suite gives every spec
 // of a category its environment did not enable.
 const disabledSkipMarker = "check your environment variable settings"
@@ -61,27 +52,32 @@ type category struct {
 func TestConformance(t *testing.T) {
 	bin := suiteBinary(t)
 
-	for _, layout := range layouts {
-		t.Run(string(layout), func(t *testing.T) {
-			for _, c := range categories {
-				t.Run(c.name, func(t *testing.T) {
-					runCategory(t, bin, layout, c.env)
+	for _, kind := range storeKinds {
+		t.Run(kind.name, func(t *testing.T) {
+			for _, layout := range kind.layouts {
+				t.Run(string(layout), func(t *testing.T) {
+					for _, c := range categories {
+						t.Run(c.name, func(t *testing.T) {
+							runCategory(t, bin, kind.open(t), layout, c.env)
+						})
+					}
 				})
 			}
 		})
 	}
 }
 
-func runCategory(t *testing.T, bin string, layout exportlayout.Layout, enableEnv string) {
+func runCategory(
+	t *testing.T,
+	bin string,
+	inner storagedriver.StorageDriver,
+	layout exportlayout.Layout,
+	enableEnv string,
+) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	fsys, err := osfs.NewFs(t.TempDir())
-	if err != nil {
-		t.Fatalf("osfs.NewFs: %v", err)
-	}
-
-	driver, _, err := exportlayout.New(ctx, vrootdriver.New(vroot.Widen(fsys)), layout)
+	driver, _, err := exportlayout.New(ctx, inner, layout)
 	if err != nil {
 		t.Fatalf("exportlayout.New: %v", err)
 	}

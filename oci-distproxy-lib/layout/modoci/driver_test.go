@@ -3,8 +3,6 @@ package modoci_test
 import (
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -12,11 +10,8 @@ import (
 	"testing"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
-	"github.com/ngicks/go-fsys-helper/vroot"
-	"github.com/ngicks/go-fsys-helper/vroot/osfs"
 	"github.com/opencontainers/go-digest"
 
-	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrytest"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/modoci"
@@ -27,8 +22,10 @@ const (
 	otherName = "ghcr.io/owner/app"
 )
 
-func TestBlobData(t *testing.T) {
-	d, dir := newDriver(t)
+func TestBlobData(t *testing.T) { forEachStore(t, testBlobData) }
+
+func testBlobData(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	content := []byte("blob content")
 	dgst := digest.FromBytes(content)
 	p := blobDataPath(dgst)
@@ -37,7 +34,7 @@ func TestBlobData(t *testing.T) {
 		t.Fatalf("PutContent: %v", err)
 	}
 
-	assertFile(t, dir, "blobs/sha256/"+dgst.Encoded(), string(content))
+	assertFile(t, st, "blobs/sha256/"+dgst.Encoded(), string(content))
 
 	fi, err := d.Stat(t.Context(), p)
 	if err != nil || fi.Size() != int64(len(content)) || fi.IsDir() || fi.Path() != p {
@@ -61,8 +58,10 @@ func TestBlobData(t *testing.T) {
 	}
 }
 
-func TestRefLinks(t *testing.T) {
-	d, dir := newDriver(t)
+func TestRefLinks(t *testing.T) { forEachStore(t, testRefLinks) }
+
+func testRefLinks(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	img := registrytest.NewImage(t, "ref-links")
 	dgst := digest.Digest(img.ManifestDigest)
 
@@ -92,11 +91,11 @@ func TestRefLinks(t *testing.T) {
 	desc := `{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"` +
 		dgst.String() + `","size":` + strconv.Itoa(len(img.Manifest))
 
-	assertFile(t, dir, refDir+"/oci-layout", `{"imageLayoutVersion":"1.0.0"}`)
-	assertFile(t, dir, refDir+"/index.json", `{"schemaVersion":2,`+
+	assertFile(t, st, refDir+"/oci-layout", `{"imageLayoutVersion":"1.0.0"}`)
+	assertFile(t, st, refDir+"/index.json", `{"schemaVersion":2,`+
 		`"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[`+desc+`}]}`)
-	assertFile(t, dir, tagDir+"/oci-layout", `{"imageLayoutVersion":"1.0.0"}`)
-	assertFile(t, dir, tagDir+"/index.json", `{"schemaVersion":2,`+
+	assertFile(t, st, tagDir+"/oci-layout", `{"imageLayoutVersion":"1.0.0"}`)
+	assertFile(t, st, tagDir+"/index.json", `{"schemaVersion":2,`+
 		`"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[`+desc+
 		`,"annotations":{"org.opencontainers.image.ref.name":"24.04"}}]}`)
 
@@ -120,8 +119,8 @@ func TestRefLinks(t *testing.T) {
 	}
 
 	for _, p := range []string{refDir, tagDir} {
-		if _, err := os.Stat(filepath.Join(dir, p)); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("%s after delete: %v, want not exist", p, err)
+		if exists(t, st, p) {
+			t.Errorf("%s exists after delete", p)
 		}
 	}
 
@@ -134,10 +133,12 @@ func TestRefLinks(t *testing.T) {
 
 // TestRefCommitPoint checks that a ref directory without index.json, as an
 // interrupted write leaves it, is no ref.
-func TestRefCommitPoint(t *testing.T) {
-	d, dir := newDriver(t)
+func TestRefCommitPoint(t *testing.T) { forEachStore(t, testRefCommitPoint) }
 
-	writeFile(t, dir, "refs/"+name+"/_tag/half/oci-layout", `{"imageLayoutVersion":"1.0.0"}`)
+func testRefCommitPoint(t *testing.T, st store) {
+	d := newDriverOn(t, st)
+
+	writeFile(t, st, "refs/"+name+"/_tag/half/oci-layout", `{"imageLayoutVersion":"1.0.0"}`)
 
 	link := registrypath.Path{Kind: registrypath.KindTagCurrentLink, Name: name, Tag: "half"}
 	if _, err := d.GetContent(t.Context(), link.String()); !isBareNotFound(err) {
@@ -157,8 +158,10 @@ func TestRefCommitPoint(t *testing.T) {
 
 // TestRefWithoutLayoutIsBroken checks that a ref whose index.json exists
 // without its oci-layout fails, also for callers that unwrap errors.
-func TestRefWithoutLayoutIsBroken(t *testing.T) {
-	d, dir := newDriver(t)
+func TestRefWithoutLayoutIsBroken(t *testing.T) { forEachStore(t, testRefWithoutLayoutIsBroken) }
+
+func testRefWithoutLayoutIsBroken(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	img := registrytest.NewImage(t, "broken")
 
 	putBlob(t, d, img.Manifest)
@@ -168,9 +171,7 @@ func TestRefWithoutLayoutIsBroken(t *testing.T) {
 		t.Fatalf("PutContent: %v", err)
 	}
 
-	if err := os.Remove(filepath.Join(dir, "refs", name, "_tag", "v1", "oci-layout")); err != nil {
-		t.Fatalf("remove oci-layout: %v", err)
-	}
+	removeFile(t, st, "refs/"+name+"/_tag/v1/oci-layout")
 
 	_, err := d.GetContent(t.Context(), link.String())
 	if _, notFound := errors.AsType[storagedriver.PathNotFoundError](err); err == nil || notFound {
@@ -178,8 +179,10 @@ func TestRefWithoutLayoutIsBroken(t *testing.T) {
 	}
 }
 
-func TestRefUnknownLayoutVersion(t *testing.T) {
-	d, dir := newDriver(t)
+func TestRefUnknownLayoutVersion(t *testing.T) { forEachStore(t, testRefUnknownLayoutVersion) }
+
+func testRefUnknownLayoutVersion(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	img := registrytest.NewImage(t, "unknown-version")
 
 	putBlob(t, d, img.Manifest)
@@ -189,7 +192,7 @@ func TestRefUnknownLayoutVersion(t *testing.T) {
 		t.Fatalf("PutContent: %v", err)
 	}
 
-	writeFile(t, dir, "refs/"+name+"/_tag/v1/oci-layout", `{"imageLayoutVersion":"2.0.0"}`)
+	writeFile(t, st, "refs/"+name+"/_tag/v1/oci-layout", `{"imageLayoutVersion":"2.0.0"}`)
 
 	_, err := d.GetContent(t.Context(), link.String())
 	if err == nil || !strings.Contains(err.Error(), name+":v1") ||
@@ -198,8 +201,10 @@ func TestRefUnknownLayoutVersion(t *testing.T) {
 	}
 }
 
-func TestTagHistoryIsDropped(t *testing.T) {
-	d, dir := newDriver(t)
+func TestTagHistoryIsDropped(t *testing.T) { forEachStore(t, testTagHistoryIsDropped) }
+
+func testTagHistoryIsDropped(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	dgst := digest.FromString("manifest")
 	index := registrypath.Path{
 		Kind: registrypath.KindTagIndex, Name: name, Tag: "v1",
@@ -221,13 +226,15 @@ func TestTagHistoryIsDropped(t *testing.T) {
 		t.Errorf("List: %v, want a bare PathNotFoundError", err)
 	}
 
-	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+	if entries := storeEntries(t, st); len(entries) != 0 {
 		t.Errorf("store holds %v, want nothing", entries)
 	}
 }
 
-func TestUnknownPaths(t *testing.T) {
-	d, _ := newDriver(t)
+func TestUnknownPaths(t *testing.T) { forEachStore(t, testUnknownPaths) }
+
+func testUnknownPaths(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 
 	for _, p := range []string{"/elsewhere", registrypath.RepositoriesRoot + "/x/_other"} {
 		if _, err := d.GetContent(t.Context(), p); !isBareNotFound(err) {
@@ -240,31 +247,20 @@ func TestUnknownPaths(t *testing.T) {
 	}
 }
 
-func TestRedirectURL(t *testing.T) {
-	d, _ := newDriver(t)
+func TestRedirectURL(t *testing.T) { forEachStore(t, testRedirectURL) }
+
+func testRedirectURL(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 
 	if u, err := d.RedirectURL(nil, blobDataPath(digest.FromString("x"))); u != "" || err != nil {
 		t.Errorf("RedirectURL = %q, %v, want none", u, err)
 	}
 }
 
-func newDriver(t *testing.T) (storagedriver.StorageDriver, string) {
+func newDriverOn(t *testing.T, st store) storagedriver.StorageDriver {
 	t.Helper()
 
-	dir := t.TempDir()
-
-	return newDriverOn(t, dir), dir
-}
-
-func newDriverOn(t *testing.T, dir string) storagedriver.StorageDriver {
-	t.Helper()
-
-	fsys, err := osfs.NewFs(dir)
-	if err != nil {
-		t.Fatalf("osfs.NewFs: %v", err)
-	}
-
-	return modoci.New(vrootdriver.New(vroot.Widen(fsys)))
+	return modoci.New(st.open(t))
 }
 
 func putBlob(t *testing.T, d storagedriver.StorageDriver, content []byte) {
@@ -293,28 +289,6 @@ func assertLayerLink(t *testing.T, d storagedriver.StorageDriver, link string, w
 	got, err := d.GetContent(t.Context(), link)
 	if err != nil || string(got) != want.String() {
 		t.Errorf("GetContent %s = %q, %v, want %q", link, got, err, want)
-	}
-}
-
-func assertFile(t *testing.T, dir, rel, want string) {
-	t.Helper()
-
-	got, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
-	if err != nil || string(got) != want {
-		t.Errorf("%s = %q, %v, want %q", rel, got, err, want)
-	}
-}
-
-func writeFile(t *testing.T, dir, rel, content string) {
-	t.Helper()
-
-	p := filepath.Join(dir, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-
-	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", rel, err)
 	}
 }
 

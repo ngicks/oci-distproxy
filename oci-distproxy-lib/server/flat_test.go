@@ -29,8 +29,11 @@ func newFlatConfig(t *testing.T, dir string, writeOnce bool) server.Config {
 }
 
 func TestFlatGolden(t *testing.T) {
-	dir := t.TempDir()
-	baseUrl := startServerWith(t, newFlatConfig(t, dir, false))
+	forEachKind(t, []storeKind{dirKind, s3Kind}, testFlatGolden)
+}
+
+func testFlatGolden(t *testing.T, st testStore) {
+	baseUrl := startServerWith(t, newExportConfigOn(t, st.inner(t), exportlayout.Flat, false))
 	g := pushGolden(t, baseUrl)
 
 	wantFiles := []string{"refset.json"}
@@ -57,7 +60,8 @@ func TestFlatGolden(t *testing.T) {
 	addBlob(g.sbom.Layer)
 	addRef(registrytest.MediaTypeImageManifest, g.sbom.Manifest)
 
-	files := storeFiles(t, dir)
+	files := st.files(t)
+	assertBucketHoldsOnlyStore(t, st)
 
 	// The platform images share their layer.
 	slices.Sort(wantFiles)

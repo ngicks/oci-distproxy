@@ -1,10 +1,7 @@
 package flat_test
 
 import (
-	"errors"
-	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,8 +14,10 @@ import (
 
 // TestReferrersThroughStore runs the referrers index of registrylayout.Store
 // on the driver, which is how the server composes them.
-func TestReferrersThroughStore(t *testing.T) {
-	d, dir := newDriver(t)
+func TestReferrersThroughStore(t *testing.T) { forEachStore(t, testReferrersThroughStore) }
+
+func testReferrersThroughStore(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	store := registrylayout.New(d)
 
 	subject := digest.FromString("subject")
@@ -41,13 +40,13 @@ func TestReferrersThroughStore(t *testing.T) {
   }
 }
 `
-	if got := readFile(t, dir, "refset.json"); !strings.HasSuffix(got, want) {
+	if got := readFile(t, st, "refset.json"); !strings.HasSuffix(got, want) {
 		t.Errorf("refset.json:\n%s\nwant it to end with\n%s", got, want)
 	}
 
 	assertReferrers(t, store, name, subject, sha256Ref, sha512Ref)
 	assertReferrers(t, store, otherName, subject)
-	assertReferrers(t, registrylayout.New(newDriverOn(t, dir)), name, subject, sha256Ref, sha512Ref)
+	assertReferrers(t, registrylayout.New(newDriverOn(t, st)), name, subject, sha256Ref, sha512Ref)
 
 	for _, r := range []digest.Digest{sha512Ref, sha512Ref} {
 		if err := store.RemoveReferrer(t.Context(), name, subject, r); err != nil {
@@ -63,7 +62,7 @@ func TestReferrersThroughStore(t *testing.T) {
 
 	assertReferrers(t, store, name, subject)
 
-	if got := readFile(t, dir, "refset.json"); got != "{\n  \"refs\": {}\n}\n" {
+	if got := readFile(t, st, "refset.json"); got != "{\n  \"refs\": {}\n}\n" {
 		t.Errorf("refset.json after the last remove = %q, want no referrers key", got)
 	}
 }
@@ -89,8 +88,10 @@ func assertReferrers(
 	}
 }
 
-func TestLayerLinkDeleteMarks(t *testing.T) {
-	d, dir := newDriver(t)
+func TestLayerLinkDeleteMarks(t *testing.T) { forEachStore(t, testLayerLinkDeleteMarks) }
+
+func testLayerLinkDeleteMarks(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	content := []byte("layer")
 	dgst := digest.FromBytes(content)
 
@@ -113,7 +114,7 @@ func TestLayerLinkDeleteMarks(t *testing.T) {
 		t.Errorf("GetContent %s = %q, %v", linkB, got, err)
 	}
 
-	if got := readFile(t, dir, "sha256_"+dgst.Encoded()); got != string(content) {
+	if got := readFile(t, st, "sha256_"+dgst.Encoded()); got != string(content) {
 		t.Errorf("pool file after delete = %q", got)
 	}
 
@@ -126,8 +127,10 @@ func TestLayerLinkDeleteMarks(t *testing.T) {
 	}
 }
 
-func TestUploads(t *testing.T) {
-	d, dir := newDriver(t)
+func TestUploads(t *testing.T) { forEachStore(t, testUploads) }
+
+func testUploads(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	content := []byte("uploaded blob")
 	dgst := digest.FromBytes(content)
 	upload := registrypath.Path{Kind: registrypath.KindUpload, Name: name, UploadId: "id"}
@@ -151,7 +154,7 @@ func TestUploads(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	if got := readFile(t, dir, ".uploads/"+name+"/id/data"); got != string(content) {
+	if got := readFile(t, st, ".uploads/"+name+"/id/data"); got != string(content) {
 		t.Errorf("upload data = %q", got)
 	}
 
@@ -171,7 +174,7 @@ func TestUploads(t *testing.T) {
 		t.Fatalf("Move: %v", err)
 	}
 
-	if got := readFile(t, dir, "sha256_"+dgst.Encoded()); got != string(content) {
+	if got := readFile(t, st, "sha256_"+dgst.Encoded()); got != string(content) {
 		t.Errorf("pool file = %q", got)
 	}
 
@@ -179,8 +182,7 @@ func TestUploads(t *testing.T) {
 		t.Fatalf("Delete upload: %v", err)
 	}
 
-	_, err = os.Stat(filepath.Join(dir, ".uploads", name, "id"))
-	if !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("upload directory after delete: %v, want not exist", err)
+	if exists(t, st, ".uploads/"+name+"/id") {
+		t.Error("upload directory exists after delete")
 	}
 }

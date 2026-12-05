@@ -1,10 +1,6 @@
 package modoci_test
 
 import (
-	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -16,8 +12,10 @@ import (
 
 // TestReferrersThroughStore runs the referrers index of registrylayout.Store
 // on the driver, which is how the server composes them.
-func TestReferrersThroughStore(t *testing.T) {
-	d, dir := newDriver(t)
+func TestReferrersThroughStore(t *testing.T) { forEachStore(t, testReferrersThroughStore) }
+
+func testReferrersThroughStore(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	store := registrylayout.New(d)
 
 	subjectImg := registrytest.NewImage(t, "subject")
@@ -32,8 +30,8 @@ func TestReferrersThroughStore(t *testing.T) {
 	}
 
 	subjectDir := "refs/" + name + "/_referrers/" + subject.Encoded()
-	assertFile(t, dir, subjectDir+"/"+sha256Ref.Encoded(), sha256Ref.String())
-	assertFile(t, dir, subjectDir+"/sha512_"+sha512Ref.Encoded(), sha512Ref.String())
+	assertFile(t, st, subjectDir+"/"+sha256Ref.Encoded(), sha256Ref.String())
+	assertFile(t, st, subjectDir+"/sha512_"+sha512Ref.Encoded(), sha512Ref.String())
 
 	got, err := store.Referrers(t.Context(), name, subject)
 	if err != nil {
@@ -54,10 +52,8 @@ func TestReferrersThroughStore(t *testing.T) {
 		t.Fatalf("RemoveReferrer: %v", err)
 	}
 
-	if _, err := os.Stat(
-		filepath.Join(dir, subjectDir, "sha512_"+sha512Ref.Encoded()),
-	); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("removed referrer file: %v, want not exist", err)
+	if p := subjectDir + "/sha512_" + sha512Ref.Encoded(); exists(t, st, p) {
+		t.Errorf("removed referrer file %s exists", p)
 	}
 
 	got, err = store.Referrers(t.Context(), name, subject)

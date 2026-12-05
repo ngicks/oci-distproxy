@@ -10,11 +10,17 @@ import (
 	"testing"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrytest"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 )
 
 func TestModociGolden(t *testing.T) {
-	dir := t.TempDir()
-	baseUrl := startServerWith(t, newModociConfig(t, dir, false))
+	forEachKind(t, []storeKind{dirKind, s3Kind}, testModociGolden)
+}
+
+func testModociGolden(t *testing.T, st testStore) {
+	baseUrl := startServerWith(
+		t, newExportConfigOn(t, st.inner(t), exportlayout.ModifiedOci, false),
+	)
 	g := pushGolden(t, baseUrl)
 
 	want := map[string]string{}
@@ -53,7 +59,8 @@ func TestModociGolden(t *testing.T) {
 	want[refs+"/_referrers/"+encoded(g.index.ManifestDigest)+"/"+encoded(g.sbom.ManifestDigest)] =
 		g.sbom.ManifestDigest
 
-	got := storeFiles(t, dir)
+	got := st.files(t)
+	assertBucketHoldsOnlyStore(t, st)
 
 	for _, p := range slices.Sorted(maps.Keys(got)) {
 		if _, ok := want[p]; !ok {

@@ -49,37 +49,68 @@ func pushGolden(t *testing.T, baseUrl string) goldenPush {
 	return goldenPush{index: idx, sbom: sbom}
 }
 
-// exportCase is an export layout and what the tests need to know of its
-// files.
+// exportCase is an export layout on a kind of store and what the tests
+// need to know of its files.
 type exportCase struct {
-	layout exportlayout.Layout
+	name     string
+	layout   exportlayout.Layout
+	newStore func(t *testing.T) testStore
 	// blobFile returns the slash-separated path of the pool blob of a digest
 	// of any algorithm in the store.
 	blobFile func(dgst string) string
 	// keepsEmptiedTags tells whether the tags list of a repository whose
 	// last tag was deleted answers 200 with no tags. The other answer is 404,
-	// as for a repository that never had a tag. The modified-oci layout
-	// keeps the emptied _tag directory, and the flat layout keeps no
-	// directory.
+	// as for a repository that never had a tag. The modified-oci layout in a
+	// directory keeps the emptied _tag directory. A bucket keeps no
+	// directory without a key below it, and the flat layout keeps no
+	// directory at all.
 	keepsEmptiedTags bool
 }
 
+func modociBlobFile(dgst string) string {
+	return "blobs/" + strings.Replace(dgst, ":", "/", 1)
+}
+
+func flatBlobFile(dgst string) string { return strings.Replace(dgst, ":", "_", 1) }
+
 var exportCases = []exportCase{
 	{
-		layout: exportlayout.ModifiedOci,
-		blobFile: func(dgst string) string {
-			return "blobs/" + strings.Replace(dgst, ":", "/", 1)
-		},
+		name:             "modified-oci",
+		layout:           exportlayout.ModifiedOci,
+		newStore:         newDirStore,
+		blobFile:         modociBlobFile,
 		keepsEmptiedTags: true,
 	},
+	{name: "flat", layout: exportlayout.Flat, newStore: newDirStore, blobFile: flatBlobFile},
+	// The directory of this row is the directory the file server serves,
+	// so the tests that inspect the store files inspect what the file
+	// server holds.
 	{
+		name:     "flat-over-http",
 		layout:   exportlayout.Flat,
-		blobFile: func(dgst string) string { return strings.Replace(dgst, ":", "_", 1) },
+		newStore: newFileServerStore,
+		blobFile: flatBlobFile,
 	},
 	{
-		layout:   flatOverHttp,
-		blobFile: func(dgst string) string { return strings.Replace(dgst, ":", "_", 1) },
+		name:     "modified-oci-on-s3",
+		layout:   exportlayout.ModifiedOci,
+		newStore: newS3Store,
+		blobFile: modociBlobFile,
 	},
+	{name: "flat-on-s3", layout: exportlayout.Flat, newStore: newS3Store, blobFile: flatBlobFile},
+}
+
+// config composes the server on the layout of c over st the way the
+// command does.
+func (c exportCase) config(
+	t *testing.T,
+	st testStore,
+	writeOnce bool,
+	opts ...exportlayout.Option,
+) server.Config {
+	t.Helper()
+
+	return newExportConfigOn(t, st.inner(t), c.layout, writeOnce, opts...)
 }
 
 // newExportConfig composes the server on an export layout of dir the way
@@ -92,11 +123,6 @@ func newExportConfig(
 	opts ...exportlayout.Option,
 ) server.Config {
 	t.Helper()
-
-	if layout == flatOverHttp {
-		inner, _ := newStagedStore(t, dir)
-		return newExportConfigOn(t, inner, exportlayout.Flat, writeOnce, opts...)
-	}
 
 	return newExportConfigOn(t, newDriver(t, dir), layout, writeOnce, opts...)
 }

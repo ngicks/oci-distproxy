@@ -18,28 +18,6 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
 )
 
-// flatOverHttp names the row of exportCases that stores the flat layout on
-// a file server over HTTP. The directory a test passes is the directory the
-// file server serves, so the tests that inspect the store files inspect
-// what the file server holds. Each config gets a fresh empty stage
-// directory, the way each run of the command does.
-const flatOverHttp exportlayout.Layout = "flat-over-http"
-
-// newStagedStore composes the staged driver on a file server over dir the
-// way the command does for a writable flat store over HTTP.
-func newStagedStore(
-	t *testing.T,
-	dir string,
-	opts ...fileservertest.Option,
-) (storagedriver.StorageDriver, *fileservertest.Server) {
-	t.Helper()
-
-	files := fileservertest.Start(t, dir, opts...)
-	inner, _ := stagedOn(t, files)
-
-	return inner, files
-}
-
 // stagedOn returns the staged driver on a new stage directory in front of
 // files, and the stage directory.
 func stagedOn(t *testing.T, files *fileservertest.Server) (storagedriver.StorageDriver, string) {

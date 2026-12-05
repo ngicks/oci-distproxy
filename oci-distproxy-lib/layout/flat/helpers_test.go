@@ -3,19 +3,14 @@ package flat_test
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
-	"github.com/ngicks/go-fsys-helper/vroot"
-	"github.com/ngicks/go-fsys-helper/vroot/osfs"
 	"github.com/opencontainers/go-digest"
 
-	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/flat"
 )
@@ -165,31 +160,12 @@ func (d *failingWrites) Delete(ctx context.Context, p string) error {
 	return d.StorageDriver.Delete(ctx, p)
 }
 
-func newInner(t *testing.T, dir string) storagedriver.StorageDriver {
+// newDriverOn builds the driver on st behind an inner driver that refuses
+// listings outside the upload directory.
+func newDriverOn(t *testing.T, st store) storagedriver.StorageDriver {
 	t.Helper()
 
-	fsys, err := osfs.NewFs(dir)
-	if err != nil {
-		t.Fatalf("osfs.NewFs: %v", err)
-	}
-
-	return vrootdriver.New(vroot.Widen(fsys))
-}
-
-// newDriver builds the driver on a fresh store behind an inner driver that
-// refuses listings outside the upload directory.
-func newDriver(t *testing.T) (storagedriver.StorageDriver, string) {
-	t.Helper()
-
-	dir := t.TempDir()
-
-	return newDriverOn(t, dir), dir
-}
-
-func newDriverOn(t *testing.T, dir string) storagedriver.StorageDriver {
-	t.Helper()
-
-	inner := &noListing{StorageDriver: newInner(t, dir)}
+	inner := &noListing{StorageDriver: st.open(t)}
 	t.Cleanup(func() { inner.assertNoListing(t) })
 
 	return mustNew(t, inner)
@@ -244,41 +220,6 @@ func revisionLink(repo string, dgst digest.Digest) registrypath.Path {
 
 func layerLink(repo string, dgst digest.Digest) string {
 	return registrypath.Path{Kind: registrypath.KindLayerLink, Name: repo, Digest: dgst}.String()
-}
-
-func readFile(t *testing.T, dir, rel string) string {
-	t.Helper()
-
-	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
-	if err != nil {
-		t.Fatalf("read %s: %v", rel, err)
-	}
-
-	return string(b)
-}
-
-func writeFile(t *testing.T, dir, rel, content string) {
-	t.Helper()
-
-	if err := os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", rel, err)
-	}
-}
-
-func storeEntries(t *testing.T, dir string) []string {
-	t.Helper()
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("read store: %v", err)
-	}
-
-	var out []string
-	for _, e := range entries {
-		out = append(out, e.Name())
-	}
-
-	return out
 }
 
 // isBareNotFound matches the way the registry tests for a missing path: a

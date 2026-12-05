@@ -43,11 +43,10 @@ func TestNewRefusesBrokenStore(t *testing.T) {
 			[]string{"refset.json", name},
 		},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			writeFile(t, dir, "refset.json", tc.refset)
+		forEachStore(t, func(t *testing.T, st store) {
+			writeFile(t, st, "refset.json", tc.refset)
 
-			_, _, err := flat.New(t.Context(), newInner(t, dir))
+			_, _, err := flat.New(t.Context(), st.open(t))
 			if err == nil {
 				t.Fatal("New: want an error")
 			}
@@ -61,11 +60,12 @@ func TestNewRefusesBrokenStore(t *testing.T) {
 	}
 }
 
-func TestUnknownKeyIsKept(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, dir, "refset.json", `{"refs":{},"future":{"a":1}}`)
+func TestUnknownKeyIsKept(t *testing.T) { forEachStore(t, testUnknownKeyIsKept) }
 
-	d, warnings, err := flat.New(t.Context(), newInner(t, dir))
+func testUnknownKeyIsKept(t *testing.T, st store) {
+	writeFile(t, st, "refset.json", `{"refs":{},"future":{"a":1}}`)
+
+	d, warnings, err := flat.New(t.Context(), st.open(t))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestUnknownKeyIsKept(t *testing.T) {
 	putLink(t, d, tagLink(name, "v1"), digest.Digest(img.ManifestDigest))
 
 	var set ocidir.RefSet
-	if err := json.Unmarshal([]byte(readFile(t, dir, "refset.json")), &set); err != nil {
+	if err := json.Unmarshal([]byte(readFile(t, st, "refset.json")), &set); err != nil {
 		t.Fatalf("decode refset.json: %v", err)
 	}
 
@@ -91,9 +91,10 @@ func TestUnknownKeyIsKept(t *testing.T) {
 
 // TestWriteSkipsUnchangedSet checks that a change that leaves the set as it
 // is does not rewrite refset.json.
-func TestWriteSkipsUnchangedSet(t *testing.T) {
-	dir := t.TempDir()
-	inner := &failingWrites{StorageDriver: newInner(t, dir)}
+func TestWriteSkipsUnchangedSet(t *testing.T) { forEachStore(t, testWriteSkipsUnchangedSet) }
+
+func testWriteSkipsUnchangedSet(t *testing.T, st store) {
+	inner := &failingWrites{StorageDriver: st.open(t)}
 	d := mustNew(t, inner)
 	img := registrytest.NewImage(t, "unchanged")
 	dgst := digest.Digest(img.ManifestDigest)
@@ -112,9 +113,10 @@ func TestWriteSkipsUnchangedSet(t *testing.T) {
 
 // TestFailedWriteKeepsState checks that a change whose write fails takes no
 // effect, also not in memory.
-func TestFailedWriteKeepsState(t *testing.T) {
-	dir := t.TempDir()
-	inner := &failingWrites{StorageDriver: newInner(t, dir)}
+func TestFailedWriteKeepsState(t *testing.T) { forEachStore(t, testFailedWriteKeepsState) }
+
+func testFailedWriteKeepsState(t *testing.T, st store) {
+	inner := &failingWrites{StorageDriver: st.open(t)}
 	d := mustNew(t, inner)
 	img := registrytest.NewImage(t, "failing")
 	link := tagLink(name, "v1")
@@ -143,14 +145,15 @@ func TestFailedWriteKeepsState(t *testing.T) {
 
 // TestReadOnlyInner checks that a store behind an inner driver that refuses
 // every write serves its reads, and that every write reports the refusal.
-func TestReadOnlyInner(t *testing.T) {
-	dir := t.TempDir()
+func TestReadOnlyInner(t *testing.T) { forEachStore(t, testReadOnlyInner) }
+
+func testReadOnlyInner(t *testing.T, st store) {
 	img := registrytest.NewImage(t, "read-only")
 	dgst := digest.Digest(img.ManifestDigest)
 
 	referrer := digest.FromString("referrer")
 
-	writer := newDriverOn(t, dir)
+	writer := newDriverOn(t, st)
 	putBlob(t, writer, img.Manifest)
 	putLink(t, writer, tagLink(name, "v1"), dgst)
 
@@ -159,7 +162,7 @@ func TestReadOnlyInner(t *testing.T) {
 		t.Fatalf("AddReferrer: %v", err)
 	}
 
-	inner := &failingWrites{StorageDriver: &noListing{StorageDriver: newInner(t, dir)}}
+	inner := &failingWrites{StorageDriver: &noListing{StorageDriver: st.open(t)}}
 	inner.setFail(true)
 	d := mustNew(t, inner)
 
@@ -213,8 +216,10 @@ func TestReadOnlyInner(t *testing.T) {
 	}
 }
 
-func TestConcurrentRefWrites(t *testing.T) {
-	d, dir := newDriver(t)
+func TestConcurrentRefWrites(t *testing.T) { forEachStore(t, testConcurrentRefWrites) }
+
+func testConcurrentRefWrites(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 
 	const n = 16
 
@@ -239,7 +244,7 @@ func TestConcurrentRefWrites(t *testing.T) {
 	}
 
 	var set ocidir.RefSet
-	if err := json.Unmarshal([]byte(readFile(t, dir, "refset.json")), &set); err != nil {
+	if err := json.Unmarshal([]byte(readFile(t, st, "refset.json")), &set); err != nil {
 		t.Fatalf("decode refset.json: %v", err)
 	}
 

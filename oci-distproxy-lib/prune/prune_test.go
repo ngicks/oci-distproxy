@@ -2,10 +2,7 @@ package prune_test
 
 import (
 	"bytes"
-	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,33 +14,33 @@ import (
 )
 
 func TestNewPlanCleanStore(t *testing.T) {
-	for _, c := range layoutCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+	for _, c := range storeCases {
+		t.Run(c.name(), func(t *testing.T) {
+			st := c.newStore(t)
 
-			baseUrl, stop := startServer(t, dir, c.layout, true)
+			baseUrl, stop := startServer(t, st, c.layout, true)
 			pushFixture(t, baseUrl)
 			stop()
 
-			assertPlan(t, dir, c.layout, prune.Plan{})
+			assertPlan(t, st, c.layout, prune.Plan{})
 		})
 	}
 }
 
 func TestNewPlanEmptyStore(t *testing.T) {
-	for _, c := range layoutCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			assertPlan(t, t.TempDir(), c.layout, prune.Plan{})
+	for _, c := range storeCases {
+		t.Run(c.name(), func(t *testing.T) {
+			assertPlan(t, c.newStore(t), c.layout, prune.Plan{})
 		})
 	}
 }
 
 func TestNewPlanInterruptedPush(t *testing.T) {
-	for _, c := range layoutCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+	for _, c := range storeCases {
+		t.Run(c.name(), func(t *testing.T) {
+			st := c.newStore(t)
 
-			baseUrl, stop := startServer(t, dir, c.layout, true)
+			baseUrl, stop := startServer(t, st, c.layout, true)
 			f := pushFixture(t, baseUrl)
 
 			// The third image shares its layer with the fixture, so only its
@@ -61,7 +58,7 @@ func TestNewPlanInterruptedPush(t *testing.T) {
 				t.Fatal("the third image does not share the layer of the fixture")
 			}
 
-			assertPlan(t, dir, c.layout, prune.Plan{Blobs: sortedItems(
+			assertPlan(t, st, c.layout, prune.Plan{Blobs: sortedItems(
 				item(c.blobPath(registrytest.Digest(third.Config)), third.Config),
 				item(c.blobPath(registrytest.Digest(other.Config)), other.Config),
 				item(c.blobPath(registrytest.Digest(other.Layer)), other.Layer),
@@ -71,11 +68,11 @@ func TestNewPlanInterruptedPush(t *testing.T) {
 }
 
 func TestNewPlanAfterDelete(t *testing.T) {
-	for _, c := range layoutCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+	for _, c := range storeCases {
+		t.Run(c.name(), func(t *testing.T) {
+			st := c.newStore(t)
 
-			baseUrl, stop := startServer(t, dir, c.layout, false)
+			baseUrl, stop := startServer(t, st, c.layout, false)
 			pushFixture(t, baseUrl)
 
 			gone := registrytest.NewPlatformImage(t, "deleted", "amd64")
@@ -92,7 +89,7 @@ func TestNewPlanAfterDelete(t *testing.T) {
 
 			stop()
 
-			assertPlan(t, dir, c.layout, prune.Plan{Blobs: sortedItems(
+			assertPlan(t, st, c.layout, prune.Plan{Blobs: sortedItems(
 				item(c.blobPath(gone.ManifestDigest), gone.Manifest),
 				item(c.blobPath(registrytest.Digest(gone.Config)), gone.Config),
 			)})
@@ -101,11 +98,11 @@ func TestNewPlanAfterDelete(t *testing.T) {
 }
 
 func TestApply(t *testing.T) {
-	for _, c := range layoutCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+	for _, c := range storeCases {
+		t.Run(c.name(), func(t *testing.T) {
+			st := c.newStore(t)
 
-			baseUrl, stop := startServer(t, dir, c.layout, true)
+			baseUrl, stop := startServer(t, st, c.layout, true)
 			f := pushFixture(t, baseUrl)
 
 			floating := registrytest.NewImage(t, "floating")
@@ -114,30 +111,30 @@ func TestApply(t *testing.T) {
 			stop()
 
 			planted := []byte("planted")
-			writeFile(t, dir, ".uploads/x/y/data", planted)
+			writeFile(t, st, ".uploads/x/y/data", planted)
 
 			poolTemp := c.blobPath(f.solo.ManifestDigest) + tempSuffix
-			writeFile(t, dir, poolTemp, planted)
+			writeFile(t, st, poolTemp, planted)
 
 			want := []prune.Item{item(poolTemp, planted)}
 
 			switch c.layout {
 			case exportlayout.Flat:
 				p := "/refset.json" + tempSuffix
-				writeFile(t, dir, p, planted)
+				writeFile(t, st, p, planted)
 				want = append(want, item(p, planted))
 			case exportlayout.ModifiedOci:
 				p := "/refs/" + ubuntu + "/_tag/24.04/index.json" + tempSuffix
-				writeFile(t, dir, p, planted)
+				writeFile(t, st, p, planted)
 
 				layout := []byte(`{"imageLayoutVersion":"1.0.0"}`)
 				uncommitted := "/refs/" + ubuntu + "/_tag/uncommitted/oci-layout"
-				writeFile(t, dir, uncommitted, layout)
+				writeFile(t, st, uncommitted, layout)
 
 				want = append(want, item(p, planted), item(uncommitted, layout))
 			}
 
-			inner := newDriver(t, dir)
+			inner := st.open(t)
 
 			plan, err := prune.NewPlan(t.Context(), inner, c.layout)
 			if err != nil {
@@ -155,32 +152,31 @@ func TestApply(t *testing.T) {
 				t.Errorf("Temporary = %v, want %v", plan.Temporary, want)
 			}
 
-			assertUploads(t, plan.Uploads, planted)
+			assertUploads(t, st, plan.Uploads, planted)
 
 			if err := prune.Apply(t.Context(), inner, plan); err != nil {
 				t.Fatalf("Apply: %v", err)
 			}
 
 			for _, it := range slices.Concat(plan.Blobs, plan.Uploads, plan.Temporary) {
-				if _, err := os.Stat(filepath.Join(dir, it.Path)); !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("%s after Apply: %v, want it gone", it.Path, err)
+				if exists(t, st, it.Path) {
+					t.Errorf("%s exists after Apply, want it gone", it.Path)
 				}
 			}
 
-			if _, err := os.Stat(filepath.Join(dir, ".uploads")); !errors.Is(err, os.ErrNotExist) {
-				t.Errorf(".uploads after Apply: %v, want it gone", err)
+			if exists(t, st, ".uploads") {
+				t.Error(".uploads exists after Apply, want it gone")
 			}
 
 			if c.layout == exportlayout.ModifiedOci {
-				p := filepath.Join(dir, "refs", ubuntu, "_tag", "uncommitted")
-				if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("uncommitted ref directory after Apply: %v, want it gone", err)
+				if p := "refs/" + ubuntu + "/_tag/uncommitted"; exists(t, st, p) {
+					t.Errorf("uncommitted ref directory %s exists after Apply", p)
 				}
 			}
 
-			assertPlan(t, dir, c.layout, prune.Plan{})
+			assertPlan(t, st, c.layout, prune.Plan{})
 
-			baseUrl, _ = startServer(t, dir, c.layout, true)
+			baseUrl, _ = startServer(t, st, c.layout, true)
 			assertServes(t, baseUrl, f)
 		})
 	}
@@ -188,17 +184,26 @@ func TestApply(t *testing.T) {
 
 // assertUploads checks that uploads holds the planted file and the files of
 // the unfinished upload.
-func assertUploads(t *testing.T, uploads []prune.Item, planted []byte) {
+//
+// In a bucket the data of an unfinished upload is a multipart upload, which
+// no listing shows until it completes. The plan then holds the other files
+// of the upload, and the multipart upload stays in the bucket until a
+// lifecycle rule of the bucket aborts it.
+func assertUploads(t *testing.T, st store, uploads []prune.Item, planted []byte) {
 	t.Helper()
 
 	var foundPlanted, foundData bool
 
 	for _, it := range uploads {
+		inUpload := strings.HasPrefix(it.Path, "/.uploads/"+ubuntu+"/")
+
 		switch {
 		case it == item("/.uploads/x/y/data", planted):
 			foundPlanted = true
-		case strings.HasPrefix(it.Path, "/.uploads/"+ubuntu+"/") &&
-			strings.HasSuffix(it.Path, "/data") && it.Size == int64(len("partial")):
+		case inUpload && st.dir != "" && strings.HasSuffix(it.Path, "/data") &&
+			it.Size == int64(len("partial")):
+			foundData = true
+		case inUpload && st.dir == "" && strings.HasSuffix(it.Path, "/startedat"):
 			foundData = true
 		case !strings.HasPrefix(it.Path, "/.uploads/"):
 			t.Errorf("upload item %s is outside .uploads", it.Path)
@@ -211,7 +216,7 @@ func assertUploads(t *testing.T, uploads []prune.Item, planted []byte) {
 }
 
 func TestNewPlanSubsetStore(t *testing.T) {
-	for _, c := range layoutCases {
+	for _, c := range storeCases {
 		for _, keepRef := range []bool{true, false} {
 			name := string(c.layout) + "/without digest ref"
 			if keepRef {
@@ -219,9 +224,9 @@ func TestNewPlanSubsetStore(t *testing.T) {
 			}
 
 			t.Run(name, func(t *testing.T) {
-				dir := t.TempDir()
+				st := c.newStore(t)
 
-				baseUrl, stop := startServer(t, dir, c.layout, false)
+				baseUrl, stop := startServer(t, st, c.layout, false)
 				f := pushFixture(t, baseUrl)
 				absent := f.index.Images[1]
 
@@ -239,13 +244,10 @@ func TestNewPlanSubsetStore(t *testing.T) {
 
 				stop()
 
-				p := filepath.Join(dir, filepath.FromSlash(c.blobPath(absent.ManifestDigest)))
-				if err := os.Remove(p); err != nil {
-					t.Fatal(err)
-				}
+				removeFile(t, st, c.blobPath(absent.ManifestDigest))
 
 				// Only the manifest of the absent platform reached its config.
-				assertPlan(t, dir, c.layout, prune.Plan{Blobs: []prune.Item{
+				assertPlan(t, st, c.layout, prune.Plan{Blobs: []prune.Item{
 					item(c.blobPath(registrytest.Digest(absent.Config)), absent.Config),
 				}})
 			})
@@ -253,10 +255,10 @@ func TestNewPlanSubsetStore(t *testing.T) {
 	}
 }
 
-func assertPlan(t *testing.T, dir string, layout exportlayout.Layout, want prune.Plan) {
+func assertPlan(t *testing.T, st store, layout exportlayout.Layout, want prune.Plan) {
 	t.Helper()
 
-	got, err := prune.NewPlan(t.Context(), newDriver(t, dir), layout)
+	got, err := prune.NewPlan(t.Context(), st.open(t), layout)
 	if err != nil {
 		t.Fatalf("NewPlan: %v", err)
 	}

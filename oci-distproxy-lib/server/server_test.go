@@ -4,17 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"io/fs"
+	"maps"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 	"github.com/ngicks/go-fsys-helper/vroot"
 	"github.com/ngicks/go-fsys-helper/vroot/osfs"
 
@@ -24,9 +22,10 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
 )
 
-func TestServerPushPull(t *testing.T) {
-	dir := t.TempDir()
-	baseUrl := startServer(t, dir)
+func TestServerPushPull(t *testing.T) { forEachKind(t, registryKinds, testServerPushPull) }
+
+func testServerPushPull(t *testing.T, st testStore) {
+	baseUrl := startServerWith(t, newConfigOn(st.inner(t)))
 
 	resp, body := get(t, baseUrl+"/v2/")
 	if resp.StatusCode != http.StatusOK {
@@ -77,19 +76,15 @@ func TestServerPushPull(t *testing.T) {
 		}
 	}
 
-	for _, p := range []string{
-		"docker/registry/v2/blobs",
-		"docker/registry/v2/repositories/docker.io/library/ubuntu/_manifests",
-		"docker/registry/v2/repositories/ghcr.io/owner/app/_manifests",
-	} {
-		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p)))
-		if err != nil {
-			t.Errorf("store layout: %v", err)
-			continue
-		}
+	files := slices.Collect(maps.Keys(st.files(t)))
 
-		if !info.IsDir() {
-			t.Errorf("store layout: %s is not a directory", p)
+	for _, p := range []string{
+		"docker/registry/v2/blobs/",
+		"docker/registry/v2/repositories/docker.io/library/ubuntu/_manifests/",
+		"docker/registry/v2/repositories/ghcr.io/owner/app/_manifests/",
+	} {
+		if !slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, p) }) {
+			t.Errorf("store layout: no file below %s", p)
 		}
 	}
 }
@@ -125,8 +120,10 @@ func TestServerNotFound(t *testing.T) {
 	}
 }
 
-func TestServerDelete(t *testing.T) {
-	baseUrl := startServer(t, t.TempDir())
+func TestServerDelete(t *testing.T) { forEachKind(t, registryKinds, testServerDelete) }
+
+func testServerDelete(t *testing.T, st testStore) {
+	baseUrl := startServerWith(t, newConfigOn(st.inner(t)))
 
 	const repo = "docker.io/library/ubuntu"
 
@@ -154,14 +151,15 @@ func TestServerDelete(t *testing.T) {
 	}
 }
 
-func TestServerReferrers(t *testing.T) {
+func TestServerReferrers(t *testing.T) { forEachKind(t, registryKinds, testServerReferrers) }
+
+func testServerReferrers(t *testing.T, st testStore) {
 	const (
 		repo         = "docker.io/library/ubuntu"
 		artifactType = "application/vnd.example.sbom.v1"
 	)
 
-	dir := t.TempDir()
-	baseUrl := startServer(t, dir)
+	baseUrl := startServerWith(t, newConfigOn(st.inner(t)))
 
 	img := registrytest.NewImage(t, "referrers-subject")
 	registrytest.Push(t, baseUrl, repo, "latest", img)
@@ -196,15 +194,24 @@ func TestServerReferrers(t *testing.T) {
 		t.Errorf("referrer %+v, want %+v with annotation seed=sbom", got[0], want)
 	}
 
-	link := filepath.Join(
-		dir, "docker", "registry", "v2", "repositories", "docker.io", "library", "ubuntu",
-		"_referrers", "sha256", encoded(img.ManifestDigest),
+	link := slashPath(
+		"docker/registry/v2/repositories", repo,
+		"_referrers/sha256", encoded(img.ManifestDigest),
 		"sha256", encoded(sbom.ManifestDigest), "link",
 	)
 
-	content, err := os.ReadFile(link)
-	if err != nil {
-		t.Fatalf("referrer link: %v", err)
+	files := st.files(t)
+	assertBucketHoldsOnlyStore(t, st)
+
+	for p := range files {
+		if !strings.HasPrefix(p, "docker/registry/v2/") {
+			t.Errorf("store file %s outside docker/registry/v2/", p)
+		}
+	}
+
+	content, ok := files[link]
+	if !ok {
+		t.Fatalf("referrer link %s missing", link)
 	}
 
 	if string(content) != sbom.ManifestDigest {
@@ -234,15 +241,18 @@ func TestServerReferrers(t *testing.T) {
 		t.Errorf("referrers after delete: %+v, want none", got)
 	}
 
-	if _, err := os.Stat(link); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("referrer link after delete: %v, want not exist", err)
+	if _, ok := st.files(t)[link]; ok {
+		t.Errorf("referrer link %s remains after delete", link)
 	}
 }
 
 func TestServerReferrersReadOnly(t *testing.T) {
+	forEachKind(t, registryKinds, testServerReferrersReadOnly)
+}
+
+func testServerReferrersReadOnly(t *testing.T, st testStore) {
 	const repo = "docker.io/library/ubuntu"
 
-	dir := t.TempDir()
 	img := registrytest.NewImage(t, "read-only-subject")
 	sbom := registrytest.NewArtifact(t, "sbom", "application/sbom", img)
 	other := registrytest.NewArtifact(t, "other", "application/sbom", img)
@@ -251,7 +261,7 @@ func TestServerReferrersReadOnly(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 
-		running, err := server.Start(ctx, newConfig(t, dir), "127.0.0.1:0")
+		running, err := server.Start(ctx, newConfigOn(st.inner(t)), "127.0.0.1:0")
 		if err != nil {
 			t.Fatalf("Start: %v", err)
 		}
@@ -275,7 +285,7 @@ func TestServerReferrersReadOnly(t *testing.T) {
 		}
 	}()
 
-	cfg := newConfig(t, dir)
+	cfg := newConfigOn(st.inner(t))
 	cfg.ReadOnly = true
 	baseUrl := startServerWith(t, cfg)
 
@@ -390,7 +400,10 @@ func startServerWith(t *testing.T, cfg server.Config) string {
 func newConfig(t *testing.T, dir string) server.Config {
 	t.Helper()
 
-	driver := newDriver(t, dir)
+	return newConfigOn(newDriver(t, dir))
+}
+
+func newConfigOn(driver storagedriver.StorageDriver) server.Config {
 	store := registrylayout.New(driver)
 
 	return server.Config{Driver: driver, Index: store, Manifests: store}

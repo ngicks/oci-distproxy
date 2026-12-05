@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go/aws"
@@ -33,20 +32,44 @@ const (
 	stopTimeout = 10 * time.Second
 )
 
-func start(t testing.TB) *Service {
-	t.Helper()
+// launch starts versitygw below a new directory in the system temporary
+// directory. The returned process removes that directory when it stops.
+//
+// launch reports a condition that should skip the tests, rather than fail
+// them, as a skipError.
+func launch(logf func(format string, args ...any)) (p *process, err error) {
+	root, err := os.MkdirTemp("", "s3test-")
+	if err != nil {
+		return nil, fmt.Errorf("s3test: create service dir: %w", err)
+	}
 
-	root := t.TempDir()
+	defer func() {
+		if p == nil {
+			_ = os.RemoveAll(root)
+		}
+	}()
 
 	data := filepath.Join(root, "data")
 	if err := os.Mkdir(data, 0o755); err != nil {
-		t.Fatalf("s3test: create backend dir: %v", err)
+		return nil, fmt.Errorf("s3test: create backend dir: %w", err)
 	}
 
-	mode, metaArgs := metadataMode(t, root, data)
-	prog := versitygwCommand(t, root)
+	mode, metaArgs, err := metadataMode(logf, root, data)
+	if err != nil {
+		return nil, err
+	}
 
-	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(freePort(t)))
+	prog, err := versitygwCommand(logf, root)
+	if err != nil {
+		return nil, err
+	}
+
+	port, err := freePort()
+	if err != nil {
+		return nil, err
+	}
+
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 
 	svc := &Service{
 		Endpoint:     "http://" + addr,
@@ -61,7 +84,7 @@ func start(t testing.TB) *Service {
 
 	logFile, err := os.Create(logPath)
 	if err != nil {
-		t.Fatalf("s3test: create log file: %v", err)
+		return nil, fmt.Errorf("s3test: create log file: %w", err)
 	}
 
 	args := slices.Concat(
@@ -90,75 +113,83 @@ func start(t testing.TB) *Service {
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
 
-		t.Fatalf("s3test: start %s: %v", strings.Join(prog, " "), err)
+		return nil, fmt.Errorf("s3test: start %s: %w", strings.Join(prog, " "), err)
 	}
 
 	exited := make(chan error, 1)
 
 	go func() { exited <- cmd.Wait() }()
 
-	t.Cleanup(func() {
-		stop(t, cmd.Process.Pid, exited)
+	proc := &process{svc: svc, stop: func() error {
+		err := stop(logf, cmd.Process.Pid, exited)
 
 		_ = logFile.Close()
-	})
+
+		return errors.Join(err, os.RemoveAll(root))
+	}}
 
 	if err := waitReady(svc.Endpoint+healthPath, exited); err != nil {
 		msg := fmt.Sprintf("s3test: versitygw (%s metadata) at %s: %v\n%s",
 			mode, addr, err, logTail(logPath))
+
+		reason := errors.New(msg)
 		if mode == "sidecar" {
-			t.Skip(msg)
+			reason = skipError(msg)
 		}
 
-		t.Fatal(msg)
+		return nil, errors.Join(reason, proc.stop())
 	}
 
-	t.Logf("s3test: versitygw at %s with %s metadata, started by %s",
+	logf("s3test: versitygw at %s with %s metadata, started by %s",
 		addr, mode, strings.Join(prog, " "))
 
-	svc.client = newClient(t, svc)
+	client, err := newClient(svc)
+	if err != nil {
+		return nil, errors.Join(err, proc.stop())
+	}
 
-	return svc
+	svc.client = client
+
+	return proc, nil
 }
 
 // metadataMode keeps object metadata in extended attributes when the
 // backend file system supports them and in a sidecar directory otherwise.
-func metadataMode(t testing.TB, root, data string) (string, []string) {
-	t.Helper()
-
+func metadataMode(
+	logf func(format string, args ...any),
+	root, data string,
+) (string, []string, error) {
 	err := syscall.Setxattr(data, "user.s3test", []byte("1"), 0)
 	if err == nil {
 		_ = syscall.Removexattr(data, "user.s3test")
-		return "xattr", nil
+		return "xattr", nil, nil
 	}
 
 	sidecar := filepath.Join(root, "meta")
 	if err := os.Mkdir(sidecar, 0o755); err != nil {
-		t.Fatalf("s3test: create sidecar dir: %v", err)
+		return "", nil, fmt.Errorf("s3test: create sidecar dir: %w", err)
 	}
 
-	t.Logf("s3test: %s has no user xattrs (%v), using --sidecar", data, err)
+	logf("s3test: %s has no user xattrs (%v), using --sidecar", data, err)
 
-	return "sidecar", []string{"--sidecar", sidecar}
+	return "sidecar", []string{"--sidecar", sidecar}, nil
 }
 
 // freePort returns a port that was free a moment ago. versitygw does not
 // report the port it bound, so it gets this one.
-func freePort(t testing.TB) int {
-	t.Helper()
-
+func freePort() (int, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("s3test: find a free port: %v", err)
+		return 0, fmt.Errorf("s3test: find a free port: %w", err)
 	}
 
 	port := l.Addr().(*net.TCPAddr).Port
 
 	if err := l.Close(); err != nil {
-		t.Fatalf("s3test: release port: %v", err)
+		return 0, fmt.Errorf("s3test: release port: %w", err)
 	}
 
-	return port
+	return port, nil
 }
 
 func waitReady(healthUrl string, exited <-chan error) error {
@@ -193,15 +224,13 @@ func waitReady(healthUrl string, exited <-chan error) error {
 // stop sends SIGINT to the process group, which "go run" ignores while its
 // child exits, and SIGKILL after stopTimeout. A final SIGKILL to the group
 // catches any member that outlived "go run".
-func stop(t testing.TB, pid int, exited <-chan error) {
-	t.Helper()
-
+func stop(logf func(format string, args ...any), pid int, exited <-chan error) error {
 	_ = syscall.Kill(-pid, syscall.SIGINT)
 
 	select {
 	case <-exited:
 	case <-time.After(stopTimeout):
-		t.Logf("s3test: versitygw ignored SIGINT for %v, sending SIGKILL", stopTimeout)
+		logf("s3test: versitygw ignored SIGINT for %v, sending SIGKILL", stopTimeout)
 
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
 
@@ -209,8 +238,10 @@ func stop(t testing.TB, pid int, exited <-chan error) {
 	}
 
 	if err := syscall.Kill(-pid, syscall.SIGKILL); !errors.Is(err, syscall.ESRCH) {
-		t.Errorf("s3test: a process of group %d outlived its leader (kill: %v)", pid, err)
+		return fmt.Errorf("s3test: a process of group %d outlived its leader (kill: %v)", pid, err)
 	}
+
+	return nil
 }
 
 func logTail(path string) string {
@@ -227,17 +258,15 @@ func logTail(path string) string {
 	return string(b)
 }
 
-func newClient(t testing.TB, svc *Service) *s3.S3 {
-	t.Helper()
-
+func newClient(svc *Service) (*s3.S3, error) {
 	sess, err := session.NewSession(aws.NewConfig().
 		WithCredentials(credentials.NewStaticCredentials(svc.AccessKey, svc.SecretKey, "")).
 		WithEndpoint(svc.Endpoint).
 		WithRegion(svc.Region).
 		WithS3ForcePathStyle(true))
 	if err != nil {
-		t.Fatalf("s3test: new s3 client: %v", err)
+		return nil, fmt.Errorf("s3test: new s3 client: %w", err)
 	}
 
-	return s3.New(sess)
+	return s3.New(sess), nil
 }

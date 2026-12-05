@@ -13,15 +13,17 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrytest"
 )
 
-func TestBlobData(t *testing.T) {
-	d, dir := newDriver(t)
+func TestBlobData(t *testing.T) { forEachStore(t, testBlobData) }
+
+func testBlobData(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	content := []byte("blob content")
 	dgst := digest.FromBytes(content)
 	p := blobDataPath(dgst)
 
 	putBlob(t, d, content)
 
-	if got := readFile(t, dir, "sha256_"+dgst.Encoded()); got != string(content) {
+	if got := readFile(t, st, "sha256_"+dgst.Encoded()); got != string(content) {
 		t.Errorf("pool file = %q, want %q", got, content)
 	}
 
@@ -45,13 +47,15 @@ func TestBlobData(t *testing.T) {
 		t.Errorf("Stat of a missing blob: %v, want a bare PathNotFoundError", err)
 	}
 
-	if got := storeEntries(t, dir); !slices.Equal(got, []string{"sha256_" + dgst.Encoded()}) {
+	if got := storeEntries(t, st); !slices.Equal(got, []string{"sha256_" + dgst.Encoded()}) {
 		t.Errorf("store holds %v, want the blob only", got)
 	}
 }
 
-func TestRefLinks(t *testing.T) {
-	d, dir := newDriver(t)
+func TestRefLinks(t *testing.T) { forEachStore(t, testRefLinks) }
+
+func testRefLinks(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	img := registrytest.NewImage(t, "ref-links")
 	dgst := digest.Digest(img.ManifestDigest)
 
@@ -77,12 +81,12 @@ func TestRefLinks(t *testing.T) {
 	want := "{\n  \"refs\": {\n" +
 		refEntry(name+":24.04", dgst, len(img.Manifest), "24.04") + ",\n" +
 		refEntry(name+"@"+dgst.String(), dgst, len(img.Manifest), "") + "\n  }\n}\n"
-	if got := readFile(t, dir, "refset.json"); got != want {
+	if got := readFile(t, st, "refset.json"); got != want {
 		t.Errorf("refset.json:\n%s\nwant\n%s", got, want)
 	}
 
 	// A new driver on the store reads the refs back.
-	if got, err := newDriverOn(t, dir).GetContent(t.Context(), tag.String()); err != nil ||
+	if got, err := newDriverOn(t, st).GetContent(t.Context(), tag.String()); err != nil ||
 		string(got) != dgst.String() {
 		t.Errorf("GetContent after restart = %q, %v", got, err)
 	}
@@ -106,7 +110,7 @@ func TestRefLinks(t *testing.T) {
 		}
 	}
 
-	if got := readFile(t, dir, "refset.json"); got != "{\n  \"refs\": {}\n}\n" {
+	if got := readFile(t, st, "refset.json"); got != "{\n  \"refs\": {}\n}\n" {
 		t.Errorf("refset.json after delete = %q, want no refs", got)
 	}
 
@@ -121,8 +125,14 @@ func TestRefLinks(t *testing.T) {
 	}
 }
 
-func TestRefLinkRejectsWrongContent(t *testing.T) {
-	d, _ := newDriver(t)
+func TestRefLinkRejectsWrongContent(
+	t *testing.T,
+) {
+	forEachStore(t, testRefLinkRejectsWrongContent)
+}
+
+func testRefLinkRejectsWrongContent(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	img := registrytest.NewImage(t, "wrong")
 
 	putBlob(t, d, img.Manifest)
@@ -143,8 +153,10 @@ func TestRefLinkRejectsWrongContent(t *testing.T) {
 	}
 }
 
-func TestTagHistoryIsDropped(t *testing.T) {
-	d, dir := newDriver(t)
+func TestTagHistoryIsDropped(t *testing.T) { forEachStore(t, testTagHistoryIsDropped) }
+
+func testTagHistoryIsDropped(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	dgst := digest.FromString("manifest")
 	index := registrypath.Path{
 		Kind: registrypath.KindTagIndex, Name: name, Tag: "v1",
@@ -163,13 +175,15 @@ func TestTagHistoryIsDropped(t *testing.T) {
 		t.Errorf("Delete: %v, want a bare PathNotFoundError", err)
 	}
 
-	if got := storeEntries(t, dir); len(got) != 0 {
+	if got := storeEntries(t, st); len(got) != 0 {
 		t.Errorf("store holds %v, want nothing", got)
 	}
 }
 
-func TestUnknownPaths(t *testing.T) {
-	d, _ := newDriver(t)
+func TestUnknownPaths(t *testing.T) { forEachStore(t, testUnknownPaths) }
+
+func testUnknownPaths(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 
 	for _, p := range []string{"/elsewhere", registrypath.RepositoriesRoot + "/x/_other"} {
 		if _, err := d.GetContent(t.Context(), p); !isBareNotFound(err) {

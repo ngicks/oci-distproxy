@@ -3,12 +3,9 @@ package server_test
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -19,14 +16,17 @@ import (
 )
 
 func TestServerWriteOnceConcurrentFirstPush(t *testing.T) {
+	forEachKind(t, registryKinds, testServerWriteOnceConcurrentFirstPush)
+}
+
+func testServerWriteOnceConcurrentFirstPush(t *testing.T, st testStore) {
 	const (
 		repo    = "docker.io/library/ubuntu"
 		tag     = "v1"
 		pushers = 16
 	)
 
-	dir := t.TempDir()
-	baseUrl := startServerWith(t, newWriteOnceConfig(t, dir))
+	baseUrl := startServerWith(t, newWriteOnceConfigOn(st.inner(t)))
 
 	imgs := make([]registrytest.Image, pushers)
 	for i := range imgs {
@@ -68,6 +68,8 @@ func TestServerWriteOnceConcurrentFirstPush(t *testing.T) {
 		t.Fatalf("no push got 201: %+v", results)
 	}
 
+	files := st.files(t)
+
 	for i, res := range results {
 		if i == winner {
 			continue
@@ -77,11 +79,8 @@ func TestServerWriteOnceConcurrentFirstPush(t *testing.T) {
 
 		// The registry never sees a rejected manifest, so it stores no
 		// revision of it.
-		if _, err := os.Stat(revisionLink(dir, repo, imgs[i].ManifestDigest)); !errors.Is(
-			err,
-			fs.ErrNotExist,
-		) {
-			t.Errorf("revision link of push %d: %v, want not exist", i, err)
+		if p := revisionLink(repo, imgs[i].ManifestDigest); files[p] != nil {
+			t.Errorf("revision link of push %d exists: %s", i, p)
 		}
 	}
 

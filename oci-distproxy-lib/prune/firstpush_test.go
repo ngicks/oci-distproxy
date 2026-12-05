@@ -10,18 +10,18 @@ import (
 )
 
 func TestInterruptedFirstPush(t *testing.T) {
-	for _, c := range layoutCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+	for _, c := range storeCases {
+		t.Run(c.name(), func(t *testing.T) {
+			st := c.newStore(t)
 
-			baseUrl, stop := startServer(t, dir, c.layout, true)
+			baseUrl, stop := startServer(t, st, c.layout, true)
 			img := registrytest.NewImage(t, "first")
 			registrytest.PushBlob(t, baseUrl, ubuntu, img.Config)
 			registrytest.PushBlob(t, baseUrl, ubuntu, img.Layer)
 			startUpload(t, baseUrl, ubuntu, []byte("partial"))
 			stop()
 
-			inner := newDriver(t, dir)
+			inner := st.open(t)
 
 			plan, err := prune.NewPlan(t.Context(), inner, c.layout)
 			if err != nil {
@@ -48,15 +48,15 @@ func TestInterruptedFirstPush(t *testing.T) {
 				t.Fatalf("Apply: %v", err)
 			}
 
-			for p := range snapshot(t, dir) {
+			for p := range snapshot(t, st) {
 				if !strings.HasSuffix(p, "/") {
 					t.Errorf("file %s left after Apply, want no files", p)
 				}
 			}
 
-			assertPlan(t, dir, c.layout, prune.Plan{})
+			assertPlan(t, st, c.layout, prune.Plan{})
 
-			baseUrl, _ = startServer(t, dir, c.layout, true)
+			baseUrl, _ = startServer(t, st, c.layout, true)
 			f := pushFixture(t, baseUrl)
 			assertServes(t, baseUrl, f)
 		})

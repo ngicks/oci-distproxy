@@ -14,8 +14,10 @@ import (
 
 // TestCatalogWalk walks the repositories root as the catalog of the registry
 // does, without a listing of the inner driver.
-func TestCatalogWalk(t *testing.T) {
-	d, _ := newDriver(t)
+func TestCatalogWalk(t *testing.T) { forEachStore(t, testCatalogWalk) }
+
+func testCatalogWalk(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 
 	if got := walkManifests(t, d); len(got) != 0 {
 		t.Errorf("catalog of an empty store = %v, want none", got)
@@ -110,8 +112,10 @@ func TestCatalogWalk(t *testing.T) {
 
 // TestPoolIsNotListed checks that the directories only the garbage collector
 // lists are refused instead of answered with a listing of the store root.
-func TestPoolIsNotListed(t *testing.T) {
-	d, _ := newDriver(t)
+func TestPoolIsNotListed(t *testing.T) { forEachStore(t, testPoolIsNotListed) }
+
+func testPoolIsNotListed(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 
 	for _, p := range []rp.Path{
 		{Kind: rp.KindBlobs},

@@ -17,35 +17,35 @@ import (
 )
 
 func TestNewPlanRefusesOtherLayouts(t *testing.T) {
-	stores := map[exportlayout.Layout]string{}
+	stores := map[exportlayout.Layout]store{}
 
 	for _, c := range layoutCases {
-		dir := t.TempDir()
+		st := newDirStore(t)
 
-		baseUrl, stop := startServer(t, dir, c.layout, true)
+		baseUrl, stop := startServer(t, st, c.layout, true)
 		pushFixture(t, baseUrl)
 		stop()
 
-		stores[c.layout] = dir
+		stores[c.layout] = st
 	}
 
-	registryDir := t.TempDir()
-	writeFile(t, registryDir, "docker/registry/v2/blobs/sha256/aa/x/data", []byte("x"))
+	registryStore := newDirStore(t)
+	writeFile(t, registryStore, "docker/registry/v2/blobs/sha256/aa/x/data", []byte("x"))
 
 	for _, tc := range []struct {
 		name   string
-		dir    string
+		st     store
 		layout exportlayout.Layout
 		want   string
 	}{
 		{"modified-oci as flat", stores[exportlayout.ModifiedOci], exportlayout.Flat, "/refs"},
 		{"flat as modified-oci", stores[exportlayout.Flat], exportlayout.ModifiedOci, "/refset.json"},
-		{"registry as flat", registryDir, exportlayout.Flat, "/docker/registry/v2"},
-		{"registry as modified-oci", registryDir, exportlayout.ModifiedOci, "/docker/registry/v2"},
+		{"registry as flat", registryStore, exportlayout.Flat, "/docker/registry/v2"},
+		{"registry as modified-oci", registryStore, exportlayout.ModifiedOci, "/docker/registry/v2"},
 		{"registry layout", stores[exportlayout.Flat], exportlayout.Registry, "not supported"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assertRefused(t, tc.dir, tc.layout, tc.want)
+			assertRefused(t, tc.st, tc.layout, tc.want)
 		})
 	}
 }
@@ -53,31 +53,31 @@ func TestNewPlanRefusesOtherLayouts(t *testing.T) {
 func TestNewPlanRefusesCorruptManifest(t *testing.T) {
 	for _, c := range layoutCases {
 		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+			st := newDirStore(t)
 
-			baseUrl, stop := startServer(t, dir, c.layout, true)
+			baseUrl, stop := startServer(t, st, c.layout, true)
 			f := pushFixture(t, baseUrl)
 
 			stop()
 
 			corrupt := c.blobPath(f.index.Images[0].ManifestDigest)
-			writeFile(t, dir, corrupt, []byte("not json"))
+			writeFile(t, st, corrupt, []byte("not json"))
 
-			assertRefused(t, dir, c.layout, corrupt)
+			assertRefused(t, st, c.layout, corrupt)
 		})
 	}
 }
 
 func TestNewPlanRefusesUnknownRefDirectory(t *testing.T) {
-	dir := t.TempDir()
+	st := newDirStore(t)
 
-	baseUrl, stop := startServer(t, dir, exportlayout.ModifiedOci, true)
+	baseUrl, stop := startServer(t, st, exportlayout.ModifiedOci, true)
 	pushFixture(t, baseUrl)
 	stop()
 
-	writeFile(t, dir, "refs/"+ubuntu+"/_future/x/index.json", []byte("{}"))
+	writeFile(t, st, "refs/"+ubuntu+"/_future/x/index.json", []byte("{}"))
 
-	assertRefused(t, dir, exportlayout.ModifiedOci, "_future")
+	assertRefused(t, st, exportlayout.ModifiedOci, "_future")
 }
 
 func TestNewPlanRefusesRefNameOutsideAlphabet(t *testing.T) {
@@ -86,45 +86,45 @@ func TestNewPlanRefusesRefNameOutsideAlphabet(t *testing.T) {
 		{"repository", "refs/" + ubuntu, "refs/docker.io/library/ubu+ntu"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
+			st := newDirStore(t)
 
-			baseUrl, stop := startServer(t, dir, exportlayout.ModifiedOci, true)
+			baseUrl, stop := startServer(t, st, exportlayout.ModifiedOci, true)
 			pushFixture(t, baseUrl)
 			stop()
 
 			err := os.Rename(
-				filepath.Join(dir, filepath.FromSlash(tc.from)),
-				filepath.Join(dir, filepath.FromSlash(tc.to)),
+				filepath.Join(st.dir, filepath.FromSlash(tc.from)),
+				filepath.Join(st.dir, filepath.FromSlash(tc.to)),
 			)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			assertRefused(t, dir, exportlayout.ModifiedOci, "+")
+			assertRefused(t, st, exportlayout.ModifiedOci, "+")
 		})
 	}
 }
 
 func TestNewPlanRefusesRefSetDirectory(t *testing.T) {
-	dir := t.TempDir()
+	st := newDirStore(t)
 
-	baseUrl, stop := startServer(t, dir, exportlayout.Flat, true)
+	baseUrl, stop := startServer(t, st, exportlayout.Flat, true)
 	pushFixture(t, baseUrl)
 	stop()
 
-	if err := os.Remove(filepath.Join(dir, "refset.json")); err != nil {
+	if err := os.Remove(filepath.Join(st.dir, "refset.json")); err != nil {
 		t.Fatal(err)
 	}
 
-	writeFile(t, dir, "refset.json/x", []byte("x"))
+	writeFile(t, st, "refset.json/x", []byte("x"))
 
-	assertRefused(t, dir, exportlayout.Flat, "/refset.json")
+	assertRefused(t, st, exportlayout.Flat, "/refset.json")
 }
 
 func TestNewPlanNeedsList(t *testing.T) {
 	for _, c := range layoutCases {
 		t.Run(string(c.layout), func(t *testing.T) {
-			inner := noListDriver{newDriver(t, t.TempDir())}
+			inner := noListDriver{newDirStore(t).open(t)}
 
 			_, err := prune.NewPlan(t.Context(), inner, c.layout)
 			if _, ok := errors.AsType[storagedriver.ErrUnsupportedMethod](err); !ok ||
@@ -138,9 +138,9 @@ func TestNewPlanNeedsList(t *testing.T) {
 func TestApplyRefusesItemsOutsideItsArea(t *testing.T) {
 	for _, c := range layoutCases {
 		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+			st := newDirStore(t)
 
-			baseUrl, stop := startServer(t, dir, c.layout, true)
+			baseUrl, stop := startServer(t, st, c.layout, true)
 			f := pushFixture(t, baseUrl)
 
 			floating := []byte("floating")
@@ -176,13 +176,13 @@ func TestApplyRefusesItemsOutsideItsArea(t *testing.T) {
 					}
 
 					tc.plan.Blobs = append([]prune.Item{valid}, tc.plan.Blobs...)
-					before := snapshot(t, dir)
+					before := snapshot(t, st)
 
-					if err := prune.Apply(t.Context(), newDriver(t, dir), tc.plan); err == nil {
+					if err := prune.Apply(t.Context(), st.open(t), tc.plan); err == nil {
 						t.Errorf("Apply(%+v) succeeded, want an error", tc.plan)
 					}
 
-					if !maps.Equal(snapshot(t, dir), before) {
+					if !maps.Equal(snapshot(t, st), before) {
 						t.Errorf("Apply(%+v) changed the store", tc.plan)
 					}
 				})
@@ -200,24 +200,24 @@ func TestApplyTakesGonePaths(t *testing.T) {
 				Temporary: []prune.Item{{Path: "/refset.json" + tempSuffix}},
 			}
 
-			if err := prune.Apply(t.Context(), newDriver(t, t.TempDir()), plan); err != nil {
+			if err := prune.Apply(t.Context(), newDirStore(t).open(t), plan); err != nil {
 				t.Errorf("Apply: %v", err)
 			}
 		})
 	}
 }
 
-func assertRefused(t *testing.T, dir string, layout exportlayout.Layout, want string) {
+func assertRefused(t *testing.T, st store, layout exportlayout.Layout, want string) {
 	t.Helper()
 
-	before := snapshot(t, dir)
+	before := snapshot(t, st)
 
-	_, err := prune.NewPlan(t.Context(), newDriver(t, dir), layout)
+	_, err := prune.NewPlan(t.Context(), st.open(t), layout)
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("NewPlan: %v, want an error naming %q", err, want)
 	}
 
-	if !maps.Equal(snapshot(t, dir), before) {
+	if !maps.Equal(snapshot(t, st), before) {
 		t.Error("NewPlan changed the store")
 	}
 }
@@ -238,9 +238,9 @@ func (noListDriver) List(context.Context, string) ([]string, error) {
 func TestNewPlanSymlinkBelowUploads(t *testing.T) {
 	for _, c := range layoutCases {
 		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+			st := newDirStore(t)
 
-			baseUrl, stop := startServer(t, dir, c.layout, true)
+			baseUrl, stop := startServer(t, st, c.layout, true)
 			pushFixture(t, baseUrl)
 			stop()
 
@@ -249,21 +249,21 @@ func TestNewPlanSymlinkBelowUploads(t *testing.T) {
 				target = "../refset.json"
 			}
 
-			if err := os.MkdirAll(filepath.Join(dir, ".uploads", "repo"), 0o755); err != nil {
+			if err := os.MkdirAll(filepath.Join(st.dir, ".uploads", "repo"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 
 			for _, link := range []string{"pool", "repo/id"} {
 				err := os.Symlink(
 					filepath.Join(strings.Repeat("../", strings.Count(link, "/")), target),
-					filepath.Join(dir, ".uploads", filepath.FromSlash(link)),
+					filepath.Join(st.dir, ".uploads", filepath.FromSlash(link)),
 				)
 				if err != nil {
 					t.Fatal(err)
 				}
 			}
 
-			plan, err := prune.NewPlan(t.Context(), newDriver(t, dir), c.layout)
+			plan, err := prune.NewPlan(t.Context(), st.open(t), c.layout)
 			if err != nil {
 				t.Fatalf("NewPlan: %v", err)
 			}

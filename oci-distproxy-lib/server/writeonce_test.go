@@ -1,12 +1,9 @@
 package server_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io/fs"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 	"github.com/opencontainers/go-digest"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrytest"
@@ -22,29 +20,36 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
 )
 
-func TestServerWriteOnce(t *testing.T) {
+func TestServerWriteOnce(t *testing.T) { forEachKind(t, registryKinds, testServerWriteOnce) }
+
+func testServerWriteOnce(t *testing.T, st testStore) {
 	const (
 		repo      = "docker.io/library/ubuntu"
 		otherRepo = "ghcr.io/owner/app"
 	)
 
-	dir := t.TempDir()
-	baseUrl := startServerWith(t, newWriteOnceConfig(t, dir))
+	baseUrl := startServerWith(t, newWriteOnceConfigOn(st.inner(t)))
 
 	imgA := registrytest.NewImage(t, "write-once-a")
 	imgB := registrytest.NewImage(t, "write-once-b")
 
 	t.Run("repeated push writes nothing", func(t *testing.T) {
-		registrytest.Push(t, baseUrl, repo, "v1", imgA)
-
-		backdate(t, dir)
-		before := snapshot(t, dir)
-
-		if got := registrytest.Push(t, baseUrl, repo, "v1", imgA); got != imgA.ManifestDigest {
-			t.Errorf("second push: Docker-Content-Digest %q, want %q", got, imgA.ManifestDigest)
+		// The first push proves that the store sees writes at all.
+		if got := st.writes(
+			t,
+			func() { registrytest.Push(t, baseUrl, repo, "v1", imgA) },
+		); len(
+			got,
+		) == 0 {
+			t.Fatal("first push: no store file written")
 		}
 
-		assertUnchanged(t, before, snapshot(t, dir))
+		assertNoWrites(t, st, func() {
+			got := registrytest.Push(t, baseUrl, repo, "v1", imgA)
+			if got != imgA.ManifestDigest {
+				t.Errorf("second push: Docker-Content-Digest %q, want %q", got, imgA.ManifestDigest)
+			}
+		})
 	})
 
 	t.Run("tag change is rejected", func(t *testing.T) {
@@ -72,11 +77,8 @@ func TestServerWriteOnce(t *testing.T) {
 		// The handler rejects before the registry sees the manifest, so B
 		// has no revision in the repository. Its blobs were uploaded before
 		// and stay.
-		if _, err := os.Stat(revisionLink(dir, repo, imgB.ManifestDigest)); !errors.Is(
-			err,
-			fs.ErrNotExist,
-		) {
-			t.Errorf("revision link of B: %v, want not exist", err)
+		if p := revisionLink(repo, imgB.ManifestDigest); st.files(t)[p] != nil {
+			t.Errorf("revision link of B %s exists", p)
 		}
 	})
 
@@ -86,55 +88,35 @@ func TestServerWriteOnce(t *testing.T) {
 	})
 
 	t.Run("second repository links shared blobs", func(t *testing.T) {
-		backdate(t, dir)
-		before := snapshot(t, dir)
+		written := st.writes(t, func() { registrytest.Push(t, baseUrl, otherRepo, "v1", imgA) })
 
-		registrytest.Push(t, baseUrl, otherRepo, "v1", imgA)
-
-		after := snapshot(t, dir)
-
-		blobPaths := slices.DeleteFunc(slices.Collect(maps.Keys(before)), func(p string) bool {
-			return !strings.HasPrefix(p, "docker/registry/v2/blobs/")
-		})
-		for _, p := range blobPaths {
-			assertSameFile(t, p, before[p], after[p])
+		for _, p := range written {
+			if strings.HasPrefix(p, "docker/registry/v2/blobs/") {
+				t.Errorf("%s written by the push to a second repository", p)
+			}
 		}
 
 		for _, blob := range [][]byte{imgA.Config, imgA.Layer} {
-			p := layerLink(otherRepo, registrytest.Digest(blob))
-			if _, ok := before[p]; ok {
-				t.Errorf("%s existed before the push", p)
-			}
-
-			if _, ok := after[p]; !ok {
-				t.Errorf("%s missing after the push", p)
+			if p := layerLink(otherRepo, registrytest.Digest(blob)); !slices.Contains(written, p) {
+				t.Errorf("%s not written by the push, written: %v", p, written)
 			}
 		}
 	})
 
 	t.Run("push by digest writes nothing", func(t *testing.T) {
-		backdate(t, dir)
-		before := snapshot(t, dir)
-
-		got := registrytest.Push(t, baseUrl, repo, imgA.ManifestDigest, imgA)
-		if got != imgA.ManifestDigest {
-			t.Errorf("push by digest: Docker-Content-Digest %q, want %q", got, imgA.ManifestDigest)
-		}
-
-		assertUnchanged(t, before, snapshot(t, dir))
+		assertNoWrites(t, st, func() {
+			got := registrytest.Push(t, baseUrl, repo, imgA.ManifestDigest, imgA)
+			if got != imgA.ManifestDigest {
+				t.Errorf("push by digest: Docker-Content-Digest %q, want %q",
+					got, imgA.ManifestDigest)
+			}
+		})
 	})
 
 	t.Run("repeated referrer push writes nothing", func(t *testing.T) {
 		sbom := registrytest.NewArtifact(t, "write-once-sbom", "application/sbom", imgA)
 
-		var before map[string]fileState
-
-		for i := range 2 {
-			if i == 1 {
-				backdate(t, dir)
-				before = snapshot(t, dir)
-			}
-
+		push := func(i int) {
 			registrytest.PushBlob(t, baseUrl, repo, sbom.Config)
 			registrytest.PushBlob(t, baseUrl, repo, sbom.Layer)
 
@@ -148,14 +130,14 @@ func TestServerWriteOnce(t *testing.T) {
 			}
 		}
 
-		after := snapshot(t, dir)
-		assertUnchanged(t, before, after)
+		push(0)
+		assertNoWrites(t, st, func() { push(1) })
 
 		link := slashPath(
 			"docker/registry/v2/repositories", repo, "_referrers",
 			"sha256", encoded(imgA.ManifestDigest), "sha256", encoded(sbom.ManifestDigest), "link",
 		)
-		if _, ok := after[link]; !ok {
+		if _, ok := st.files(t)[link]; !ok {
 			t.Errorf("referrer link %s missing", link)
 		}
 	})
@@ -176,10 +158,13 @@ func TestServerWriteOnce(t *testing.T) {
 // with a resolver that never finds a tag, so the driver alone stops the tag
 // change.
 func TestServerWriteOnceDriverRejects(t *testing.T) {
+	forEachKind(t, registryKinds, testServerWriteOnceDriverRejects)
+}
+
+func testServerWriteOnceDriverRejects(t *testing.T, st testStore) {
 	const repo = "docker.io/library/ubuntu"
 
-	dir := t.TempDir()
-	cfg := newWriteOnceConfig(t, dir)
+	cfg := newWriteOnceConfigOn(st.inner(t))
 	cfg.Tags = missingTags{}
 	baseUrl := startServerWith(t, cfg)
 
@@ -205,15 +190,17 @@ func TestServerWriteOnceDriverRejects(t *testing.T) {
 
 	// The registry stores the revision and indexes it under the tag before
 	// it moves the tag, so both links of B remain.
+	files := st.files(t)
+
 	for _, p := range []string{
-		revisionLink(dir, repo, imgB.ManifestDigest),
-		filepath.Join(dir, filepath.FromSlash(slashPath(
+		revisionLink(repo, imgB.ManifestDigest),
+		slashPath(
 			"docker/registry/v2/repositories", repo, "_manifests/tags/v1/index/sha256",
 			encoded(imgB.ManifestDigest), "link",
-		))),
+		),
 	} {
-		if _, err := os.Stat(p); err != nil {
-			t.Errorf("link of B: %v, want it to exist", err)
+		if _, ok := files[p]; !ok {
+			t.Errorf("link of B %s missing, want it to exist", p)
 		}
 	}
 }
@@ -227,10 +214,7 @@ func TestNewWriteOnceWithoutTags(t *testing.T) {
 	}
 }
 
-func newWriteOnceConfig(t *testing.T, dir string) server.Config {
-	t.Helper()
-
-	driver := newDriver(t, dir)
+func newWriteOnceConfigOn(driver storagedriver.StorageDriver) server.Config {
 	store := registrylayout.New(driver)
 
 	return server.Config{
@@ -301,38 +285,6 @@ func snapshot(t *testing.T, dir string) map[string]fileState {
 	return out
 }
 
-func assertUnchanged(t *testing.T, before, after map[string]fileState) {
-	t.Helper()
-
-	for _, p := range slices.Sorted(maps.Keys(after)) {
-		if _, ok := before[p]; !ok {
-			t.Errorf("new file %s", p)
-		}
-	}
-
-	for _, p := range slices.Sorted(maps.Keys(before)) {
-		assertSameFile(t, p, before[p], after[p])
-	}
-}
-
-// assertSameFile compares identity as well as mtime, because the driver
-// replaces a file on every write and a rewrite within the mtime granularity
-// still shows up as a different file.
-func assertSameFile(t *testing.T, p string, before, after fileState) {
-	t.Helper()
-
-	switch {
-	case after.info == nil:
-		t.Errorf("%s disappeared", p)
-	case !os.SameFile(before.info, after.info):
-		t.Errorf("%s was replaced", p)
-	case !after.info.ModTime().Equal(before.info.ModTime()):
-		t.Errorf("%s mtime %v, want %v", p, after.info.ModTime(), before.info.ModTime())
-	case !bytes.Equal(before.content, after.content):
-		t.Errorf("%s content changed from %q to %q", p, before.content, after.content)
-	}
-}
-
 func assertTag(t *testing.T, baseUrl, repo, tag, want string) {
 	t.Helper()
 
@@ -346,14 +298,14 @@ func assertTag(t *testing.T, baseUrl, repo, tag, want string) {
 	}
 }
 
-func revisionLink(dir, repo, dgst string) string {
-	return filepath.Join(dir, filepath.FromSlash(slashPath(
+func revisionLink(repo, dgst string) string {
+	return slashPath(
 		"docker/registry/v2/repositories",
 		repo,
 		"_manifests/revisions/sha256",
 		encoded(dgst),
 		"link",
-	)))
+	)
 }
 
 func layerLink(repo, dgst string) string {

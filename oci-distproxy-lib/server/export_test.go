@@ -11,8 +11,8 @@ import (
 
 func TestExportPullBack(t *testing.T) {
 	for _, c := range exportCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			baseUrl := startServerWith(t, newExportConfig(t, t.TempDir(), c.layout, false))
+		t.Run(c.name, func(t *testing.T) {
+			baseUrl := startServerWith(t, c.config(t, c.newStore(t), false))
 			assertPullBack(t, baseUrl, pushGolden(t, baseUrl))
 		})
 	}
@@ -58,8 +58,8 @@ func assertPullBack(t *testing.T, baseUrl string, g goldenPush) {
 
 func TestExportListing(t *testing.T) {
 	for _, c := range exportCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			baseUrl := startServerWith(t, newExportConfig(t, t.TempDir(), c.layout, false))
+		t.Run(c.name, func(t *testing.T) {
+			baseUrl := startServerWith(t, c.config(t, c.newStore(t), false))
 
 			assertJsonList(t, baseUrl+"/v2/_catalog", "repositories", []string{})
 
@@ -116,16 +116,16 @@ func TestExportListing(t *testing.T) {
 
 func TestExportReferrersSurviveRestart(t *testing.T) {
 	for _, c := range exportCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+		t.Run(c.name, func(t *testing.T) {
+			st := c.newStore(t)
 
-			baseUrl, stop := startStoppable(t, newExportConfig(t, dir, c.layout, false))
+			baseUrl, stop := startStoppable(t, c.config(t, st, false))
 			g := pushGolden(t, baseUrl)
 
 			assertReferrer(t, baseUrl, g)
 			stop()
 
-			baseUrl = startServerWith(t, newExportConfig(t, dir, c.layout, false))
+			baseUrl = startServerWith(t, c.config(t, st, false))
 			assertReferrer(t, baseUrl, g)
 			assertPullBack(t, baseUrl, g)
 
@@ -140,7 +140,7 @@ func TestExportReferrersSurviveRestart(t *testing.T) {
 
 			// Only the pool blob of the artifact manifest still names it.
 			sbom := encoded(g.sbom.ManifestDigest)
-			for p, content := range storeFiles(t, dir) {
+			for p, content := range st.files(t) {
 				if p != c.blobFile(g.sbom.ManifestDigest) &&
 					(strings.Contains(p, sbom) || bytes.Contains(content, []byte(sbom))) {
 					t.Errorf("%s names the deleted artifact after delete", p)

@@ -2,16 +2,11 @@ package exportlayout_test
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
-	"github.com/ngicks/go-fsys-helper/vroot"
-	"github.com/ngicks/go-fsys-helper/vroot/osfs"
 
-	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 )
 
@@ -51,18 +46,23 @@ func TestDetect(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			inner := newStore(t, tc.dirs, tc.files)
+			forEachStore(t, func(t *testing.T, st store) {
+				inner := plant(t, st, tc.dirs, tc.files)
 
-			got, ok, err := exportlayout.Detect(t.Context(), inner)
-			if err != nil || got != tc.want || ok != tc.wantOk {
-				t.Errorf("Detect = %q, %t, %v, want %q, %t, nil", got, ok, err, tc.want, tc.wantOk)
-			}
+				got, ok, err := exportlayout.Detect(t.Context(), inner)
+				if err != nil || got != tc.want || ok != tc.wantOk {
+					t.Errorf("Detect = %q, %t, %v, want %q, %t, nil",
+						got, ok, err, tc.want, tc.wantOk)
+				}
+			})
 		})
 	}
 }
 
-func TestDetectTwoLayouts(t *testing.T) {
-	inner := newStore(t, []string{"docker/registry/v2"}, []string{"refset.json"})
+func TestDetectTwoLayouts(t *testing.T) { forEachStore(t, testDetectTwoLayouts) }
+
+func testDetectTwoLayouts(t *testing.T, st store) {
+	inner := plant(t, st, []string{"docker/registry/v2"}, []string{"refset.json"})
 
 	_, ok, err := exportlayout.Detect(t.Context(), inner)
 	if err == nil || ok {
@@ -76,8 +76,10 @@ func TestDetectTwoLayouts(t *testing.T) {
 	}
 }
 
-func TestDetectDoesNotList(t *testing.T) {
-	inner := noListDriver{newStore(t, nil, []string{"refset.json"})}
+func TestDetectDoesNotList(t *testing.T) { forEachStore(t, testDetectDoesNotList) }
+
+func testDetectDoesNotList(t *testing.T, st store) {
+	inner := noListDriver{plant(t, st, nil, []string{"refset.json"})}
 
 	got, ok, err := exportlayout.Detect(t.Context(), inner)
 	if err != nil || !ok || got != exportlayout.Flat {
@@ -104,31 +106,34 @@ func (noListDriver) Walk(
 	return storagedriver.ErrUnsupportedMethod{}
 }
 
-func newStore(t *testing.T, dirs, files []string) storagedriver.StorageDriver {
+// plant creates dirs and files in st and returns a new driver on it.
+func plant(t *testing.T, st store, dirs, files []string) storagedriver.StorageDriver {
 	t.Helper()
 
-	root := t.TempDir()
-
 	for _, d := range dirs {
-		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(d)), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		makeDir(t, st, d)
 	}
 
 	for _, f := range files {
-		if err := os.WriteFile(
-			filepath.Join(root, filepath.FromSlash(f)),
-			[]byte("{}"),
-			0o644,
-		); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, st, f, "{}")
 	}
 
-	fsys, err := osfs.NewFs(root)
-	if err != nil {
-		t.Fatalf("osfs.NewFs: %v", err)
-	}
+	return st.open(t)
+}
 
-	return vrootdriver.New(vroot.Widen(fsys))
+// TestDetectSiblingPrefixes checks that a store in a bucket sees only the
+// keys below its own prefix, also where the prefix of another store starts
+// with the same characters.
+func TestDetectSiblingPrefixes(t *testing.T) {
+	svc := s3.Get(t)
+	bucket := svc.NewBucket(t)
+
+	plant(t, s3StoreAt(svc, bucket, "stores/ab"), []string{"docker/registry/v2/blobs"}, nil)
+	plant(t, s3StoreAt(svc, bucket, "stores/a-refs"), nil, []string{"x"})
+	flat := plant(t, s3StoreAt(svc, bucket, "stores/a"), nil, []string{"refset.json"})
+
+	got, ok, err := exportlayout.Detect(t.Context(), flat)
+	if err != nil || !ok || got != exportlayout.Flat {
+		t.Errorf("Detect = %q, %t, %v, want flat", got, ok, err)
+	}
 }

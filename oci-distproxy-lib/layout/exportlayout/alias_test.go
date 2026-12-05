@@ -2,21 +2,17 @@ package exportlayout_test
 
 import (
 	"bytes"
-	"errors"
+	"context"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
-	"github.com/ngicks/go-fsys-helper/vroot"
-	"github.com/ngicks/go-fsys-helper/vroot/osfs"
 	"github.com/opencontainers/go-digest"
 
-	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/driver/vrootdriver"
 	rp "github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrypath"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 )
@@ -29,7 +25,7 @@ var aliasCases = []struct {
 	poolFile func(digest.Digest) string
 }{
 	{exportlayout.ModifiedOci, func(d digest.Digest) string {
-		return filepath.Join("blobs", d.Algorithm().String(), d.Encoded())
+		return "blobs/" + d.Algorithm().String() + "/" + d.Encoded()
 	}},
 	{exportlayout.Flat, func(d digest.Digest) string {
 		return d.Algorithm().String() + "_" + d.Encoded()
@@ -39,74 +35,75 @@ var aliasCases = []struct {
 func TestAliasLinkStoresSecondPoolFile(t *testing.T) {
 	for _, c := range aliasCases {
 		t.Run(string(c.layout), func(t *testing.T) {
-			var logs bytes.Buffer
-
-			dir := t.TempDir()
-			d := newExport(t, newOsDriver(t, dir), c.layout, &logs)
-			content := []byte("aliased layer")
-			canonical, alias := digest.FromBytes(content), digest.SHA512.FromBytes(content)
-
-			putPool(t, d, content)
-			assertLinkMissing(t, d, layerLink(alias))
-
-			for range 2 {
-				if err := d.PutContent(
-					t.Context(),
-					layerLink(alias),
-					[]byte(canonical),
-				); err != nil {
-					t.Fatalf("PutContent alias link: %v", err)
-				}
-			}
-
-			aliasFile := filepath.Join(dir, c.poolFile(alias))
-			assertFileContent(t, aliasFile, content)
-			assertLink(t, d, layerLink(alias), alias)
-
-			if n := strings.Count(logs.String(), "stored twice"); n != 1 {
-				t.Errorf("warnings: %d in %q, want 1", n, logs.String())
-			}
-
-			before, err := os.Stat(aliasFile)
-			if err != nil {
-				t.Fatalf("stat: %v", err)
-			}
-
-			// A new driver on the directory knows the alias from the pool alone,
-			// and a repeated write leaves the file as it is.
-			d = newExport(t, newOsDriver(t, dir), c.layout, &logs)
-			assertLink(t, d, layerLink(alias), alias)
-
-			if err := d.PutContent(t.Context(), layerLink(alias), []byte(canonical)); err != nil {
-				t.Fatalf("PutContent alias link after restart: %v", err)
-			}
-
-			if after, err := os.Stat(aliasFile); err != nil || !os.SameFile(before, after) {
-				t.Errorf(
-					"alias file after a repeated write: %v, %v, want the same file",
-					after,
-					err,
-				)
-			}
+			forEachStore(t, func(t *testing.T, st store) {
+				testAliasLinkStoresSecondPoolFile(t, st, c.layout, c.poolFile)
+			})
 		})
+	}
+}
+
+func testAliasLinkStoresSecondPoolFile(
+	t *testing.T,
+	st store,
+	layout exportlayout.Layout,
+	poolFile func(digest.Digest) string,
+) {
+	var logs bytes.Buffer
+
+	d := newExport(t, st.open(t), layout, &logs)
+	content := []byte("aliased layer")
+	canonical, alias := digest.FromBytes(content), digest.SHA512.FromBytes(content)
+
+	putPool(t, d, content)
+	assertLinkMissing(t, d, layerLink(alias))
+
+	for range 2 {
+		if err := d.PutContent(t.Context(), layerLink(alias), []byte(canonical)); err != nil {
+			t.Fatalf("PutContent alias link: %v", err)
+		}
+	}
+
+	assertFile(t, st, poolFile(alias), string(content))
+	assertLink(t, d, layerLink(alias), alias)
+
+	if n := strings.Count(logs.String(), "stored twice"); n != 1 {
+		t.Errorf("warnings: %d in %q, want 1", n, logs.String())
+	}
+
+	// A new driver on the store knows the alias from the pool alone, and a
+	// repeated write changes nothing below it.
+	inner := &writeCounter{StorageDriver: st.open(t)}
+	d = newExport(t, inner, layout, &logs)
+	assertLink(t, d, layerLink(alias), alias)
+
+	if err := d.PutContent(t.Context(), layerLink(alias), []byte(canonical)); err != nil {
+		t.Fatalf("PutContent alias link after restart: %v", err)
+	}
+
+	if n := inner.writes.Load(); n != 0 {
+		t.Errorf("a repeated write of the alias link made %d writes, want none", n)
 	}
 }
 
 func TestAliasLinkWithoutCanonical(t *testing.T) {
 	for _, c := range aliasCases {
 		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
-			d := newExport(t, newOsDriver(t, dir), c.layout, io.Discard)
-			content := []byte("never stored")
-			canonical, alias := digest.FromBytes(content), digest.SHA512.FromBytes(content)
+			forEachStore(t, func(t *testing.T, st store) {
+				d := newExport(t, st.open(t), c.layout, io.Discard)
+				content := []byte("never stored")
+				canonical, alias := digest.FromBytes(content), digest.SHA512.FromBytes(content)
 
-			err := d.PutContent(t.Context(), layerLink(alias), []byte(canonical))
-			if err == nil || !strings.Contains(err.Error(), canonical.String()) {
-				t.Errorf("PutContent: %v, want an error naming %s", err, canonical)
-			}
+				err := d.PutContent(t.Context(), layerLink(alias), []byte(canonical))
+				if err == nil || !strings.Contains(err.Error(), canonical.String()) {
+					t.Errorf("PutContent: %v, want an error naming %s", err, canonical)
+				}
 
-			assertNoFile(t, filepath.Join(dir, c.poolFile(alias)))
-			assertLinkMissing(t, d, layerLink(alias))
+				if exists(t, st, c.poolFile(alias)) {
+					t.Errorf("%s exists", c.poolFile(alias))
+				}
+
+				assertLinkMissing(t, d, layerLink(alias))
+			})
 		})
 	}
 }
@@ -116,47 +113,42 @@ func TestAliasLinkWithoutCanonical(t *testing.T) {
 func TestAliasDeleteMarksIndependent(t *testing.T) {
 	for _, c := range aliasCases {
 		t.Run(string(c.layout), func(t *testing.T) {
-			d := newExport(t, newOsDriver(t, t.TempDir()), c.layout, io.Discard)
-			content := []byte("deleted by one digest")
-			canonical, alias := digest.FromBytes(content), digest.SHA512.FromBytes(content)
+			forEachStore(t, func(t *testing.T, st store) {
+				d := newExport(t, st.open(t), c.layout, io.Discard)
+				content := []byte("deleted by one digest")
+				canonical, alias := digest.FromBytes(content), digest.SHA512.FromBytes(content)
 
-			putPool(t, d, content)
-
-			if err := d.PutContent(t.Context(), layerLink(alias), []byte(canonical)); err != nil {
-				t.Fatalf("PutContent alias link: %v", err)
-			}
-
-			for _, pair := range [][2]digest.Digest{{alias, canonical}, {canonical, alias}} {
-				deleted, kept := pair[0], pair[1]
-
-				if err := d.Delete(t.Context(), layerLink(deleted)); err != nil {
-					t.Fatalf("Delete %s: %v", deleted, err)
-				}
-
-				assertLinkMissing(t, d, layerLink(deleted))
-				assertLink(t, d, layerLink(kept), kept)
+				putPool(t, d, content)
 
 				if err := d.PutContent(
 					t.Context(),
-					layerLink(deleted),
-					[]byte(deleted),
+					layerLink(alias),
+					[]byte(canonical),
 				); err != nil {
-					t.Fatalf("PutContent %s: %v", deleted, err)
+					t.Fatalf("PutContent alias link: %v", err)
 				}
-			}
+
+				for _, pair := range [][2]digest.Digest{{alias, canonical}, {canonical, alias}} {
+					deleted, kept := pair[0], pair[1]
+
+					if err := d.Delete(t.Context(), layerLink(deleted)); err != nil {
+						t.Fatalf("Delete %s: %v", deleted, err)
+					}
+
+					assertLinkMissing(t, d, layerLink(deleted))
+					assertLink(t, d, layerLink(kept), kept)
+
+					if err := d.PutContent(
+						t.Context(),
+						layerLink(deleted),
+						[]byte(deleted),
+					); err != nil {
+						t.Fatalf("PutContent %s: %v", deleted, err)
+					}
+				}
+			})
 		})
 	}
-}
-
-func newOsDriver(t *testing.T, dir string) storagedriver.StorageDriver {
-	t.Helper()
-
-	fsys, err := osfs.NewFs(dir)
-	if err != nil {
-		t.Fatalf("osfs.NewFs: %v", err)
-	}
-
-	return vrootdriver.New(vroot.Widen(fsys))
 }
 
 func newExport(
@@ -215,19 +207,37 @@ func assertLinkMissing(t *testing.T, d storagedriver.StorageDriver, link string)
 	}
 }
 
-func assertFileContent(t *testing.T, p string, want []byte) {
-	t.Helper()
+// writeCounter counts the calls that change the store.
+type writeCounter struct {
+	storagedriver.StorageDriver
 
-	got, err := os.ReadFile(p)
-	if err != nil || !bytes.Equal(got, want) {
-		t.Errorf("%s: %d bytes, %v, want %d identical bytes", p, len(got), err, len(want))
-	}
+	writes atomic.Int64
 }
 
-func assertNoFile(t *testing.T, p string) {
-	t.Helper()
+func (d *writeCounter) PutContent(ctx context.Context, p string, content []byte) error {
+	d.writes.Add(1)
 
-	if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("%s: %v, want not exist", p, err)
-	}
+	return d.StorageDriver.PutContent(ctx, p, content)
+}
+
+func (d *writeCounter) Writer(
+	ctx context.Context,
+	p string,
+	appendMode bool,
+) (storagedriver.FileWriter, error) {
+	d.writes.Add(1)
+
+	return d.StorageDriver.Writer(ctx, p, appendMode)
+}
+
+func (d *writeCounter) Move(ctx context.Context, source, dest string) error {
+	d.writes.Add(1)
+
+	return d.StorageDriver.Move(ctx, source, dest)
+}
+
+func (d *writeCounter) Delete(ctx context.Context, p string) error {
+	d.writes.Add(1)
+
+	return d.StorageDriver.Delete(ctx, p)
 }

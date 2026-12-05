@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -87,14 +85,12 @@ func (img aliasImage) assertPull(t *testing.T, baseUrl, repo string) {
 // digests, which keeps the sha512 digest after a restart.
 func TestExportAliasDigest(t *testing.T) {
 	for _, c := range exportCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+		t.Run(c.name, func(t *testing.T) {
+			st := c.newStore(t)
 			rec := &logRecorder{}
 			img := newAliasImage("alias")
 			newCfg := func() server.Config {
-				cfg := newExportConfig(
-					t, dir, c.layout, true, exportlayout.WithLogger(rec.logger()),
-				)
+				cfg := c.config(t, st, true, exportlayout.WithLogger(rec.logger()))
 				cfg.Logger = rec.logger()
 
 				return cfg
@@ -115,11 +111,10 @@ func TestExportAliasDigest(t *testing.T) {
 				}
 			}
 
+			files := st.files(t)
 			for _, dgst := range []string{img.layerSha256, img.layerSha512} {
-				got, err := os.ReadFile(filepath.Join(dir, c.blobFile(dgst)))
-				if err != nil || !bytes.Equal(got, img.layer) {
-					t.Errorf("%s: equal %v, %v, want the layer", c.blobFile(dgst),
-						bytes.Equal(got, img.layer), err)
+				if got := files[c.blobFile(dgst)]; !bytes.Equal(got, img.layer) {
+					t.Errorf("%s: %d bytes, want the layer", c.blobFile(dgst), len(got))
 				}
 			}
 
@@ -127,19 +122,16 @@ func TestExportAliasDigest(t *testing.T) {
 
 			// A repeated upload, in the repository and in another one, finds
 			// both pool files and rewrites nothing.
-			backdate(t, dir)
-			before := snapshot(t, dir)
+			assertNoWrites(t, st, func() {
+				registrytest.PushBlobAs(t, baseUrl, ubuntu, img.layerSha512, img.layer)
+				registrytest.PushBlobAs(t, baseUrl, app, img.layerSha512, img.layer)
 
-			registrytest.PushBlobAs(t, baseUrl, ubuntu, img.layerSha512, img.layer)
-			registrytest.PushBlobAs(t, baseUrl, app, img.layerSha512, img.layer)
-
-			resp := registrytest.MountBlob(t, baseUrl, "ghcr.io/owner/mounted", ubuntu,
-				img.layerSha512)
-			if resp.StatusCode != http.StatusCreated {
-				t.Errorf("mount %s: status %d, want 201", img.layerSha512, resp.StatusCode)
-			}
-
-			assertUnchanged(t, before, snapshot(t, dir))
+				resp := registrytest.MountBlob(t, baseUrl, "ghcr.io/owner/mounted", ubuntu,
+					img.layerSha512)
+				if resp.StatusCode != http.StatusCreated {
+					t.Errorf("mount %s: status %d, want 201", img.layerSha512, resp.StatusCode)
+				}
+			})
 			assertStoredTwiceWarnings(t, rec, img)
 			img.push(t, baseUrl, app)
 
@@ -160,8 +152,8 @@ func TestExportAliasDigest(t *testing.T) {
 // blob leaves the other digest of the same bytes present.
 func TestExportAliasDeleteIndependent(t *testing.T) {
 	for _, c := range exportCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			baseUrl := startServerWith(t, newExportConfig(t, t.TempDir(), c.layout, false))
+		t.Run(c.name, func(t *testing.T) {
+			baseUrl := startServerWith(t, c.config(t, c.newStore(t), false))
 			img := newAliasImage("delete")
 			img.push(t, baseUrl, ubuntu)
 
@@ -189,14 +181,20 @@ func TestExportAliasDeleteIndependent(t *testing.T) {
 // TestRegistryAliasDigestSurvivesRestart runs the sha512 upload on the
 // registry layout, which keeps the alias as a link file of its own.
 func TestRegistryAliasDigestSurvivesRestart(t *testing.T) {
-	dir := t.TempDir()
-	img := newAliasImage("registry")
+	forEachKind(t, registryKinds, testRegistryAliasDigestSurvivesRestart)
+}
 
-	baseUrl, stop := startStoppable(t, newExportConfig(t, dir, exportlayout.Registry, true))
+func testRegistryAliasDigestSurvivesRestart(t *testing.T, st testStore) {
+	img := newAliasImage("registry")
+	newCfg := func() server.Config {
+		return newExportConfigOn(t, st.inner(t), exportlayout.Registry, true)
+	}
+
+	baseUrl, stop := startStoppable(t, newCfg())
 	img.push(t, baseUrl, ubuntu)
 	stop()
 
-	baseUrl = startServerWith(t, newExportConfig(t, dir, exportlayout.Registry, true))
+	baseUrl = startServerWith(t, newCfg())
 	img.assertPull(t, baseUrl, ubuntu)
 }
 

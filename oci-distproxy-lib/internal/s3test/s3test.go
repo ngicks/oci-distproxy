@@ -12,7 +12,10 @@
 package s3test
 
 import (
+	"bytes"
 	"crypto/rand"
+	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -21,6 +24,8 @@ import (
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/s3impl"
 )
+
+const shortSkip = "s3test: S3 tests run versitygw and skip in short mode"
 
 // Service is a running versitygw.
 type Service struct {
@@ -43,15 +48,27 @@ type Service struct {
 // Start runs a versitygw for the test and stops it in t.Cleanup.
 //
 // Start skips the test in short mode, when versitygw cannot be started by
-// either way, and outside Linux.
+// either way, and outside Linux. A package whose tests each need a service
+// shares one through Shared instead.
 func Start(t testing.TB) *Service {
 	t.Helper()
 
 	if testing.Short() {
-		t.Skip("s3test: S3 tests run versitygw and skip in short mode")
+		t.Skip(shortSkip)
 	}
 
-	return start(t)
+	p, err := launch(t.Logf)
+	if err != nil {
+		failOrSkip(t, err)
+	}
+
+	t.Cleanup(func() {
+		if err := p.stop(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	return p.svc
 }
 
 // NewBucket creates a bucket with a name unique to this call.
@@ -69,6 +86,65 @@ func (s *Service) NewBucket(t testing.TB) string {
 	}
 
 	return name
+}
+
+// PutObject stores content under key in bucket with the S3 API. Tests use
+// it for objects that another S3 client wrote, such as keys the registry
+// drivers refuse as paths.
+func (s *Service) PutObject(t testing.TB, bucket, key string, content []byte) {
+	t.Helper()
+
+	_, err := s.client.PutObjectWithContext(t.Context(), &s3.PutObjectInput{
+		Bucket: new(bucket),
+		Key:    new(key),
+		Body:   bytes.NewReader(content),
+	})
+	if err != nil {
+		t.Fatalf("s3test: put %s/%s: %v", bucket, key, err)
+	}
+}
+
+// GetObject returns the content of key in bucket with the S3 API.
+func (s *Service) GetObject(t testing.TB, bucket, key string) []byte {
+	t.Helper()
+
+	out, err := s.client.GetObjectWithContext(t.Context(), &s3.GetObjectInput{
+		Bucket: new(bucket),
+		Key:    new(key),
+	})
+	if err != nil {
+		t.Fatalf("s3test: get %s/%s: %v", bucket, key, err)
+	}
+	defer out.Body.Close()
+
+	b, err := io.ReadAll(out.Body)
+	if err != nil {
+		t.Fatalf("s3test: read %s/%s: %v", bucket, key, err)
+	}
+
+	return b
+}
+
+// Keys returns every key of bucket with the S3 API, in lexical order.
+func (s *Service) Keys(t testing.TB, bucket string) []string {
+	t.Helper()
+
+	var keys []string
+
+	err := s.client.ListObjectsV2PagesWithContext(t.Context(), &s3.ListObjectsV2Input{
+		Bucket: new(bucket),
+	}, func(page *s3.ListObjectsV2Output, _ bool) bool {
+		for _, o := range page.Contents {
+			keys = append(keys, *o.Key)
+		}
+
+		return true
+	})
+	if err != nil {
+		t.Fatalf("s3test: list %s: %v", bucket, err)
+	}
+
+	return keys
 }
 
 // Params returns the driver parameters for bucket and prefix on the
@@ -100,4 +176,26 @@ func (s *Service) Driver(t testing.TB, bucket, prefix string) storagedriver.Stor
 	}
 
 	return d
+}
+
+// process is a started versitygw and the function that stops it.
+type process struct {
+	svc  *Service
+	stop func() error
+}
+
+// skipError is a reason to skip the tests that need a service rather than
+// fail them: no way to run versitygw, or no platform support.
+type skipError string
+
+func (e skipError) Error() string { return string(e) }
+
+func failOrSkip(t testing.TB, err error) {
+	t.Helper()
+
+	if skip, ok := errors.AsType[skipError](err); ok {
+		t.Skip(string(skip))
+	}
+
+	t.Fatal(err)
 }

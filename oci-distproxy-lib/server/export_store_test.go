@@ -3,8 +3,6 @@ package server_test
 import (
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrytest"
@@ -12,16 +10,16 @@ import (
 
 func TestExportBlobsSurviveRestart(t *testing.T) {
 	for _, c := range exportCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
+		t.Run(c.name, func(t *testing.T) {
+			st := c.newStore(t)
 			img := registrytest.NewImage(t, "restart")
 
-			baseUrl, stop := startStoppable(t, newExportConfig(t, dir, c.layout, false))
+			baseUrl, stop := startStoppable(t, c.config(t, st, false))
 			registrytest.PushBlob(t, baseUrl, ubuntu, img.Config)
 			registrytest.PushBlob(t, baseUrl, ubuntu, img.Layer)
 			stop()
 
-			baseUrl = startServerWith(t, newExportConfig(t, dir, c.layout, false))
+			baseUrl = startServerWith(t, c.config(t, st, false))
 
 			for _, repo := range []string{ubuntu, app} {
 				for _, blob := range [][]byte{img.Config, img.Layer} {
@@ -42,9 +40,9 @@ func TestExportBlobsSurviveRestart(t *testing.T) {
 
 func TestExportBlobDelete(t *testing.T) {
 	for _, c := range exportCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
-			baseUrl := startServerWith(t, newExportConfig(t, dir, c.layout, false))
+		t.Run(c.name, func(t *testing.T) {
+			st := c.newStore(t)
+			baseUrl := startServerWith(t, c.config(t, st, false))
 			blob := []byte("blob to delete")
 			dgst := registrytest.Digest(blob)
 
@@ -65,10 +63,8 @@ func TestExportBlobDelete(t *testing.T) {
 				t.Errorf("HEAD in %s: status %d, want 200", app, resp.StatusCode)
 			}
 
-			if _, err := os.Stat(
-				filepath.Join(dir, filepath.FromSlash(c.blobFile(dgst))),
-			); err != nil {
-				t.Errorf("pool file after delete: %v", err)
+			if _, ok := st.files(t)[c.blobFile(dgst)]; !ok {
+				t.Errorf("pool file %s missing after delete", c.blobFile(dgst))
 			}
 
 			registrytest.PushBlob(t, baseUrl, ubuntu, blob)
@@ -83,19 +79,17 @@ func TestExportBlobDelete(t *testing.T) {
 
 func TestExportWriteOnce(t *testing.T) {
 	for _, c := range exportCases {
-		t.Run(string(c.layout), func(t *testing.T) {
-			dir := t.TempDir()
-			baseUrl := startServerWith(t, newExportConfig(t, dir, c.layout, true))
+		t.Run(c.name, func(t *testing.T) {
+			st := c.newStore(t)
+			baseUrl := startServerWith(t, c.config(t, st, true))
 
-			pushGolden(t, baseUrl)
-
-			backdate(t, dir)
-			before := snapshot(t, dir)
+			// The first push proves that the store sees writes at all.
+			if got := st.writes(t, func() { pushGolden(t, baseUrl) }); len(got) == 0 {
+				t.Fatal("first push: no store file written")
+			}
 
 			// pushGolden uploads every blob in full again.
-			pushGolden(t, baseUrl)
-
-			assertUnchanged(t, before, snapshot(t, dir))
+			assertNoWrites(t, st, func() { pushGolden(t, baseUrl) })
 
 			other := registrytest.NewImage(t, "write-once-other")
 			registrytest.PushBlob(t, baseUrl, ubuntu, other.Config)

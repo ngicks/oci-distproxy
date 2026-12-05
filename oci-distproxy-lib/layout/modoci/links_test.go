@@ -1,10 +1,7 @@
 package modoci_test
 
 import (
-	"errors"
-	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -15,8 +12,10 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrytest"
 )
 
-func TestLayerLinkDeleteMarks(t *testing.T) {
-	d, dir := newDriver(t)
+func TestLayerLinkDeleteMarks(t *testing.T) { forEachStore(t, testLayerLinkDeleteMarks) }
+
+func testLayerLinkDeleteMarks(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	content := []byte("layer")
 	dgst := digest.FromBytes(content)
 
@@ -44,7 +43,7 @@ func TestLayerLinkDeleteMarks(t *testing.T) {
 	}
 
 	assertLayerLink(t, d, linkB, dgst)
-	assertFile(t, dir, "blobs/sha256/"+dgst.Encoded(), string(content))
+	assertFile(t, st, "blobs/sha256/"+dgst.Encoded(), string(content))
 
 	if err := d.PutContent(t.Context(), linkA, []byte(dgst)); err != nil {
 		t.Fatalf("PutContent: %v", err)
@@ -52,7 +51,7 @@ func TestLayerLinkDeleteMarks(t *testing.T) {
 
 	assertLayerLink(t, d, linkA, dgst)
 
-	if entries, _ := os.ReadDir(dir); len(entries) != 1 || entries[0].Name() != "blobs" {
+	if entries := storeEntries(t, st); len(entries) != 1 || entries[0] != "blobs" {
 		t.Errorf("store holds %v, want blobs only", entries)
 	}
 
@@ -61,13 +60,15 @@ func TestLayerLinkDeleteMarks(t *testing.T) {
 		t.Fatalf("Delete: %v", err)
 	}
 
-	assertLayerLink(t, newDriverOn(t, dir), linkA, dgst)
+	assertLayerLink(t, newDriverOn(t, st), linkA, dgst)
 }
 
 // TestLayerLinkAlias checks that an alias link reads as its own digest once
 // the pool holds the blob under it too.
-func TestLayerLinkAlias(t *testing.T) {
-	d, dir := newDriver(t)
+func TestLayerLinkAlias(t *testing.T) { forEachStore(t, testLayerLinkAlias) }
+
+func testLayerLinkAlias(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	content := []byte("aliased")
 	canonical := digest.FromBytes(content)
 	alias := digest.SHA512.FromBytes(content)
@@ -83,11 +84,13 @@ func TestLayerLinkAlias(t *testing.T) {
 	}
 
 	assertLayerLink(t, d, layerLink(name, alias), alias)
-	assertFile(t, dir, "blobs/sha512/"+alias.Encoded(), string(content))
+	assertFile(t, st, "blobs/sha512/"+alias.Encoded(), string(content))
 }
 
-func TestLayerLinksConcurrent(t *testing.T) {
-	d, _ := newDriver(t)
+func TestLayerLinksConcurrent(t *testing.T) { forEachStore(t, testLayerLinksConcurrent) }
+
+func testLayerLinksConcurrent(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	content := []byte("concurrent")
 	dgst := digest.FromBytes(content)
 
@@ -117,8 +120,10 @@ func TestLayerLinksConcurrent(t *testing.T) {
 
 // TestRefWriteDeleteConcurrent checks that racing writes and deletes of one
 // ref leave it either complete or absent.
-func TestRefWriteDeleteConcurrent(t *testing.T) {
-	d, dir := newDriver(t)
+func TestRefWriteDeleteConcurrent(t *testing.T) { forEachStore(t, testRefWriteDeleteConcurrent) }
+
+func testRefWriteDeleteConcurrent(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	img := registrytest.NewImage(t, "race")
 
 	putBlob(t, d, img.Manifest)
@@ -144,18 +149,17 @@ func TestRefWriteDeleteConcurrent(t *testing.T) {
 			t.Fatalf("PutContent: %v", err)
 		}
 
-		refDir := filepath.Join(dir, "refs", name, "_tag", "v1")
-		_, layoutErr := os.Stat(filepath.Join(refDir, "oci-layout"))
-		_, indexErr := os.Stat(filepath.Join(refDir, "index.json"))
-
-		if indexErr == nil && layoutErr != nil {
-			t.Fatalf("index.json without oci-layout: %v", layoutErr)
+		refDir := "refs/" + name + "/_tag/v1"
+		if exists(t, st, refDir+"/index.json") && !exists(t, st, refDir+"/oci-layout") {
+			t.Fatal("index.json without oci-layout")
 		}
 	}
 }
 
-func TestUploads(t *testing.T) {
-	d, dir := newDriver(t)
+func TestUploads(t *testing.T) { forEachStore(t, testUploads) }
+
+func testUploads(t *testing.T, st store) {
+	d := newDriverOn(t, st)
 	content := []byte("uploaded blob")
 	dgst := digest.FromBytes(content)
 	upload := registrypath.Path{Kind: registrypath.KindUpload, Name: name, UploadId: "id"}
@@ -179,7 +183,7 @@ func TestUploads(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	assertFile(t, dir, ".uploads/"+name+"/id/data", string(content))
+	assertFile(t, st, ".uploads/"+name+"/id/data", string(content))
 
 	state := upload
 	state.Rest = "hashstates/sha256/13"
@@ -197,15 +201,13 @@ func TestUploads(t *testing.T) {
 		t.Fatalf("Move: %v", err)
 	}
 
-	assertFile(t, dir, "blobs/sha256/"+dgst.Encoded(), string(content))
+	assertFile(t, st, "blobs/sha256/"+dgst.Encoded(), string(content))
 
 	if err := d.Delete(t.Context(), upload.String()); err != nil {
 		t.Fatalf("Delete upload: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(dir, ".uploads", name, "id")); !errors.Is(
-		err, os.ErrNotExist,
-	) {
-		t.Errorf("upload directory after delete: %v, want not exist", err)
+	if exists(t, st, ".uploads/"+name+"/id") {
+		t.Error("upload directory exists after delete")
 	}
 }

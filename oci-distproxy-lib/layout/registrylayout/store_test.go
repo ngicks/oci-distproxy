@@ -36,8 +36,9 @@ var (
 )
 
 func TestStoreReferrers(t *testing.T) {
-	for name, driver := range drivers(t) {
+	for name, open := range drivers() {
 		t.Run(name, func(t *testing.T) {
+			driver := open(t)
 			ctx := t.Context()
 			store := registrylayout.New(driver)
 
@@ -135,8 +136,9 @@ func TestStoreAddReferrerKeepsExistingLink(t *testing.T) {
 }
 
 func TestStoreResolveTag(t *testing.T) {
-	for name, driver := range drivers(t) {
+	for name, open := range drivers() {
 		t.Run(name, func(t *testing.T) {
+			driver := open(t)
 			ctx := t.Context()
 			store := registrylayout.New(driver)
 			dgst := digest.FromString("manifest")
@@ -188,8 +190,9 @@ func TestStoreResolveTagRejectsInvalidInput(t *testing.T) {
 }
 
 func TestStoreReadManifest(t *testing.T) {
-	for name, driver := range drivers(t) {
+	for name, open := range drivers() {
 		t.Run(name, func(t *testing.T) {
+			driver := open(t)
 			ctx := t.Context()
 			store := registrylayout.New(driver)
 
@@ -269,12 +272,21 @@ func TestStoreRejectsInvalidInput(t *testing.T) {
 	}
 }
 
-func drivers(t *testing.T) map[string]storagedriver.StorageDriver {
-	t.Helper()
-
-	return map[string]storagedriver.StorageDriver{
-		"osfs":  newOsDriver(t, t.TempDir()),
-		"memfs": vrootdriver.New(memfs.New("mem")),
+// drivers opens each driver inside its own subtest. The s3 driver skips in
+// short mode and when versitygw cannot start, and the skip then reaches its
+// subtest only.
+func drivers() map[string]func(t *testing.T) storagedriver.StorageDriver {
+	return map[string]func(t *testing.T) storagedriver.StorageDriver{
+		"osfs": func(t *testing.T) storagedriver.StorageDriver {
+			return newOsDriver(t, t.TempDir())
+		},
+		"memfs": func(*testing.T) storagedriver.StorageDriver {
+			return vrootdriver.New(memfs.New("mem"))
+		},
+		"s3": func(t *testing.T) storagedriver.StorageDriver {
+			svc := s3.Get(t)
+			return svc.Driver(t, svc.NewBucket(t), "stores/a")
+		},
 	}
 }
 
