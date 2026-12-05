@@ -11,6 +11,30 @@ import (
 	"time"
 )
 
+// runPodmanOnce runs bin with args and conf as its registries.conf, and
+// returns its exit code.
+func runPodmanOnce(
+	ctx context.Context,
+	bin, conf string,
+	args []string,
+	run PodmanRun,
+	plan podmanPlan,
+) (int, error) {
+	cmd := exec.Command(bin, args...)
+	cmd.Env = podmanEnv(os.Environ(), conf)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = run.Stdin, run.Stdout, run.Stderr
+	cmd.WaitDelay = podmanWaitDelay
+
+	if err := cmd.Start(); err != nil {
+		return 0, fmt.Errorf("podman: start %s: %w", bin, err)
+	}
+
+	waitErr := waitPodman(ctx, cmd, orDefault(plan.termGrace, podmanTermGrace),
+		orDefault(plan.killGrace, podmanKillGrace))
+
+	return podmanExitCode(bin, cmd.ProcessState, waitErr)
+}
+
 // podmanEnv returns environ with CONTAINERS_REGISTRIES_CONF set to conf.
 // It drops CONTAINERS_REGISTRIES_CONF_OVERRIDE, because podman merges that
 // file on top of conf and it could undo the redirects and the blocks.

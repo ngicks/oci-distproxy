@@ -1,11 +1,14 @@
 package distproxy
 
 import (
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,9 +20,18 @@ import (
 // With $FAKE_PODMAN_SLEEP it sleeps, records SIGTERM and exits 7 on it, or
 // ignores SIGTERM with $FAKE_PODMAN_IGNORE_TERM. With $FAKE_PODMAN_EXEC_SLEEP
 // the sleep replaces the script, so SIGTERM ends the process.
+//
+// Each call also counts itself in $out.count and keeps its arguments and
+// registries.conf in $out.argv.<n> and $out.conf.<n>. Call
+// $FAKE_PODMAN_FAIL_CALL exits 9. With $FAKE_PODMAN_WAIT the script creates
+// $out.started and waits until $out.release exists.
 const fakePodmanScript = `#!/bin/sh
 out="$FAKE_PODMAN_OUT"
+n=$(( $(cat "$out.count" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$out.count"
 printf '%s\0' "$@" > "$out.argv"
+printf '%s\0' "$@" > "$out.argv.$n"
+cp "$CONTAINERS_REGISTRIES_CONF" "$out.conf.$n"
 {
   echo "conf=$CONTAINERS_REGISTRIES_CONF"
   echo "override=${CONTAINERS_REGISTRIES_CONF_OVERRIDE-<unset>}"
@@ -29,6 +41,11 @@ printf '%s\0' "$@" > "$out.argv"
 } > "$out.env"
 cp "$CONTAINERS_REGISTRIES_CONF" "$out.conf"
 if [ -n "$FAKE_PODMAN_STDIN" ]; then cat; fi
+if [ -n "$FAKE_PODMAN_WAIT" ]; then
+  : > "$out.started"
+  while [ ! -e "$out.release" ]; do sleep 0.05; done
+fi
+if [ "$n" = "$FAKE_PODMAN_FAIL_CALL" ]; then exit 9; fi
 if [ -n "$FAKE_PODMAN_EXEC_SLEEP" ]; then
   : > "$out.started"
   exec sleep "$FAKE_PODMAN_EXEC_SLEEP"
@@ -86,7 +103,70 @@ func fakeRecord(t *testing.T, out, kind string) string {
 func fakeArgv(t *testing.T, out string) []string {
 	t.Helper()
 
-	return strings.Split(strings.TrimSuffix(fakeRecord(t, out, "argv"), "\x00"), "\x00")
+	return fakeArgvOf(t, out, "argv")
+}
+
+// fakeArgvOf decodes the NUL-separated arguments of record kind.
+func fakeArgvOf(t *testing.T, out, kind string) []string {
+	t.Helper()
+
+	return strings.Split(strings.TrimSuffix(fakeRecord(t, out, kind), "\x00"), "\x00")
+}
+
+// fakeCalls returns how often the fake podman ran.
+func fakeCalls(t *testing.T, out string) int {
+	t.Helper()
+
+	b, err := os.ReadFile(out + ".count")
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return n
+}
+
+// whileFakeRuns runs f with the session address once the fake podman of
+// FAKE_PODMAN_WAIT started, then releases the fake podman. Call it before
+// the run, and read the result after the run returned.
+func whileFakeRuns(t *testing.T, out string, f func(addr string) string) <-chan string {
+	t.Helper()
+	t.Setenv("FAKE_PODMAN_WAIT", "1")
+
+	result := make(chan string, 1)
+
+	go func() {
+		defer func() { _ = os.WriteFile(out+".release", nil, 0o644) }()
+
+		if !waitForFile(out + ".started") {
+			result <- "the fake podman did not start"
+			return
+		}
+
+		conf, err := os.ReadFile(out + ".conf.1")
+		if err != nil {
+			result <- err.Error()
+			return
+		}
+
+		m := sessionAddrRegexp.FindStringSubmatch(string(conf))
+		if m == nil {
+			result <- "registries.conf names no session address"
+			return
+		}
+
+		result <- f(m[1])
+	}()
+
+	return result
 }
 
 var sessionAddrRegexp = regexp.MustCompile(

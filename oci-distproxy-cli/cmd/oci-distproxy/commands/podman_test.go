@@ -20,8 +20,8 @@ func TestPodmanUsageErrors(t *testing.T) {
 		want string
 	}{
 		{[]string{"podman", "--dir", "x"}, "no podman command"},
-		{[]string{"podman", "--dir", "x", "pull", "y"}, "put the podman command after --"},
-		{[]string{"podman", "pull", "--", "y"}, "put the podman command after --"},
+		{[]string{"podman", "--dir", "x", "run", "y"}, "put the podman command after --"},
+		{[]string{"podman", "run", "--", "y"}, "put the podman command after --"},
 		{[]string{"podman", "--dir", "x", "--"}, "no podman command after --"},
 		{[]string{"podman", "--bogus", "--", "version"}, "unknown flag: --bogus"},
 	} {
@@ -77,30 +77,21 @@ func TestPodmanPassesThroughExitCode(t *testing.T) {
 	}
 }
 
-// TestPodmanDashBeforeSubcommand checks that a child command of podman gets
-// its name only before --. After -- the name belongs to podman.
+// TestPodmanDashBeforeSubcommand checks that the pull command gets its name
+// only before --. After -- the name belongs to podman.
 func TestPodmanDashBeforeSubcommand(t *testing.T) {
-	var childArgs []string
-
 	absent := filepath.Join(t.TempDir(), "absent-podman")
 
-	err := executeRoot(t, rootWithChild(t, &childArgs),
+	err := executePodman(t,
 		"podman", "--dir", t.TempDir(), "--podman-bin", absent, "--", "pull", "y",
 	)
 	if err == nil || !strings.Contains(err.Error(), absent) {
 		t.Errorf("podman -- pull y = %v, want the pass-through looking for %s", err, absent)
 	}
 
-	if childArgs != nil {
-		t.Errorf("the child pull ran with %q for podman -- pull y", childArgs)
-	}
-
-	if err := executeRoot(t, rootWithChild(t, &childArgs), "podman", "pull", "y"); err != nil {
-		t.Fatalf("podman pull y: %v", err)
-	}
-
-	if !slices.Equal(childArgs, []string{"y"}) {
-		t.Errorf("the child pull got %q, want [y]", childArgs)
+	err = executePodman(t, "podman", "pull", "--dir", t.TempDir(), "--podman-bin", absent, "y")
+	if err == nil || !strings.Contains(err.Error(), `image ref "y" has no registry host`) {
+		t.Errorf("podman pull y = %v, want the refusal of the pull command", err)
 	}
 }
 
@@ -121,28 +112,6 @@ func TestPodmanConfigShowsBin(t *testing.T) {
 		!strings.Contains(stdout.String(), `"bin": "/opt/podman"`) {
 		t.Errorf("config =\n%s\nwant the podman section", stdout.String())
 	}
-}
-
-func rootWithChild(t *testing.T, childArgs *[]string) *cobra.Command {
-	t.Helper()
-
-	root := rootCmd()
-
-	podman, _, err := root.Find([]string{"podman"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	podman.AddCommand(&cobra.Command{
-		Use: "pull",
-		RunE: func(_ *cobra.Command, args []string) error {
-			*childArgs = args
-
-			return nil
-		},
-	})
-
-	return root
 }
 
 func executePodman(t *testing.T, args ...string) error {

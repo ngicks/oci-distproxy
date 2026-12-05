@@ -17,11 +17,12 @@ Available today:
 - The referrers API, write-once and read-only work on every layout.
 - `oci-distproxy prune` cleans up what an interrupted push left in an export store in a directory or a bucket.
 - `oci-distproxy podman -- <podman command>` runs podman against a store through an in-process server on a random port.
+- `oci-distproxy podman pull` loads images of a store into podman.
 - The OCI distribution-spec conformance suite v1.1.1 passes all four categories on every store kind and layout pair.
 
 Planned and not available yet:
 
-- `podman pull`, `podman push` and a `skopeo` wrapper command.
+- `podman push` and a `skopeo` wrapper command.
 - A helper that copies images from one store to another.
 - A GPG sign and verify helper.
 
@@ -339,6 +340,18 @@ The wrapper removes the directory when podman exits. Your podman configuration f
 - `--read-only` rejects every write. `serve.read_only` and `serve.write_once` apply as well.
 - `--podman-bin` names the podman executable. The default is `podman` from `PATH`.
 - The exit code is the exit code of podman. A failure of the wrapper itself exits with 125.
+
+`oci-distproxy podman pull` takes the image refs as arguments and the podman pull options after `--`.
+It serves the store read-only.
+
+```sh
+oci-distproxy podman pull --dir ./store --layout flat docker.io/library/ubuntu:24.04 -- --platform linux/arm64
+```
+
+- Each ref needs its full name with a registry host. `ubuntu` and `library/ubuntu` fail before podman runs.
+- `--all` pulls every tag of the store and takes no ref. It needs the layout `flat` or `modified-oci`.
+- podman cannot list tags behind the generated file. The wrapper expands `--all-tags` and `-a` after `--` to every tag of each given repository in the store.
+- A store cannot hold a registry host with a port, such as `localhost:5000`. The wrapper refuses such refs.
 
 ## Configuration
 

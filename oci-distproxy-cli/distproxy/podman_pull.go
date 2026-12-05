@@ -1,0 +1,214 @@
+package distproxy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
+)
+
+// PodmanPullRun is one run of podman pull through PodmanPull.
+type PodmanPullRun struct {
+	// Refs are the images to pull, each by full name with an optional tag
+	// or digest. podman pulls a ref without tag and digest as :latest.
+	Refs []string
+	// All pulls every tag the store holds in place of Refs.
+	All bool
+	// Args are options of podman pull. They precede the refs on the command
+	// line and pass to podman as they are, except --all-tags.
+	Args []string
+	// Stdout and Stderr are the standard streams of podman, as in PodmanRun.
+	Stdout io.Writer
+	Stderr io.Writer
+}
+
+// PodmanPull pulls images from the store of cfg into podman and returns the
+// exit code of podman. It runs podman as RunPodman does, with a read-only
+// session, so a pull never changes the store.
+//
+// Each ref needs its full name, such as docker.io/library/ubuntu:24.04.
+// The registry hosts of the refs are redirected to the session beside the
+// hosts of the store, so a ref the store lacks fails at the session.
+//
+// With run.All, PodmanPull pulls <repository>:<tag> for every tag of the
+// store, which must have the flat or the modified-oci layout. A manifest
+// without a tag is not pulled. A store without a tag runs no podman and
+// returns 0.
+//
+// podman lists the tags for --all-tags at the original registry, which the
+// generated registries.conf blocks. PodmanPull therefore takes --all-tags,
+// --all-tags=true and -a out of run.Args and replaces each ref, a
+// repository without tag and digest, by its tags in the store.
+// --all-tags=false is taken out as well. Any other option passes through.
+//
+// Many refs run podman several times, each time with at most 500 refs and
+// 64 KiB of arguments, so the command line stays below the limit of the
+// system. The first run that fails
+// returns its exit code and the rest do not run.
+func PodmanPull(ctx context.Context, cfg Config, run PodmanPullRun) (exitCode int, err error) {
+	return podmanPull(ctx, cfg, run, pullBatchLimit{refs: pullBatchRefs, bytes: pullBatchBytes})
+}
+
+const (
+	// pullBatchRefs and pullBatchBytes bound one podman pull. Linux takes
+	// about 2 MiB of arguments and environment; the bounds leave room for a
+	// large environment and for other systems.
+	pullBatchRefs  = 500
+	pullBatchBytes = 64 << 10
+)
+
+// pullBatchLimit bounds the refs of one podman pull.
+type pullBatchLimit struct {
+	refs  int
+	bytes int
+}
+
+func podmanPull(
+	ctx context.Context,
+	cfg Config,
+	run PodmanPullRun,
+	limit pullBatchLimit,
+) (int, error) {
+	options, allTags := takeAllTags(run.Args)
+
+	refs, err := checkPull(cfg, run, allTags)
+	if err != nil {
+		return 0, fmt.Errorf("podman pull: %w", err)
+	}
+
+	hosts := make([]string, 0, len(refs))
+	for _, r := range refs {
+		hosts = append(hosts, r.host())
+	}
+
+	return runPodman(ctx, cfg, PodmanRun{Stdout: run.Stdout, Stderr: run.Stderr}, podmanPlan{
+		readOnly:   true,
+		extraHosts: hosts,
+		args: func(_ string, sess *Session) ([][]string, error) {
+			names, err := pullNames(ctx, sess, run.All, allTags, refs)
+			if err != nil {
+				return nil, fmt.Errorf("pull: %s: %w", sess.store.location, err)
+			}
+
+			if len(names) == 0 {
+				if run.Stderr != nil {
+					_, _ = fmt.Fprintf(run.Stderr,
+						"podman pull: no image to pull: %s holds no tag\n", sess.store.location)
+				}
+
+				return nil, nil
+			}
+
+			return pullBatches(options, names, limit), nil
+		},
+	})
+}
+
+// checkPull refuses a pull that cannot work before anything starts, and
+// returns the parsed refs.
+func checkPull(cfg Config, run PodmanPullRun, allTags bool) ([]imageRef, error) {
+	switch {
+	case run.All && len(run.Refs) > 0:
+		return nil, fmt.Errorf("--all takes no image ref, and %q are given", run.Refs)
+	case !run.All && len(run.Refs) == 0:
+		return nil, errors.New("no image ref: give image refs by full name, or --all")
+	case run.All && allTags:
+		return nil, errors.New("--all-tags with --all: --all pulls every tag already")
+	}
+
+	if layout := exportlayout.Layout(cfg.Store.Layout); run.All &&
+		layout != exportlayout.Flat && layout != exportlayout.ModifiedOci {
+		return nil, fmt.Errorf(
+			"--all needs the store layout %q or %q, and the configured layout is %q",
+			exportlayout.Flat, exportlayout.ModifiedOci, cfg.Store.Layout,
+		)
+	}
+
+	refs, err := parseImageRefs(run.Refs)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, r := range refs {
+		if allTags && !r.bare() {
+			return nil, fmt.Errorf(
+				"--all-tags takes a repository without tag and digest, and %q has one", r.given,
+			)
+		}
+	}
+
+	return refs, nil
+}
+
+// pullNames returns the refs to pull from sess.
+func pullNames(
+	ctx context.Context,
+	sess *Session,
+	all, allTags bool,
+	refs []imageRef,
+) ([]string, error) {
+	switch {
+	case all:
+		return storeTagRefs(ctx, sess.Handler())
+	case allTags:
+		return expandAllTags(ctx, sess.Handler(), refs)
+	}
+
+	names := make([]string, 0, len(refs))
+	for _, r := range refs {
+		names = append(names, r.given)
+	}
+
+	return names, nil
+}
+
+// takeAllTags takes the --all-tags options out of options. The last of them
+// decides, as for podman.
+func takeAllTags(options []string) (rest []string, allTags bool) {
+	rest = make([]string, 0, len(options))
+
+	for _, o := range options {
+		switch o {
+		case "--all-tags", "--all-tags=true", "-a":
+			allTags = true
+		case "--all-tags=false":
+			allTags = false
+		default:
+			rest = append(rest, o)
+		}
+	}
+
+	return rest, allTags
+}
+
+// pullBatches splits refs into podman pull argument lists of pull, options
+// and at most limit refs each. A ref longer than limit.bytes runs alone.
+func pullBatches(options, refs []string, limit pullBatchLimit) [][]string {
+	head := append([]string{"pull"}, options...)
+
+	headSize := 0
+	for _, a := range head {
+		headSize += len(a) + 1
+	}
+
+	var (
+		batches [][]string
+		batch   []string
+		size    = headSize
+	)
+
+	for _, ref := range refs {
+		if len(batch) > 0 && (len(batch) >= limit.refs || size+len(ref)+1 > limit.bytes) {
+			batches = append(batches, slices.Concat(head, batch))
+			batch, size = nil, headSize
+		}
+
+		batch = append(batch, ref)
+		size += len(ref) + 1
+	}
+
+	return append(batches, slices.Concat(head, batch))
+}

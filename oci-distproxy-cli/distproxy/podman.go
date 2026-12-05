@@ -67,8 +67,8 @@ func RunPodman(ctx context.Context, cfg Config, run PodmanRun) (exitCode int, er
 
 	return runPodman(ctx, cfg, run, podmanPlan{
 		readOnly: run.ReadOnly,
-		args: func(string, *Session) ([]string, error) {
-			return run.Args, nil
+		args: func(string, *Session) ([][]string, error) {
+			return [][]string{run.Args}, nil
 		},
 	})
 }
@@ -97,9 +97,10 @@ type podmanPlan struct {
 	// extraHosts are registry hosts to send to the session beside the hosts
 	// of the store, such as the hosts of image refs that the run writes.
 	extraHosts []string
-	// args returns the podman arguments. It runs once the session serves,
-	// so arguments can name addr.
-	args func(addr string, sess *Session) ([]string, error)
+	// args returns the arguments of each podman run, in the order they run.
+	// It runs once the session serves, so arguments can name addr and come
+	// from the store. No arguments run no podman.
+	args func(addr string, sess *Session) ([][]string, error)
 	// termGrace and killGrace replace podmanTermGrace and podmanKillGrace
 	// when not zero.
 	termGrace time.Duration
@@ -145,24 +146,25 @@ func runPodman(
 		}
 	}()
 
-	args, err := plan.args(sess.Addr(), sess)
+	runs, err := plan.args(sess.Addr(), sess)
 	if err != nil {
 		return 0, fmt.Errorf("podman: %w", err)
 	}
 
-	cmd := exec.Command(bin, args...)
-	cmd.Env = podmanEnv(os.Environ(), conf)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = run.Stdin, run.Stdout, run.Stderr
-	cmd.WaitDelay = podmanWaitDelay
+	// One session and one registries.conf serve every run. A run that fails
+	// stops the rest, as podman stops at the first image it cannot pull.
+	for i, args := range runs {
+		if i > 0 && ctx.Err() != nil {
+			return 0, fmt.Errorf("podman: %w", context.Cause(ctx))
+		}
 
-	if err := cmd.Start(); err != nil {
-		return 0, fmt.Errorf("podman: start %s: %w", bin, err)
+		exitCode, err = runPodmanOnce(ctx, bin, conf, args, run, plan)
+		if err != nil || exitCode != 0 {
+			return exitCode, err
+		}
 	}
 
-	waitErr := waitPodman(ctx, cmd, orDefault(plan.termGrace, podmanTermGrace),
-		orDefault(plan.killGrace, podmanKillGrace))
-
-	return podmanExitCode(bin, cmd.ProcessState, waitErr)
+	return 0, nil
 }
 
 // lookPodman resolves the podman executable before anything starts, so that

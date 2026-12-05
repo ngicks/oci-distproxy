@@ -17,16 +17,36 @@ import (
 const catalogPageSize = 1000
 
 // storeHosts lists the registry hosts of the repositories that h serves, by
-// the catalog of h and without a network round trip. It follows the pages
-// of the catalog.
+// the catalog of h and without a network round trip.
 //
 // A repository whose name starts with no registry host is skipped. podman
 // expands such a name, library/ubuntu for one, to docker.io/library/ubuntu,
 // and asks the redirected registry for the expanded name, so the
 // repository is out of reach under its own name anyway.
 func storeHosts(ctx context.Context, h http.Handler) ([]string, error) {
+	repos, err := storeRepositories(ctx, h)
+	if err != nil {
+		return nil, err
+	}
+
+	var hosts []string
+
+	for _, repo := range repos {
+		if host, ok := repositoryHost(repo); ok {
+			hosts = append(hosts, host)
+		}
+	}
+
+	slices.Sort(hosts)
+
+	return slices.Compact(hosts), nil
+}
+
+// storeRepositories lists the repositories that h serves, following the
+// pages of the catalog of h.
+func storeRepositories(ctx context.Context, h http.Handler) ([]string, error) {
 	var (
-		hosts []string
+		repos []string
 		last  string
 	)
 
@@ -36,14 +56,10 @@ func storeHosts(ctx context.Context, h http.Handler) ([]string, error) {
 			return nil, err
 		}
 
-		for _, repo := range page {
-			if host, ok := repositoryHost(repo); ok {
-				hosts = append(hosts, host)
-			}
-		}
+		repos = append(repos, page...)
 
 		if !next {
-			break
+			return repos, nil
 		}
 
 		// A page that ends where the last one ended would repeat forever.
@@ -56,10 +72,6 @@ func storeHosts(ctx context.Context, h http.Handler) ([]string, error) {
 
 		last = page[len(page)-1]
 	}
-
-	slices.Sort(hosts)
-
-	return slices.Compact(hosts), nil
 }
 
 // catalogResponse is the body of GET /v2/_catalog.

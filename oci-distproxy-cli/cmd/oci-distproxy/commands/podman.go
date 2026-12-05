@@ -3,7 +3,6 @@ package commands
 import (
 	"errors"
 
-	"github.com/ngicks/option/und"
 	"github.com/spf13/cobra"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy"
@@ -43,16 +42,9 @@ func podmanCmd(parent *cobra.Command, flagConfig *string) {
 	}
 
 	cmd.Flags().BoolVar(&flagReadOnly, "read-only", false, "reject every write to the store")
+	registerPodmanFlags(cmd)
 
-	// runPodman reads the store and podman flags back through FromFlagSet.
-	// RegisterFlags keeps nothing of its receiver.
-	(&distproxy.StoreConfigPartial{}).RegisterFlags(cmd.Flags())
-	(&distproxy.S3ConfigPartial{}).RegisterFlags(cmd.Flags())
-	(&distproxy.PodmanConfigPartial{}).RegisterFlags(cmd.Flags())
-
-	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
-		return cli.PodmanWrapperError(err)
-	})
+	podmanPullCmd(cmd, flagConfig)
 
 	parent.AddCommand(cmd)
 }
@@ -90,30 +82,8 @@ func podmanRun(
 	flagConfig string,
 	flagReadOnly bool,
 ) (int, error) {
-	store, err := storeFlags(cmd)
+	cfg, err := podmanConfig(cmd, flagConfig)
 	if err != nil {
-		return 0, err
-	}
-
-	var podman distproxy.PodmanConfigPartial
-	if err := podman.FromFlagSet(cmd.Flags()); err != nil {
-		return 0, err
-	}
-
-	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
-		Path: flagConfig,
-		Flags: distproxy.ConfigPartial{
-			Store:  und.Defined(store),
-			Podman: und.Defined(podman),
-		},
-	})
-	if err != nil {
-		return 0, err
-	}
-
-	cli.Warnings(cmd.ErrOrStderr(), warnings)
-
-	if err := cfg.Validate(); err != nil {
 		return 0, err
 	}
 
