@@ -250,9 +250,9 @@ func logTail(path string) string {
 		return fmt.Sprintf("(read log: %v)", err)
 	}
 
-	const max = 4096
-	if len(b) > max {
-		b = b[len(b)-max:]
+	const limit = 4096
+	if len(b) > limit {
+		b = b[len(b)-limit:]
 	}
 
 	return string(b)

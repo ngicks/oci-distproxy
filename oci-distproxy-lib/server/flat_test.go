@@ -1,7 +1,6 @@
 package server_test
 
 import (
-	json "encoding/json/v2"
 	"fmt"
 	"maps"
 	"net/http"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrytest"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
-	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/ocidir"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
 )
@@ -281,29 +279,4 @@ func TestFlatConcurrentPush(t *testing.T) {
 	if len(set.Refs) != 2*n {
 		t.Errorf("refset.json holds %d refs, want %d", len(set.Refs), 2*n)
 	}
-}
-
-func readRefSet(t *testing.T, dir string) ocidir.RefSet {
-	t.Helper()
-
-	b, err := os.ReadFile(filepath.Join(dir, "refset.json"))
-	if err != nil {
-		t.Fatalf("read refset.json: %v", err)
-	}
-
-	var set ocidir.RefSet
-	if err := json.Unmarshal(b, &set); err != nil {
-		t.Fatalf("decode refset.json: %v", err)
-	}
-
-	return set
-}
-
-func stringsOf[S ~string](in []S) []string {
-	var out []string
-	for _, s := range in {
-		out = append(out, string(s))
-	}
-
-	return out
 }

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -74,7 +75,7 @@ func (s *Server) Requests() []Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return append([]Request(nil), s.requests...)
+	return slices.Clone(s.requests)
 }
 
 // Reset forgets the recorded requests.

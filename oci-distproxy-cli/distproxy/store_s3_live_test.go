@@ -20,7 +20,7 @@ import (
 
 func TestServeS3Layouts(t *testing.T) {
 	svc := startS3Service(t)
-	svc.useCredentials(t, svc.secretKey)
+	svc.useCredentials(t, svc.accessKey, svc.secretKey)
 	svc.newBucket(t, "images")
 
 	for layout, markers := range map[string][]string{
@@ -110,7 +110,7 @@ func assertS3ReadOnlyWritesNothing(
 
 func TestServeS3LayoutMismatch(t *testing.T) {
 	svc := startS3Service(t)
-	svc.useCredentials(t, svc.secretKey)
+	svc.useCredentials(t, svc.accessKey, svc.secretKey)
 	svc.newBucket(t, "images")
 
 	cfg := DefaultConfig()
@@ -144,7 +144,7 @@ func TestServeS3LayoutMismatch(t *testing.T) {
 
 func TestPruneS3(t *testing.T) {
 	svc := startS3Service(t)
-	svc.useCredentials(t, svc.secretKey)
+	svc.useCredentials(t, svc.accessKey, svc.secretKey)
 	svc.newBucket(t, "images")
 
 	cfg := DefaultConfig()
@@ -211,22 +211,33 @@ func TestServeS3OpenErrors(t *testing.T) {
 	svc := startS3Service(t)
 	svc.newBucket(t, "images")
 
-	const wrongSecret = "wrong-secret-value"
+	const (
+		wrongAccess = "wrong-access-value"
+		wrongSecret = "wrong-secret-value"
+	)
 
 	for _, tc := range []struct {
 		name   string
 		bucket string
+		access string
 		secret string
 		want   []string
 	}{
 		{
-			"missing bucket", "nope", svc.secretKey,
+			"missing bucket", "nope", svc.accessKey, svc.secretKey,
 			[]string{`s3 bucket "nope" prefix "p"`, "does not exist"},
 		},
-		{"wrong secret", "images", wrongSecret, []string{`s3 bucket "images" prefix "p"`, "denied"}},
+		{
+			"wrong secret", "images", svc.accessKey, wrongSecret,
+			[]string{`s3 bucket "images" prefix "p"`, "denied"},
+		},
+		{
+			"wrong access key", "images", wrongAccess, svc.secretKey,
+			[]string{`s3 bucket "images" prefix "p"`, "denied"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			svc.useCredentials(t, tc.secret)
+			svc.useCredentials(t, tc.access, tc.secret)
 
 			cfg := DefaultConfig()
 			cfg.Store.S3 = svc.config(tc.bucket, "p")
@@ -247,7 +258,7 @@ func TestServeS3OpenErrors(t *testing.T) {
 					}
 				}
 
-				for _, secret := range []string{svc.secretKey, wrongSecret, svc.accessKey} {
+				for _, secret := range []string{svc.secretKey, wrongSecret, svc.accessKey, wrongAccess} {
 					if strings.Contains(err.Error(), secret) {
 						t.Errorf("error %q shows the credential %q", err, secret)
 					}

@@ -16,12 +16,11 @@ import (
 // It opens the store cfg.Store locates and refuses a store that holds
 // another layout than cfg.Store.Layout. It creates a missing store directory
 // and the stage directory of a written url store unless the server is
-// read-only. It removes a stage directory it created before it returns. It writes the warnings
-// about the store and
-// then "listening on <addr>" to stderr once the server listens. The
-// registry's warnings and errors, and the warning of the export driver about
-// a blob it stores twice, go to stderr as slog text lines. The end of ctx is
-// a clean stop and returns nil.
+// read-only. It removes a stage directory it created before it returns. It
+// writes the warnings about the store and then "listening on <addr>" to
+// stderr once the server listens. The registry's warnings and errors, and the
+// warning of the export driver about a blob it stores twice, go to stderr as
+// slog text lines. The end of ctx is a clean stop and returns nil.
 func Serve(ctx context.Context, cfg Config, stderr io.Writer) (err error) {
 	s, err := openStore(ctx, cfg.Store, cfg.Serve.ReadOnly)
 	if err != nil {

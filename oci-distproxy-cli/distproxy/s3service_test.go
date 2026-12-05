@@ -3,6 +3,7 @@
 package distproxy
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 	"net"
@@ -17,9 +18,14 @@ import (
 	"time"
 )
 
-// versitygwPackage runs with "go run" outside this module, so that no
-// versitygw code enters the go.mod of the cli.
-const versitygwPackage = "github.com/versity/versitygw/cmd/versitygw@v1.11.0"
+const (
+	// versitygwPackage runs with "go run" outside this module, so that no
+	// versitygw code enters the go.mod of the cli.
+	versitygwPackage = "github.com/versity/versitygw/cmd/versitygw@v1.11.0"
+	// s3HealthPath matches the health path of the s3test package of the
+	// library, so one /proc scan finds the orphans of both harnesses.
+	s3HealthPath = "/s3test-health"
+)
 
 // s3Service is a running versitygw with a posix backend.
 type s3Service struct {
@@ -31,13 +37,23 @@ type s3Service struct {
 	dir string
 }
 
-// startS3Service runs versitygw for the test and stops it in t.Cleanup. It
-// skips the test in short mode and when versitygw cannot start.
+// startS3Service runs versitygw for the test and stops it in t.Cleanup.
+//
+// It skips the test in short mode and when "go run" cannot build versitygw.
+// A build without network access fails, for example. A versitygw that was
+// built and then fails to serve fails the test. A broken harness then does
+// not pass as a skip. A failure on the sidecar backend still skips, as in
+// the s3test package of the library. The sidecar backend stands in for a
+// file system without user xattrs and may not work everywhere.
 func startS3Service(t *testing.T) *s3Service {
 	t.Helper()
 
 	if testing.Short() {
 		t.Skip("S3 tests run versitygw and skip in short mode")
+	}
+
+	if err := preflightVersitygw(t.Context(), t.TempDir()); err != nil {
+		t.Skipf("cannot run versitygw: %v", err)
 	}
 
 	root := t.TempDir()
@@ -61,15 +77,19 @@ func startS3Service(t *testing.T) *s3Service {
 		addr,
 		"--quiet",
 		"--health",
-		"/health",
+		s3HealthPath,
 		"posix",
 	}
+
+	failf := t.Fatalf
 
 	// versitygw keeps object metadata in extended attributes, which some
 	// file systems lack.
 	if err := syscall.Setxattr(svc.dir, "user.distproxytest", []byte("1"), 0); err == nil {
 		_ = syscall.Removexattr(svc.dir, "user.distproxytest")
 	} else {
+		failf = t.Skipf
+
 		sidecar := filepath.Join(root, "meta")
 		if err := os.Mkdir(sidecar, 0o755); err != nil {
 			t.Fatal(err)
@@ -99,7 +119,7 @@ func startS3Service(t *testing.T) *s3Service {
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
 
-		t.Skipf("start versitygw: %v", err)
+		t.Fatalf("start versitygw: %v", err)
 	}
 
 	exited := make(chan error, 1)
@@ -123,9 +143,9 @@ func startS3Service(t *testing.T) *s3Service {
 		_ = logFile.Close()
 	})
 
-	if err := waitHealthy(svc.endpoint+"/health", exited); err != nil {
+	if err := waitHealthy(svc.endpoint+s3HealthPath, exited); err != nil {
 		log, _ := os.ReadFile(logFile.Name())
-		t.Skipf("versitygw at %s: %v\n%s", addr, err, log)
+		failf("versitygw at %s: %v\n%s", addr, err, log)
 	}
 
 	return svc
@@ -155,11 +175,11 @@ func (s *s3Service) config(bucket, prefix string) S3Config {
 // useCredentials hands the credentials of the service to the default chain
 // of the AWS SDK through the environment, and keeps the chain from reading
 // the credentials of the developer or of an instance role.
-func (s *s3Service) useCredentials(t *testing.T, secretKey string) {
+func (s *s3Service) useCredentials(t *testing.T, accessKey, secretKey string) {
 	t.Helper()
 
 	for k, v := range map[string]string{
-		"AWS_ACCESS_KEY_ID":           s.accessKey,
+		"AWS_ACCESS_KEY_ID":           accessKey,
 		"AWS_SECRET_ACCESS_KEY":       secretKey,
 		"AWS_SESSION_TOKEN":           "",
 		"AWS_PROFILE":                 "",
@@ -183,11 +203,35 @@ func freePort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-// waitHealthy polls healthUrl. The first "go run" builds versitygw, which
-// takes minutes without a build cache.
+// preflightVersitygw runs versitygw with --version. The first "go run"
+// downloads and builds versitygw. That takes minutes without a build cache.
+// Later runs hit the cache.
+func preflightVersitygw(ctx context.Context, dir string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "go", "run", versitygwPackage, "--version")
+	cmd.Dir = dir
+	cmd.Env = s3ChildEnv()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Cancel stops the whole group, because "go run" starts versitygw as its
+	// own child.
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 10 * time.Second
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("go run %s --version: %w\n%s", versitygwPackage, err, out)
+	}
+
+	return nil
+}
+
+// waitHealthy polls healthUrl. versitygw is built by then, so it answers
+// within seconds.
 func waitHealthy(healthUrl string, exited <-chan error) error {
 	client := &http.Client{Timeout: time.Second}
-	deadline := time.After(5 * time.Minute)
+	deadline := time.After(30 * time.Second)
 
 	tick := time.NewTicker(200 * time.Millisecond)
 	defer tick.Stop()
