@@ -339,6 +339,8 @@ The wrapper removes the directory when podman exits. Your podman configuration f
 - The block is best-effort. It misses a registry host without a dot, such as `localhost:5000`, and an IPv6 address.
 - podman matches a wildcard entry at the first place its suffix appears in the host. The block therefore also misses a host where a label between the first and the last starts with the last label, such as `registry.company.com` or `192.168.1.1`.
 - `--read-only` rejects every write. `serve.read_only` and `serve.write_once` apply as well.
+- The wrapper needs a local podman. A remote podman client hands the work to a podman service, and that service never reads the generated file.
+- The wrapper therefore asks `podman info` before each run and refuses a remote client, such as podman with `CONTAINER_HOST` or `--remote`.
 - `--podman-bin` names the podman executable. The default is `podman` from `PATH`.
 - The exit code is the exit code of podman. A failure of the wrapper itself exits with 125.
 

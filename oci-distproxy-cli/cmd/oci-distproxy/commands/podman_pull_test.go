@@ -62,7 +62,9 @@ func TestPodmanPullUsageErrors(t *testing.T) {
 }
 
 // recordingPodman writes a podman that records its arguments in the file
-// argv and exits with exitCode.
+// argv and exits with exitCode. It answers the podman info call of the
+// remote check with $RECORDING_PODMAN_INFO, false by default, and records
+// no arguments for it.
 func recordingPodman(t *testing.T, exitCode int) (bin, argv string) {
 	t.Helper()
 
@@ -70,9 +72,9 @@ func recordingPodman(t *testing.T, exitCode int) (bin, argv string) {
 	bin = filepath.Join(dir, "podman")
 	argv = filepath.Join(dir, "argv")
 
-	script := "#!/bin/sh\nprintf '%s\\0' \"$@\" > " + argv + "\nexit " + strconv.Itoa(
-		exitCode,
-	) + "\n"
+	script := "#!/bin/sh\n" +
+		"if [ \"$1\" = info ]; then echo \"${RECORDING_PODMAN_INFO:-false}\"; exit 0; fi\n" +
+		"printf '%s\\0' \"$@\" > " + argv + "\nexit " + strconv.Itoa(exitCode) + "\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

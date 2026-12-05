@@ -41,14 +41,7 @@ func TestPodmanUsageErrors(t *testing.T) {
 }
 
 func TestPodmanPassesThroughExitCode(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "podman")
-	argv := filepath.Join(dir, "argv")
-
-	script := "#!/bin/sh\nprintf '%s\\0' \"$@\" > " + argv + "\nexit 3\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	bin, argv := recordingPodman(t, 3)
 
 	args := []string{"pull", "--tls-verify=true", "--", "docker.io/library/busybox:latest"}
 
@@ -74,6 +67,37 @@ func TestPodmanPassesThroughExitCode(t *testing.T) {
 		args,
 	) {
 		t.Errorf("argv = %q, want %q", got, args)
+	}
+}
+
+func TestPodmanRefusesRemote(t *testing.T) {
+	for _, tc := range []struct {
+		info string
+		cmd  []string
+		rest []string
+	}{
+		{"true", []string{"podman"}, []string{"--", "version"}},
+		{"false", []string{"podman"}, []string{"--", "--remote", "version"}},
+		{"true", []string{"podman", "pull"}, []string{"docker.io/library/busybox:latest"}},
+		{"true", []string{"podman", "push"}, []string{"docker.io/example/app:v1"}},
+	} {
+		bin, argv := recordingPodman(t, 0)
+		t.Setenv("RECORDING_PODMAN_INFO", tc.info)
+
+		err := executePodman(t, slices.Concat(
+			tc.cmd, []string{"--dir", t.TempDir(), "--podman-bin", bin}, tc.rest,
+		)...)
+
+		e, ok := errors.AsType[*cli.ExitCodeError](err)
+		if !ok || e.Code != cli.PodmanWrapperFailure ||
+			!strings.Contains(err.Error(), "remote client") {
+			t.Errorf("%q %q with info %s = %v, want exit code 125 and the remote refusal",
+				tc.cmd, tc.rest, tc.info, err)
+		}
+
+		if _, err := os.Stat(argv); err == nil {
+			t.Errorf("%q %q with info %s: podman ran", tc.cmd, tc.rest, tc.info)
+		}
 	}
 }
 

@@ -25,8 +25,21 @@ import (
 // registries.conf in $out.argv.<n> and $out.conf.<n>. Call
 // $FAKE_PODMAN_FAIL_CALL exits 9. With $FAKE_PODMAN_WAIT the script creates
 // $out.started and waits until $out.release exists.
+//
+// The script answers the podman info call of the remote check apart from
+// the calls above and records it only as one line in $out.info. It prints
+// $FAKE_PODMAN_INFO, false by default. The value fail exits 125 with a
+// message on stderr, and the value hang sleeps.
 const fakePodmanScript = `#!/bin/sh
 out="$FAKE_PODMAN_OUT"
+if [ "$1" = info ] && [ "$2" = --format ]; then
+  echo "$*" >> "$out.info"
+  case "${FAKE_PODMAN_INFO:-false}" in
+    fail) echo "Error: unable to connect to Podman socket" >&2; exit 125 ;;
+    hang) exec sleep 5 ;;
+    *) printf '%s\n' "${FAKE_PODMAN_INFO:-false}"; exit 0 ;;
+  esac
+fi
 n=$(( $(cat "$out.count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$out.count"
 printf '%s\0' "$@" > "$out.argv"

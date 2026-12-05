@@ -1,6 +1,7 @@
 package distproxy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -51,6 +52,11 @@ type PodmanRun struct {
 // in a new directory below os.TempDir, which RunPodman removes before it
 // returns.
 //
+// A remote podman client never reads that file. RunPodman therefore asks
+// podman info whether podman is remote before the session starts, and
+// refuses a remote podman, an unclear answer and a leading global option of
+// run.Args that selects a remote podman service.
+//
 // When ctx ends while podman runs, RunPodman keeps serving and waits for
 // podman: the interrupt of a terminal reaches podman as well, and podman
 // handles it by itself. podman gets SIGTERM if it still runs
@@ -63,6 +69,10 @@ type PodmanRun struct {
 func RunPodman(ctx context.Context, cfg Config, run PodmanRun) (exitCode int, err error) {
 	if len(run.Args) == 0 {
 		return 0, errors.New("podman: no podman command: pass the podman arguments after --")
+	}
+
+	if err := checkRemoteArgs(run.Args); err != nil {
+		return 0, err
 	}
 
 	return runPodman(ctx, cfg, run, podmanPlan{
@@ -105,6 +115,8 @@ type podmanPlan struct {
 	// when not zero.
 	termGrace time.Duration
 	killGrace time.Duration
+	// infoTimeout replaces podmanInfoTimeout when not zero.
+	infoTimeout time.Duration
 }
 
 func runPodman(
@@ -115,6 +127,10 @@ func runPodman(
 ) (exitCode int, err error) {
 	bin, err := lookPodman(cfg.Podman.Bin)
 	if err != nil {
+		return 0, err
+	}
+
+	if err := checkPodmanLocal(ctx, bin, cmp.Or(plan.infoTimeout, podmanInfoTimeout)); err != nil {
 		return 0, err
 	}
 
