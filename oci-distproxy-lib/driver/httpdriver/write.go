@@ -24,7 +24,8 @@ type options struct {
 }
 
 // PutContent sends content with one PUT when the Driver was built with
-// WithWrite, and fails without a request otherwise.
+// WithWrite, and fails without a request otherwise. A file that the server
+// stores with the wrong size stays in place.
 //
 // The write methods are defined on Driver instead of the inner driver because
 // base.Base converts unknown errors into storagedriver.Error. That type has no
@@ -34,15 +35,16 @@ func (d *Driver) PutContent(ctx context.Context, subPath string, content []byte)
 		return readOnlyErr("put", subPath)
 	}
 
-	return d.inner.put(ctx, subPath, bytes.NewReader(content), int64(len(content)))
+	return d.inner.put(ctx, subPath, bytes.NewReader(content), int64(len(content)), false)
 }
 
 // PutFile sends the content of r with one PUT.
 //
 // size must be the number of bytes r yields. The body is streamed and never
 // held in memory, so the request cannot be replayed and a failed PUT is not
-// retried. PutFile fails without a request unless the Driver was built with
-// WithWrite.
+// retried. A file that the server stores with the wrong size is deleted
+// once, best effort. PutFile fails without a request unless the Driver was
+// built with WithWrite.
 func (d *Driver) PutFile(ctx context.Context, subPath string, r io.Reader, size int64) error {
 	if !d.write {
 		return readOnlyErr("put", subPath)
@@ -50,15 +52,18 @@ func (d *Driver) PutFile(ctx context.Context, subPath string, r io.Reader, size 
 
 	// The wrapper hides the concrete type of r. http.NewRequest recognizes a
 	// few in-memory readers and makes them replayable, which a stream is not.
-	return d.inner.put(ctx, subPath, io.NopCloser(r), size)
+	return d.inner.put(ctx, subPath, io.NopCloser(r), size, true)
 }
 
 // put sends body with one PUT and checks the size the server then reports.
 //
-// body yields exactly size bytes. The path is validated here because the
+// body yields exactly size bytes. deleteTruncated selects the cleanup of
+// checkSize. The path is validated here because the
 // write methods bypass base.Base, which validates the paths of every other
 // method.
-func (d *driver) put(ctx context.Context, subPath string, body io.Reader, size int64) error {
+func (d *driver) put(
+	ctx context.Context, subPath string, body io.Reader, size int64, deleteTruncated bool,
+) error {
 	if !storagedriver.PathRegexp.MatchString(subPath) {
 		return storagedriver.InvalidPathError{Path: subPath, DriverName: driverName}
 	}
@@ -107,19 +112,29 @@ func (d *driver) put(ctx context.Context, subPath string, body io.Reader, size i
 		return statusErr("put", subPath, resp)
 	}
 
-	return d.checkSize(ctx, subPath, redact(u), size)
+	return d.checkSize(ctx, subPath, redact(u), size, deleteTruncated)
 }
 
 // checkSize compares the size of the stored file with the size sent.
 //
 // A server that writes a PUT in place can keep a truncated file when the
-// transfer breaks, and still answer with success. The registry takes an
-// existing blob file as a finished upload and never writes it again, so a
-// truncated file would stay broken. A mismatch therefore fails the write and
-// sends one DELETE of the file. The DELETE is best effort: a file server is
-// not required to support it, and the error of the write is the same either
-// way. It is the only DELETE the driver sends.
-func (d *driver) checkSize(ctx context.Context, subPath, target string, size int64) error {
+// transfer breaks, and still answer with success. A mismatch therefore fails
+// the write.
+//
+// With deleteTruncated, a mismatch also sends one DELETE of the file. PutFile
+// asks for it because the registry takes an existing blob file as a finished
+// upload and never writes it again, so a truncated blob would stay broken. The
+// DELETE is best effort: a file server is not required to support it, and the
+// error of the write is the same either way. It is the only DELETE the driver
+// sends.
+//
+// PutContent keeps a truncated file. It writes small files such as the store
+// index, and a missing store index reads as an empty store. A truncated one
+// fails to decode at the next start, which reports the damage instead of
+// hiding the content.
+func (d *driver) checkSize(
+	ctx context.Context, subPath, target string, size int64, deleteTruncated bool,
+) error {
 	fi, err := d.Stat(ctx, subPath)
 	if err != nil {
 		if _, ok := errors.AsType[storagedriver.PathNotFoundError](err); ok {
@@ -133,7 +148,9 @@ func (d *driver) checkSize(ctx context.Context, subPath, target string, size int
 		return nil
 	}
 
-	d.deleteBestEffort(ctx, subPath)
+	if deleteTruncated {
+		d.deleteBestEffort(ctx, subPath)
+	}
 
 	return wrapErr("put", subPath, fmt.Errorf(
 		"PUT %s: file server stored %d bytes, sent %d bytes", target, fi.Size(), size,

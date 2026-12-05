@@ -86,7 +86,7 @@ func TestWriteStatuses(t *testing.T) {
 	}
 }
 
-func TestWriteSizeMismatch(t *testing.T) {
+func TestWritePutFileSizeMismatchDeletesOnce(t *testing.T) {
 	for _, deleteStatus := range []int{http.StatusNoContent, http.StatusMethodNotAllowed} {
 		srv, mem := newMemServer(t, memConfig{truncate: 4, deleteStatus: deleteStatus})
 		d := newWriteDriver(t, srv.URL+"/store/")
@@ -113,6 +113,31 @@ func TestWriteSizeMismatch(t *testing.T) {
 		if kept != (deleteStatus == http.StatusMethodNotAllowed) {
 			t.Errorf("DELETE answers %d: truncated file kept %v", deleteStatus, kept)
 		}
+	}
+}
+
+func TestWritePutContentSizeMismatchKeepsFile(t *testing.T) {
+	srv, mem := newMemServer(t, memConfig{truncate: 4, deleteStatus: http.StatusNoContent})
+	d := newWriteDriver(t, srv.URL+"/store/")
+
+	err := d.PutContent(t.Context(), "/refset.json", refset)
+	if err == nil {
+		t.Fatal("PutContent succeeded on a truncating server")
+	}
+
+	msg := err.Error()
+	if !strings.Contains(msg, "/refset.json") || !strings.Contains(msg, "stored 4 bytes") ||
+		!strings.Contains(msg, "sent "+strconv.Itoa(len(refset))+" bytes") {
+		t.Errorf("error %q does not name the file and both sizes", msg)
+	}
+
+	assertMemRequests(t, mem.take(), []memRequest{
+		{http.MethodPut, "/store/refset.json", int64(len(refset))},
+		{http.MethodHead, "/store/refset.json", 0},
+	})
+
+	if got, ok := mem.file("/store/refset.json"); !ok || !bytes.Equal(got, refset[:4]) {
+		t.Errorf("truncated file: stored %q (%v), want %q kept", got, ok, refset[:4])
 	}
 }
 
