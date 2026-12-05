@@ -110,7 +110,7 @@ func checkTemporary(ctx context.Context, inner storagedriver.StorageDriver, p st
 		return errors.New("not a clean absolute path")
 	}
 
-	if _, ok := tempTarget(path.Base(p)); ok {
+	if _, ok := exportdriver.TempTarget(path.Base(p)); ok {
 		return checkFile(ctx, inner, p)
 	}
 

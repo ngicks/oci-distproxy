@@ -76,6 +76,10 @@ var exportCases = []exportCase{
 		layout:   exportlayout.Flat,
 		blobFile: func(dgst string) string { return strings.Replace(dgst, ":", "_", 1) },
 	},
+	{
+		layout:   flatOverHttp,
+		blobFile: func(dgst string) string { return strings.Replace(dgst, ":", "_", 1) },
+	},
 }
 
 // newExportConfig composes the server on an export layout of dir the way
@@ -88,6 +92,11 @@ func newExportConfig(
 	opts ...exportlayout.Option,
 ) server.Config {
 	t.Helper()
+
+	if layout == flatOverHttp {
+		inner, _ := newStagedStore(t, dir)
+		return newExportConfigOn(t, inner, exportlayout.Flat, writeOnce, opts...)
+	}
 
 	return newExportConfigOn(t, newDriver(t, dir), layout, writeOnce, opts...)
 }

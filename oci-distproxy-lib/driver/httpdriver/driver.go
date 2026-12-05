@@ -1,9 +1,11 @@
-// Package httpdriver implements a read-only distribution registry storage
-// driver on top of a plain HTTP file server.
+// Package httpdriver implements a distribution registry storage driver on top
+// of a plain HTTP file server.
 //
-// The driver only sends GET and HEAD requests for known file names, so any
-// static file server works as the backend: nginx or Apache serving files,
-// python3 -m http.server, or object-storage static hosting.
+// By default the driver only sends GET and HEAD requests for known file
+// names, so any static file server works as the backend: nginx or Apache
+// serving files, python3 -m http.server, or object-storage static hosting.
+// WithWrite adds one PUT per written file. The driver never needs a listing,
+// a rename or an append.
 package httpdriver
 
 import (
@@ -29,14 +31,17 @@ const maxContentSize = 64 << 20
 
 var _ storagedriver.StorageDriver = (*Driver)(nil)
 
-// Driver implements storagedriver.StorageDriver with GET, HEAD and Range. It is
-// read-only.
+// Driver implements storagedriver.StorageDriver with GET, HEAD and Range.
 //
-// Driver resolves the registry path /a/b to <base>/a/b. PutContent, Writer,
-// Move and Delete return an error matching errors.ErrUnsupported. List and Walk
-// return storagedriver.ErrUnsupportedMethod. None of them sends a request.
+// Driver resolves the registry path /a/b to <base>/a/b. Writer, Move and Delete
+// return an error matching errors.ErrUnsupported. PutContent and PutFile do the
+// same unless WithWrite was given. List and Walk return
+// storagedriver.ErrUnsupportedMethod. None of the unsupported methods sends a
+// request.
 type Driver struct {
 	baseEmbed
+	inner *driver
+	write bool
 }
 
 // baseEmbed keeps base.Base unexported while its methods are promoted to
@@ -52,7 +57,12 @@ type baseEmbed struct {
 // object-storage hosts that sign whole prefixes work. The client sends the
 // user info as basic authentication, and error messages never contain it.
 // A nil client selects a client owned by the Driver.
-func New(baseUrl *url.URL, client *http.Client) *Driver {
+func New(baseUrl *url.URL, client *http.Client, opts ...Option) *Driver {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+
 	if client == nil {
 		client = newDefaultClient()
 	}
@@ -60,35 +70,41 @@ func New(baseUrl *url.URL, client *http.Client) *Driver {
 	root := *baseUrl
 	root.Fragment, root.RawFragment = "", ""
 
-	return &Driver{baseEmbed{base.Base{StorageDriver: &driver{root: &root, client: client}}}}
+	inner := &driver{root: &root, client: client}
+
+	return &Driver{
+		baseEmbed: baseEmbed{base.Base{StorageDriver: inner}},
+		inner:     inner,
+		write:     o.write,
+	}
 }
 
-// PutContent always fails because the store is read-only over HTTP.
-//
-// The write methods are defined on Driver instead of the inner driver because
-// base.Base converts unknown errors into storagedriver.Error. That type has no
-// Unwrap method, so errors.Is would not find errors.ErrUnsupported through it.
-func (d *Driver) PutContent(_ context.Context, subPath string, _ []byte) error {
-	return readOnlyErr("put", subPath)
-}
-
-// Writer always fails because the store is read-only over HTTP.
+// Writer always fails. A file server takes a file in one PUT and cannot append.
 func (d *Driver) Writer(
 	_ context.Context,
 	subPath string,
 	_ bool,
 ) (storagedriver.FileWriter, error) {
-	return nil, readOnlyErr("writer", subPath)
+	return nil, d.unsupported("writer", subPath)
 }
 
-// Move always fails because the store is read-only over HTTP.
+// Move always fails because a plain file server cannot rename.
 func (d *Driver) Move(_ context.Context, sourcePath string, _ string) error {
-	return readOnlyErr("move", sourcePath)
+	return d.unsupported("move", sourcePath)
 }
 
-// Delete always fails because the store is read-only over HTTP.
+// Delete always fails. A file server is not required to accept DELETE, so
+// the callers of a writable store must not depend on it.
 func (d *Driver) Delete(_ context.Context, subPath string) error {
-	return readOnlyErr("delete", subPath)
+	return d.unsupported("delete", subPath)
+}
+
+func (d *Driver) unsupported(op, subPath string) error {
+	if !d.write {
+		return readOnlyErr(op, subPath)
+	}
+
+	return wrapErr(op, subPath, fmt.Errorf("not supported over HTTP: %w", errors.ErrUnsupported))
 }
 
 type driver struct {

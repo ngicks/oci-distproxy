@@ -1,0 +1,148 @@
+package httpdriver
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+
+	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
+)
+
+// Option configures a Driver.
+type Option func(*options)
+
+// WithWrite turns PutContent and PutFile on.
+func WithWrite() Option {
+	return func(o *options) { o.write = true }
+}
+
+type options struct {
+	write bool
+}
+
+// PutContent sends content with one PUT when the Driver was built with
+// WithWrite, and fails without a request otherwise.
+//
+// The write methods are defined on Driver instead of the inner driver because
+// base.Base converts unknown errors into storagedriver.Error. That type has no
+// Unwrap method, so errors.Is would not find errors.ErrUnsupported through it.
+func (d *Driver) PutContent(ctx context.Context, subPath string, content []byte) error {
+	if !d.write {
+		return readOnlyErr("put", subPath)
+	}
+
+	return d.inner.put(ctx, subPath, bytes.NewReader(content), int64(len(content)))
+}
+
+// PutFile sends the content of r with one PUT.
+//
+// size must be the number of bytes r yields. The body is streamed and never
+// held in memory, so the request cannot be replayed and a failed PUT is not
+// retried. PutFile fails without a request unless the Driver was built with
+// WithWrite.
+func (d *Driver) PutFile(ctx context.Context, subPath string, r io.Reader, size int64) error {
+	if !d.write {
+		return readOnlyErr("put", subPath)
+	}
+
+	// The wrapper hides the concrete type of r. http.NewRequest recognizes a
+	// few in-memory readers and makes them replayable, which a stream is not.
+	return d.inner.put(ctx, subPath, io.NopCloser(r), size)
+}
+
+// put sends body with one PUT and checks the size the server then reports.
+//
+// body yields exactly size bytes. The path is validated here because the
+// write methods bypass base.Base, which validates the paths of every other
+// method.
+func (d *driver) put(ctx context.Context, subPath string, body io.Reader, size int64) error {
+	if !storagedriver.PathRegexp.MatchString(subPath) {
+		return storagedriver.InvalidPathError{Path: subPath, DriverName: driverName}
+	}
+
+	if size < 0 {
+		return wrapErr("put", subPath, fmt.Errorf("negative size %d", size))
+	}
+
+	u, err := d.resolve(subPath)
+	if err != nil {
+		return err
+	}
+
+	// A non-nil body with ContentLength 0 would be sent as chunked with an
+	// unknown length.
+	if size == 0 {
+		body = http.NoBody
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u.String(), body)
+	if err != nil {
+		return requestErr("put", http.MethodPut, subPath, u, err)
+	}
+
+	req.ContentLength = size
+	req.Header.Set("Content-Type", "application/octet-stream")
+
+	resp, err := d.client.Do(req)
+	if err != nil {
+		return requestErr("put", http.MethodPut, subPath, u, err)
+	}
+
+	drainClose(resp.Body)
+
+	// The client follows 301, 302 and 303 with a GET, whose 200 says nothing
+	// about the upload.
+	if resp.Request != nil && resp.Request.Method != http.MethodPut {
+		return wrapErr("put", subPath, fmt.Errorf(
+			"PUT %s: redirected to %s %s", redact(u), resp.Request.Method, redact(resp.Request.URL),
+		))
+	}
+
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusCreated, http.StatusNoContent:
+	default:
+		return statusErr("put", subPath, resp)
+	}
+
+	return d.checkSize(ctx, subPath, redact(u), size)
+}
+
+// checkSize compares the size of the stored file with the size sent.
+//
+// A server that writes a PUT in place can keep a truncated file when the
+// transfer breaks, and still answer with success. The registry takes an
+// existing blob file as a finished upload and never writes it again, so a
+// truncated file would stay broken. A mismatch therefore fails the write and
+// sends one DELETE of the file. The DELETE is best effort: a file server is
+// not required to support it, and the error of the write is the same either
+// way. It is the only DELETE the driver sends.
+func (d *driver) checkSize(ctx context.Context, subPath, target string, size int64) error {
+	fi, err := d.Stat(ctx, subPath)
+	if err != nil {
+		if _, ok := errors.AsType[storagedriver.PathNotFoundError](err); ok {
+			return wrapErr("put", subPath, fmt.Errorf("PUT %s: file is missing afterwards", target))
+		}
+
+		return wrapErr("put", subPath, fmt.Errorf("check size: %w", err))
+	}
+
+	if fi.Size() == size {
+		return nil
+	}
+
+	d.deleteBestEffort(ctx, subPath)
+
+	return wrapErr("put", subPath, fmt.Errorf(
+		"PUT %s: file server stored %d bytes, sent %d bytes", target, fi.Size(), size,
+	))
+}
+
+func (d *driver) deleteBestEffort(ctx context.Context, subPath string) {
+	resp, err := d.send(ctx, "delete", http.MethodDelete, subPath, "")
+	if err == nil {
+		drainClose(resp.Body)
+	}
+}

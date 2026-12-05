@@ -158,7 +158,7 @@ func isUploadFile(p string) bool {
 		return false
 	}
 
-	if target, ok := tempTarget(path.Base(rest)); ok {
+	if target, ok := exportdriver.TempTarget(path.Base(rest)); ok {
 		rest = path.Join(path.Dir(rest), target)
 	}
 
@@ -195,7 +195,7 @@ func (s *scan) walkFiles(ctx context.Context, dir string, f func(entry)) error {
 // inner driver left for a file named target, and target is accepted by
 // isTarget.
 func (s *scan) addTemporary(e entry, isTarget func(target string) bool) bool {
-	target, ok := tempTarget(e.name)
+	target, ok := exportdriver.TempTarget(e.name)
 	if e.isDir || !ok || !isTarget(target) {
 		return false
 	}
@@ -204,21 +204,6 @@ func (s *scan) addTemporary(e entry, isTarget func(target string) bool) bool {
 
 	return true
 }
-
-// tempTarget returns the name of the file a temporary file of
-// vrootdriver.PutContent was written for. PutContent names it
-// <target>.<crypto/rand.Text()>.tmp, and Text gives 26 characters of the
-// base32 alphabet of RFC 4648.
-func tempTarget(name string) (string, bool) {
-	m := tempRegexp.FindStringSubmatch(name)
-	if m == nil {
-		return "", false
-	}
-
-	return m[1], true
-}
-
-var tempRegexp = regexp.MustCompile(`^(.+)\.[A-Z2-7]{26}\.tmp$`)
 
 // parseFlatBlob parses a flat pool name <alg>_<hex>.
 func parseFlatBlob(name string) (digest.Digest, bool) {
