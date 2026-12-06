@@ -389,14 +389,15 @@ The `--src-*` flags describe the source store and the `--dest-*` flags describe 
 They mirror every store flag, such as `--src-dir`, `--src-layout`, `--dest-s3-bucket` and `--dest-url-write`.
 `--src-remote` marks the source as a real remote registry, and `--dest-remote` marks the destination the same way.
 
-- The wrapper serves the source store read-only and the destination store writable. `serve.write_once` applies to the destination.
-- A remote side takes no store flag. skopeo reaches it by the ref, with its own credentials and TLS settings.
+- The wrapper serves the source store read-only and the destination store writable.
+- `serve.write_once` applies to the destination.
+- A remote side takes no store flag. skopeo reaches it by the ref. skopeo uses its own credentials and TLS settings for it.
 - The wrapper refuses both sides remote, a side that is neither a store nor remote, and the same store on both sides.
 - The wrapper refuses a destination that takes no writes: a tar store, a url store without `--dest-url-write`, and `serve.read_only`.
-- The command ignores the top-level `store` section and the bare store flags.
+- The command ignores the top-level `store` section. It defines no bare store flag such as `--dir`.
 - `--skopeo-bin` names the skopeo executable. The default is `skopeo` from `PATH`.
 
-Refs come as arguments and from `--refs-file`, a file with one ref per line.
+Refs come as arguments and from `--refs-file`. The file holds one ref per line.
 `--refs-file -` reads standard input. Blank lines and lines that start with `#` are skipped.
 
 ```sh
@@ -416,15 +417,15 @@ oci-distproxy skopeo copy --src-dir ./export --src-layout flat --dest-dir ./mirr
 ```
 
 Each image runs `skopeo copy --all --preserve-digests`.
-The copy keeps every platform and every digest, so skopeo never recompresses a layer.
-The wrapper adds `--src-tls-verify=false` for a source store and `--dest-tls-verify=false` for a destination store, because a store side speaks plain HTTP.
+The copy keeps every platform and every digest. skopeo therefore never recompresses a layer.
+A store side speaks plain HTTP. The wrapper therefore adds `--src-tls-verify=false` for a source store and `--dest-tls-verify=false` for a destination store.
 
 When the source is a store, the referrers of each image travel with it.
-The wrapper asks the source server for the referrers of the image, of each platform manifest and of each referrer, and copies each referrer by digest with `skopeo copy --preserve-digests`.
+The wrapper asks the source server for the referrers of the image, of each platform manifest and of each referrer, and copies each referrer by digest with `skopeo copy --all --preserve-digests`.
 A referrer lands in the same repository of the destination. A destination store lists it through its referrers API.
 A failed referrer copy fails its image.
 
-Every argument after `--` goes to every skopeo copy run, the referrer copies included.
+Every argument after `--` goes to every skopeo copy run. The referrer copies get them too.
 Credentials for a remote side therefore reach all of them.
 
 ```sh
@@ -432,10 +433,10 @@ oci-distproxy skopeo copy --src-remote --dest-dir ./durable --refs-file refs.txt
 oci-distproxy skopeo copy --src-dir ./durable --dest-remote registry.corp:5000/team/app:v1
 ```
 
-An option of the user wins over the TLS option of the wrapper, such as `--src-tls-verify=true` after `--`.
+A `--src-tls-verify` or `--dest-tls-verify` option after `--` replaces the TLS option of the wrapper for that side.
 
 The wrapper prints `copy <i>/<n> <ref>` before each image and continues after a failed ref.
-At the end it prints one line per failed ref with the cause and a count:
+At the end it prints one line per failed ref and a count. Each line names the ref and the cause.
 
 ```
 skopeo copy: failed: docker.io/library/none:1: skopeo exited with 2
