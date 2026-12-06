@@ -63,10 +63,30 @@ func envValues(
 			}
 
 			out[key] = b
+		case reflect.Slice:
+			if f.Type.Elem().Kind() != reflect.String {
+				return nil, fmt.Errorf("%s%s: no parser for %s", prefix, name, f.Type)
+			}
+
+			out[key] = splitList(v)
 		default:
 			return nil, fmt.Errorf("%s%s: no parser for %s", prefix, name, f.Type)
 		}
 	}
 
 	return out, nil
+}
+
+// splitList splits a comma separated variable into its non-empty items, as
+// a string slice flag reads its value.
+func splitList(v string) []string {
+	items := []string{}
+
+	for item := range strings.SplitSeq(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+
+	return items
 }

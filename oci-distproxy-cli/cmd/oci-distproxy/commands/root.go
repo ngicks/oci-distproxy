@@ -34,6 +34,7 @@ func rootCmd() *cobra.Command {
 	pruneCmd(cmd, &flagConfig)
 	podmanCmd(cmd, &flagConfig)
 	skopeoCmd(cmd, &flagConfig)
+	gpgCmd(cmd, &flagConfig)
 
 	return cmd
 }

@@ -974,8 +974,14 @@ func TestSkopeoCopyCancelStoreSource(t *testing.T) {
 // fakeSkopeoScript counts its calls in $FAKE_SKOPEO_OUT.count and keeps the
 // arguments of call n in $FAKE_SKOPEO_OUT.argv.<n>. With $FAKE_SKOPEO_REMOVE
 // it deletes itself, so that the next call does not start. It exits 3 when
-// an argument contains $FAKE_SKOPEO_FAIL. With $FAKE_SKOPEO_SLEEP it creates
-// $FAKE_SKOPEO_OUT.started and the sleep replaces it.
+// an argument contains $FAKE_SKOPEO_FAIL, and prints an Error line then. With
+// $FAKE_SKOPEO_SLEEP it creates $FAKE_SKOPEO_OUT.started and the sleep
+// replaces it.
+//
+// standalone-sign writes "fakesig|<identity>|<key>|" and the manifest to the
+// file of -o. standalone-verify accepts such a signature when it names the
+// identity and a key of the fingerprint list, any key for "any", and is
+// followed by the manifest; it prints an Error line and exits 1 otherwise.
 const fakeSkopeoScript = `#!/bin/sh
 out="$FAKE_SKOPEO_OUT"
 n=$(( $(cat "$out.count" 2>/dev/null || echo 0) + 1 ))
@@ -986,13 +992,34 @@ if [ -n "$FAKE_SKOPEO_REMOVE" ]; then
 fi
 if [ -n "$FAKE_SKOPEO_FAIL" ]; then
   for a in "$@"; do
-    case "$a" in *"$FAKE_SKOPEO_FAIL"*) exit 3 ;; esac
+    case "$a" in *"$FAKE_SKOPEO_FAIL"*) echo "Error: fake failure" >&2; exit 3 ;; esac
   done
 fi
 if [ -n "$FAKE_SKOPEO_SLEEP" ]; then
   : > "$out.started"
   exec sleep "$FAKE_SKOPEO_SLEEP"
 fi
+case "$1" in
+standalone-sign)
+  { printf 'fakesig|%s|%s|' "$3" "$4"; cat "$2"; } > "$6"
+  ;;
+standalone-verify)
+  shift
+  if [ "$1" = --public-key-file ]; then shift 2; fi
+  keys=$(printf '%s' "$3" | tr , ' ')
+  if [ "$3" = any ]; then
+    keys=$(sed -n '1s/^fakesig|[^|]*|\([^|]*\)|.*/\1/p' "$4")
+  fi
+  for k in $keys; do
+    if { printf 'fakesig|%s|%s|' "$2" "$k"; cat "$1"; } | cmp -s - "$4"; then
+      echo "Signature verified using fingerprint $k"
+      exit 0
+    fi
+  done
+  echo "Error: verifying signature: fake rejection" >&2
+  exit 1
+  ;;
+esac
 exit 0
 `
 

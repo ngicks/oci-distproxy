@@ -9,6 +9,8 @@
 //	oci-distproxy podman push [flags] <image>      push a podman image into a store
 //	oci-distproxy skopeo copy [flags] [ref...] [-- skopeo-copy-options...]
 //	                                               copy images from or to a store with skopeo
+//	oci-distproxy gpg sign [flags] ref...          sign images of a store with a GnuPG key
+//	oci-distproxy gpg verify [flags] ref...        verify the signatures of images of a store
 //	oci-distproxy config [--format tmpl]           print the resolved configuration
 //
 // The global flag is --config.

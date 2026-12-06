@@ -145,43 +145,73 @@ func (w *referrerWalk) manifest(ctx context.Context, ref string) (ocidigest.Dige
 	return d, body, nil
 }
 
-// referrers lists the referrers of d, following the pages of the referrers
-// API.
+// referrers lists the referrers of d.
 func (w *referrerWalk) referrers(
 	ctx context.Context,
 	d ocidigest.Digest,
 ) ([]ocidigest.Digest, error) {
-	var out []ocidigest.Digest
+	descs, err := listReferrers(ctx, w.h, w.repo, d, "")
+	if err != nil {
+		return nil, err
+	}
 
-	target := "/v2/" + w.repo + "/referrers/" + d.String()
+	out := make([]ocidigest.Digest, 0, len(descs))
+	for _, desc := range descs {
+		out = append(out, desc.Digest)
+	}
+
+	return out, nil
+}
+
+// get sends GET target to h in process. A status but 200 is an error.
+func (w *referrerWalk) get(ctx context.Context, target, accept string) (*memoryResponse, error) {
+	return getInProcess(ctx, w.h, target, accept)
+}
+
+// listReferrers returns the descriptors of the referrers of d in the stored
+// repository repo that h serves, following the pages of the referrers API.
+// A non-empty artifactType asks the server to filter by it.
+func listReferrers(
+	ctx context.Context,
+	h http.Handler,
+	repo string,
+	d ocidigest.Digest,
+	artifactType string,
+) ([]ocispec.Descriptor, error) {
+	var out []ocispec.Descriptor
+
+	target := "/v2/" + repo + "/referrers/" + d.String()
+	if artifactType != "" {
+		target += "?" + url.Values{"artifactType": {artifactType}}.Encode()
+	}
 
 	for target != "" {
-		resp, err := w.get(ctx, target, ocispec.MediaTypeImageIndex)
+		resp, err := getInProcess(ctx, h, target, ocispec.MediaTypeImageIndex)
 		if err != nil {
-			return nil, fmt.Errorf("referrers of %s@%s: %w", w.repo, d, err)
+			return nil, fmt.Errorf("referrers of %s@%s: %w", repo, d, err)
 		}
 
 		var index ocispec.Index
 		if err := json.Unmarshal(resp.body.Bytes(), &index); err != nil {
-			return nil, fmt.Errorf("referrers of %s@%s: %w", w.repo, d, err)
+			return nil, fmt.Errorf("referrers of %s@%s: %w", repo, d, err)
 		}
 
 		for _, desc := range index.Manifests {
 			if err := desc.Digest.Validate(); err != nil {
-				return nil, fmt.Errorf("referrers of %s@%s: %w", w.repo, d, err)
+				return nil, fmt.Errorf("referrers of %s@%s: %w", repo, d, err)
 			}
 
-			out = append(out, desc.Digest)
+			out = append(out, desc)
 		}
 
 		next, err := nextLink(resp.Header())
 		if err != nil {
-			return nil, fmt.Errorf("referrers of %s@%s: %w", w.repo, d, err)
+			return nil, fmt.Errorf("referrers of %s@%s: %w", repo, d, err)
 		}
 
 		// A next page that names the page just read would repeat forever.
 		if next == target {
-			return nil, fmt.Errorf("referrers of %s@%s: page %s links to itself", w.repo, d, next)
+			return nil, fmt.Errorf("referrers of %s@%s: page %s links to itself", repo, d, next)
 		}
 
 		target = next
@@ -190,8 +220,13 @@ func (w *referrerWalk) referrers(
 	return out, nil
 }
 
-// get sends GET target to h in process. A status but 200 is an error.
-func (w *referrerWalk) get(ctx context.Context, target, accept string) (*memoryResponse, error) {
+// getInProcess sends GET target to h in process. A status but 200 is an
+// error.
+func getInProcess(
+	ctx context.Context,
+	h http.Handler,
+	target, accept string,
+) (*memoryResponse, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err
@@ -199,7 +234,7 @@ func (w *referrerWalk) get(ctx context.Context, target, accept string) (*memoryR
 
 	req.Header.Set("Accept", accept)
 
-	resp := serveInMemory(w.h, req)
+	resp := serveInMemory(h, req)
 
 	if status := resp.statusCode(); status != http.StatusOK {
 		return nil, fmt.Errorf(

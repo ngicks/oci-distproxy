@@ -4,11 +4,21 @@
 //	merge_nested: "recursive"
 //	option_file: null
 //	package_option_file: null
-// generated: 2026-12-06T12:47:12Z
+// generated: 2026-12-06T17:15:47Z
 
 package distproxy
 
 import "github.com/ngicks/option/und"
+
+// kamaPartialFromTarget_1552033c08_ddecfcf42d converts GpgConfig into
+// und.Und[GpgConfigPartial], defined.
+//
+//kama:generated kama:partial
+func kamaPartialFromTarget_1552033c08_ddecfcf42d(v GpgConfig) und.Und[GpgConfigPartial] {
+	var x GpgConfigPartial
+	x.FromValue(v)
+	return und.Defined(x)
+}
 
 // kamaPartialFromTarget_1ad561f3a0_e5d457b122 converts SkopeoConfig into
 // und.Und[SkopeoConfigPartial], defined.
@@ -151,6 +161,21 @@ func kamaPartialMergeRecursive_b31064dfe8_250f6fc4b3(l, r und.Und[ServeConfigPar
 //
 //kama:generated kama:partial
 func kamaPartialMergeRecursive_b3513b4d28_e5d457b122(l, r und.Und[SkopeoConfigPartial]) und.Und[SkopeoConfigPartial] {
+	if r.IsUndefined() {
+		return l
+	}
+	if !l.IsDefined() || !r.IsDefined() {
+		return r
+	}
+	return und.Defined(l.Value().Merge(r.Value()))
+}
+
+// kamaPartialMergeRecursive_d804b416ef_ddecfcf42d merges r onto l, both
+// und.Und[GpgConfigPartial]: it returns the merge of their values when both
+// are defined, l when r is undefined, and r otherwise.
+//
+//kama:generated kama:partial
+func kamaPartialMergeRecursive_d804b416ef_ddecfcf42d(l, r und.Und[GpgConfigPartial]) und.Und[GpgConfigPartial] {
 	if r.IsUndefined() {
 		return l
 	}

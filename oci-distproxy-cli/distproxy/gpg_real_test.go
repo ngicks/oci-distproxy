@@ -1,0 +1,279 @@
+package distproxy
+
+import (
+	"bytes"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+)
+
+// TestGpgWithSkopeo signs and verifies images through the real skopeo with
+// throwaway keys of a private GnuPG home.
+func TestGpgWithSkopeo(t *testing.T) {
+	requireGpg(t)
+
+	key := gpgGenerateKey(t, "test <test@example.invalid>", "")
+	other := gpgGenerateKey(t, "other <other@example.invalid>", "")
+	keyFile := gpgExport(t, key)
+	otherFile := gpgExport(t, other)
+
+	store, img := gpgStore(t)
+	ref := testRepo + ":multi"
+
+	// An unsigned image and the signed index under another tag.
+	sess := startTestSession(t, storeOnly(store), SessionOption{})
+	baseUrl := "http://" + sess.Addr()
+
+	if resp, body := pushImage(t, baseUrl, "docker.io/library/debian", "v1"); resp.StatusCode !=
+		http.StatusCreated {
+		t.Fatalf("PUT manifest: status %d, body %s", resp.StatusCode, body)
+	}
+
+	putRepoManifest(t, baseUrl, testRepo, "other", ocispec.MediaTypeImageIndex, img.index)
+
+	if err := sess.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := storeOnly(store)
+	cfg.Gpg.Key = key
+
+	report := runGpgTest(t, GpgSign, cfg, []string{ref, gpgPortRef}, 0)
+	for _, want := range []string{
+		"signed " + ref + ": 3 manifests signed, 0 already signed",
+		"signed " + gpgPortRef + ": 3 manifests signed, 0 already signed",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report:\n%s\nwant %q", report, want)
+		}
+	}
+
+	t.Run("second sign adds nothing", func(t *testing.T) {
+		report := runGpgTest(t, GpgSign, cfg, []string{ref}, 0)
+		if !strings.Contains(report, "signed "+ref+": 0 manifests signed, 3 already signed") {
+			t.Errorf("report:\n%s\nwant 3 already signed", report)
+		}
+
+		for _, m := range img.manifests() {
+			if n := len(gpgSignatures(t, store, testRepo, m)); n != 1 {
+				t.Errorf("manifest %s has %d signatures, want 1", digest(m), n)
+			}
+		}
+	})
+
+	verify := func(t *testing.T, gpg GpgConfig, refs []string, wantCode int) string {
+		t.Helper()
+
+		c := storeOnly(store)
+		c.Gpg = gpg
+
+		return runGpgTest(t, GpgVerify, c, refs, wantCode)
+	}
+
+	t.Run("key file", func(t *testing.T) {
+		report := verify(t, GpgConfig{KeyFile: keyFile}, []string{ref, gpgPortRef}, 0)
+		if !strings.Contains(report, "verified "+ref+": 3 manifests") ||
+			!strings.Contains(report, "verified "+gpgPortRef+": 3 manifests") {
+			t.Errorf("report:\n%s\nwant both refs verified", report)
+		}
+	})
+
+	t.Run("fingerprint against the keyring", func(t *testing.T) {
+		verify(t, GpgConfig{Fingerprints: []string{strings.ToLower(key)}}, []string{ref}, 0)
+	})
+
+	t.Run("key file narrowed", func(t *testing.T) {
+		verify(t, GpgConfig{KeyFile: keyFile, Fingerprints: []string{key}}, []string{ref}, 0)
+	})
+
+	for _, tc := range []struct {
+		name string
+		gpg  GpgConfig
+		ref  string
+		want string
+	}{
+		{"unsigned image", GpgConfig{KeyFile: keyFile}, "docker.io/library/debian:v1", "no signature"},
+		{"another tag", GpgConfig{KeyFile: keyFile}, testRepo + ":other", "does not match"},
+		{"key file of another key", GpgConfig{KeyFile: otherFile}, ref, "verifying signature"},
+		{"another fingerprint", GpgConfig{Fingerprints: []string{other}}, ref, "verifying signature"},
+		{
+			"key file narrowed to another key",
+			GpgConfig{KeyFile: keyFile, Fingerprints: []string{other}}, ref, "verifying signature",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report := verify(t, tc.gpg, []string{tc.ref}, 1)
+			if !strings.Contains(report, "failed "+tc.ref+":\n  sha256:") ||
+				!strings.Contains(report, tc.want) {
+				t.Errorf("report:\n%s\nwant %s failed with %q", report, tc.ref, tc.want)
+			}
+		})
+	}
+
+	t.Run("alias form of a host with a port", func(t *testing.T) {
+		c := storeOnly(store)
+		c.Gpg = GpgConfig{KeyFile: keyFile}
+
+		code, err := GpgVerify(t.Context(), c, GpgRun{Refs: []string{gpgPortRepo + ":v1"}})
+		if err == nil || code != 0 || !strings.Contains(err.Error(), "has no registry host") {
+			t.Errorf("GpgVerify = %d, %v; want the refusal of the alias", code, err)
+		}
+	})
+
+	t.Run("digest ref", func(t *testing.T) {
+		byDigest := testRepo + "@" + digest(img.platform)
+
+		// A signature for the tag does not name the digest ref.
+		verify(t, GpgConfig{KeyFile: keyFile}, []string{byDigest}, 1)
+
+		runGpgTest(t, GpgSign, cfg, []string{byDigest}, 0)
+		verify(t, GpgConfig{KeyFile: keyFile}, []string{byDigest, ref}, 0)
+	})
+
+	t.Run("after skopeo copy into a flat store", func(t *testing.T) {
+		flat := StoreConfig{Dir: filepath.Join(t.TempDir(), "flat"), Layout: "flat"}
+		runSkopeoCopy(t, skopeoTestConfig(store, flat), SkopeoCopyRun{Refs: []string{ref}}, 0)
+
+		c := storeOnly(flat)
+		c.Gpg = GpgConfig{KeyFile: keyFile}
+
+		runGpgTest(t, GpgVerify, c, []string{ref}, 0)
+	})
+
+	t.Run("read-only store refused", func(t *testing.T) {
+		c := cfg
+		c.Serve.ReadOnly = true
+
+		code, err := GpgSign(t.Context(), c, GpgRun{Refs: []string{ref}})
+		if err == nil || code != 0 || !strings.Contains(err.Error(), "serve.read_only") {
+			t.Errorf("GpgSign = %d, %v; want a refusal", code, err)
+		}
+
+		c = cfg
+		c.Store = StoreConfig{Tar: filepath.Join(t.TempDir(), "x.tar"), Layout: "flat"}
+
+		code, err = GpgSign(t.Context(), c, GpgRun{Refs: []string{ref}})
+		if err == nil || code != 0 || !strings.Contains(err.Error(), "is read-only") {
+			t.Errorf("GpgSign = %d, %v; want a refusal", code, err)
+		}
+	})
+}
+
+// TestGpgPassphraseWithSkopeo signs with a key that has a passphrase, which
+// only --passphrase-file supplies.
+func TestGpgPassphraseWithSkopeo(t *testing.T) {
+	requireGpg(t)
+
+	key := gpgGenerateKey(t, "pass <pass@example.invalid>", "correct horse")
+	keyFile := gpgExport(t, key)
+
+	pass := filepath.Join(t.TempDir(), "pass")
+	if err := os.WriteFile(pass, []byte("correct horse"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	store, _ := gpgStore(t)
+	ref := testRepo + ":multi"
+
+	cfg := storeOnly(store)
+	cfg.Gpg = GpgConfig{Key: key, PassphraseFile: pass}
+
+	runGpgTest(t, GpgSign, cfg, []string{ref}, 0)
+
+	cfg.Gpg = GpgConfig{KeyFile: keyFile}
+	runGpgTest(t, GpgVerify, cfg, []string{ref}, 0)
+}
+
+// requireGpg skips the test under -short and when skopeo, gpg or gpgconf is
+// not on PATH, and gives the test a private GnuPG home.
+func requireGpg(t *testing.T) {
+	t.Helper()
+
+	requireSkopeo(t)
+
+	for _, bin := range []string{"gpg", "gpgconf"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skipf("%s is not on PATH", bin)
+		}
+	}
+
+	// The socket of the gpg agent lives in the home, and a socket path is
+	// limited to about 100 bytes, which a t.TempDir path may exceed.
+	home, err := os.MkdirTemp("", "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("GNUPGHOME", home)
+
+	t.Cleanup(func() {
+		cmd := exec.Command("gpgconf", "--kill", "all")
+
+		cmd.Env = append(os.Environ(), "GNUPGHOME="+home)
+		_ = cmd.Run()
+
+		_ = os.RemoveAll(home)
+	})
+}
+
+// gpgGenerateKey generates a signing key for uid in the GnuPG home of
+// requireGpg and returns its fingerprint. An empty passphrase leaves the key
+// unprotected.
+func gpgGenerateKey(t *testing.T, uid, passphrase string) string {
+	t.Helper()
+
+	gpgRun(t, "--batch", "--pinentry-mode", "loopback", "--passphrase", passphrase,
+		"--quick-generate-key", uid, "ed25519", "sign", "never")
+
+	// The agent caches the passphrase of the new key. Only --passphrase-file
+	// may supply it to skopeo.
+	if out, err := exec.Command("gpgconf", "--kill", "gpg-agent").CombinedOutput(); err != nil {
+		t.Fatalf("gpgconf --kill gpg-agent: %v: %s", err, out)
+	}
+
+	for line := range strings.Lines(gpgRun(t, "--with-colons", "--list-keys", uid)) {
+		if fields := strings.Split(line, ":"); fields[0] == "fpr" {
+			return fields[9]
+		}
+	}
+
+	t.Fatalf("no fingerprint of %s", uid)
+
+	return ""
+}
+
+// gpgExport writes the public key fpr to a new file and returns its path.
+func gpgExport(t *testing.T, fpr string) string {
+	t.Helper()
+
+	name := filepath.Join(t.TempDir(), fpr+".gpg")
+	if err := os.WriteFile(name, []byte(gpgRun(t, "--export", fpr)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return name
+}
+
+func gpgRun(t *testing.T, args ...string) string {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	cmd := exec.Command("gpg", args...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("gpg %q: %v: %s", args, err, stderr.String())
+	}
+
+	return stdout.String()
+}

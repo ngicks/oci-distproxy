@@ -139,3 +139,75 @@ func skopeoCopyConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, 
 
 	return cfg, nil
 }
+
+// registerGpgFlags defines the store, s3 and skopeo flags of a gpg command
+// and the gpg flags names, and makes a flag error a failure of the wrapper.
+// gpgConfig reads them back.
+//
+// The generated RegisterFlags defines every flag of the gpg section, and
+// sign and verify each take only some of them. The flags are defined on a
+// scratch command, and only names move to cmd, so that a flag of the other
+// command is refused as unknown instead of being ignored.
+func registerGpgFlags(cmd *cobra.Command, names ...string) {
+	registerStoreFlags(cmd.Flags())
+	(&distproxy.SkopeoConfigPartial{}).RegisterFlags(cmd.Flags())
+
+	scratch := &cobra.Command{}
+	(&distproxy.GpgConfigPartial{}).RegisterFlags(scratch.Flags())
+
+	for _, name := range names {
+		f := scratch.Flags().Lookup(name)
+		if f == nil {
+			// The gpg section has no flag of this name, which is a bug of the
+			// caller.
+			panic("registerGpgFlags: no gpg flag " + name)
+		}
+
+		cmd.Flags().AddFlag(f)
+	}
+
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return cli.SkopeoWrapperError(err)
+	})
+}
+
+// gpgConfig loads the config of a gpg command with the flags of
+// registerGpgFlags on top, and writes the warnings to the stderr of cmd.
+func gpgConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, error) {
+	store, err := storeFlags(cmd)
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	var skopeo distproxy.SkopeoConfigPartial
+	if err := skopeo.FromFlagSet(cmd.Flags()); err != nil {
+		return distproxy.Config{}, err
+	}
+
+	// FromFlagSet reads a flag only when it is set, so the flags that cmd
+	// lacks stay undefined.
+	var gpg distproxy.GpgConfigPartial
+	if err := gpg.FromFlagSet(cmd.Flags()); err != nil {
+		return distproxy.Config{}, err
+	}
+
+	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
+		Path: flagConfig,
+		Flags: distproxy.ConfigPartial{
+			Store:  und.Defined(store),
+			Skopeo: und.Defined(skopeo),
+			Gpg:    und.Defined(gpg),
+		},
+	})
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	cli.Warnings(cmd.ErrOrStderr(), warnings)
+
+	if err := cfg.Validate(); err != nil {
+		return distproxy.Config{}, err
+	}
+
+	return cfg, nil
+}

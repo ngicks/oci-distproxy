@@ -53,16 +53,16 @@ func PodmanWrapperError(err error) error {
 	return &ExitCodeError{Code: PodmanWrapperFailure, Err: err}
 }
 
-// SkopeoWrapperFailure is the exit code of the skopeo commands when the
-// wrapper itself fails. It equals PodmanWrapperFailure, so both wrappers
-// report their own failures alike. Exit code 1 means that a ref failed.
+// SkopeoWrapperFailure is the exit code of the skopeo and gpg commands when
+// the wrapper itself fails. It equals PodmanWrapperFailure, so every wrapper
+// reports its own failures alike. Exit code 1 means that a ref failed.
 const SkopeoWrapperFailure = PodmanWrapperFailure
 
-// SkopeoExit turns the result of distproxy.SkopeoCopy into the error of the
-// skopeo copy command: nil for exit code 0, an ExitCodeError without Err for
-// any other exit code, because SkopeoCopy reported the failed refs already,
-// and an ExitCodeError with SkopeoWrapperFailure for an error of the
-// wrapper.
+// SkopeoExit turns the result of distproxy.SkopeoCopy, distproxy.GpgSign or
+// distproxy.GpgVerify into the error of its command: nil for exit code 0, an
+// ExitCodeError without Err for any other exit code, because the run
+// reported the failed refs already, and an ExitCodeError with
+// SkopeoWrapperFailure for an error of the wrapper.
 func SkopeoExit(exitCode int, err error) error {
 	switch {
 	case err != nil:
@@ -74,7 +74,7 @@ func SkopeoExit(exitCode int, err error) error {
 	}
 }
 
-// SkopeoWrapperError marks err as a failure of the skopeo wrapper itself.
+// SkopeoWrapperError marks err as a failure of a wrapper of skopeo itself.
 func SkopeoWrapperError(err error) error {
 	return &ExitCodeError{Code: SkopeoWrapperFailure, Err: err}
 }

@@ -51,6 +51,8 @@ type Config struct {
 	Copy CopyConfig `json:"copy" yaml:"copy" envPrefix:"COPY_"`
 	// Skopeo configures the skopeo wrapper.
 	Skopeo SkopeoConfig `json:"skopeo" yaml:"skopeo" envPrefix:"SKOPEO_"`
+	// Gpg configures gpg sign and gpg verify.
+	Gpg GpgConfig `json:"gpg" yaml:"gpg" envPrefix:"GPG_"`
 	// Unknown captures the keys of a config file that name no field.
 	Unknown map[string]any `json:",embed" yaml:"-"`
 }
@@ -182,7 +184,7 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 	cfg.Serve.Unknown, cfg.Podman.Unknown = nil, nil
 	cfg.Copy.Unknown, cfg.Copy.Src.Unknown, cfg.Copy.Src.S3.Unknown = nil, nil, nil
 	cfg.Copy.Dest.Unknown, cfg.Copy.Dest.S3.Unknown = nil, nil
-	cfg.Skopeo.Unknown = nil
+	cfg.Skopeo.Unknown, cfg.Gpg.Unknown = nil, nil
 
 	return cfg, warnings, nil
 }
@@ -205,6 +207,7 @@ func unknownKeys(path string, p ConfigPartial) []error {
 	paths = append(paths, storeUnknownKeys(p.Copy.Value().Src.Value(), "copy", "src")...)
 	paths = append(paths, storeUnknownKeys(p.Copy.Value().Dest.Value(), "copy", "dest")...)
 	paths = append(paths, unknownkey.Paths(p.Skopeo.Value().Unknown, "skopeo")...)
+	paths = append(paths, unknownkey.Paths(p.Gpg.Value().Unknown, "gpg")...)
 
 	warnings := make([]error, 0, len(paths))
 	for _, k := range paths {
