@@ -1,0 +1,61 @@
+# The workflow oci-distproxy-cli generates its own sources with. Run it from
+# this directory:
+#
+#	go generate ./distproxy
+#
+# The directive runs kama-simple of kamalib. distproxy does not build while
+# a generated file of it is missing.
+#
+# The defaults set allow_type_errors on every step. The generators then run
+# on the package distproxy while it does not type-check, as after a field of
+# Config is renamed or removed or a generated file is deleted, and warn about
+# the errors. A field whose type does not resolve still fails the run.
+# copy_down copies the regenerated files down when only hand-written code
+# fails to compile.
+#
+# It gives Config its partial variant and writes the field tree of Config
+# into the help text of the config subcommand.
+version: 1
+defaults:
+  allow_type_errors: true
+steps:
+  root:
+    proc: overlayfs.open
+  load:
+    proc: packages.load
+    in: root
+    param:
+      # Listed one by one: the generators below read only these.
+      patterns: [./distproxy]
+  generate:
+    proc: partial.generate
+    in: load
+    out: root
+  tree:
+    proc: fieldtree.text
+    in: load
+  # The commands import the partial variant. They are loaded after it is
+  # generated.
+  load_commands:
+    proc: packages.load
+    in: root
+    after: generate
+    param:
+      patterns: [./cmd/oci-distproxy/commands]
+  replace:
+    proc: textmod.replace
+    in: load_commands
+    out: root
+    # tree runs first and hands its texts to the template through input.
+    optional: [tree]
+    param:
+      mods:
+        config_help: |
+          {{ .Value | replaceBetween "this shape:" "Use the Go field names" (index (input "tree") "config" | indent "  ") }}
+  final:
+    proc: overlayfs.copy_down
+    in: root
+    # copy_down reads root but does not wait for steps writing into it.
+    after: [generate, replace]
+    param:
+      patterns: [./distproxy, ./cmd/oci-distproxy/commands]
