@@ -19,11 +19,8 @@ Available today:
 - `oci-distproxy podman -- <podman command>` runs podman against a store through an in-process server on a random port.
 - `oci-distproxy podman pull` loads images of a store into podman, and `oci-distproxy podman push` stores a podman image.
 - `oci-distproxy skopeo copy` copies images and their referrers from or to a store with skopeo.
+- `oci-distproxy gpg sign` signs images of a store with a GnuPG key, and `oci-distproxy gpg verify` checks their signatures.
 - The OCI distribution-spec conformance suite v1.1.1 passes all four categories on every store kind and layout pair.
-
-Planned and not available yet:
-
-- A GPG sign and verify helper.
 
 ## Quick start
 
@@ -472,6 +469,127 @@ Limits:
 - An option that converts a manifest, such as `--format` or a compression option, fails on a referrer. The error of skopeo passes through.
 - Every ref needs a registry host.
 
+## GPG sign and verify
+
+`oci-distproxy gpg sign` signs images of a store with a key of your GnuPG keyring.
+`oci-distproxy gpg verify` checks images of a store against trusted public keys.
+Each signature is a simple signing signature. `podman push --sign-by` creates the same format.
+The store holds each signature as a referrer of the signed manifest.
+
+```sh
+oci-distproxy gpg sign --dir ./store --key 46EF57E05B2FC6E609FD3344572A8144D142454B docker.io/library/busybox:latest
+oci-distproxy gpg verify --dir ./store --key-file ./trusted.asc docker.io/library/busybox:latest
+```
+
+The wrapper serves the store on a random port of `127.0.0.1`.
+`skopeo standalone-sign` creates each signature, and `skopeo standalone-verify` checks it.
+Both commands need skopeo and GnuPG.
+
+### Signing
+
+- `--key` takes the full fingerprint of the signing key. A short key id fails.
+- The private key stays in your keyring. The wrapper never writes to the GnuPG home. `GNUPGHOME` selects another keyring.
+- The gpg agent supplies the passphrase and may ask for it on the terminal.
+- `--passphrase-file` names a file that holds the passphrase. The wrapper passes the path to skopeo and never reads the file.
+- For a multi-platform image the wrapper signs the index and every manifest of the index.
+- The wrapper skips a manifest that already has a signature of the same key for the same ref. A repeated sign adds nothing.
+- The store must take writes. A tar store, a url store without `--url-write` and `serve.read_only` refuse a sign.
+
+The report goes to standard error:
+
+```
+signed docker.io/library/busybox:latest: 3 manifests signed, 0 already signed
+signed registry.corp:5000/team/app:v1: 3 manifests signed, 0 already signed
+gpg sign: 2 of 2 refs signed, 0 failed
+```
+
+### Verifying
+
+Trust comes from the command only. The store never supplies a trusted key.
+
+- `--key-file` names a file of trusted public keys. The file holds binary or armored keys. Every key of the file is trusted.
+- `--fingerprint` narrows the keys of `--key-file` to the given fingerprints.
+- Without `--key-file`, `--fingerprint` names trusted keys of your GnuPG keyring.
+- `--fingerprint` takes full fingerprints. The flag repeats and takes a comma-separated list.
+- A verify with neither flag fails.
+
+```sh
+oci-distproxy gpg verify --dir ./store --fingerprint 21CA89509E2B82A36A377FF10BADA51090B8839C,46EF57E05B2FC6E609FD3344572A8144D142454B registry.corp:5000/team/app:v1
+```
+
+A manifest passes when skopeo accepts one of its signatures.
+A ref passes when its manifest passes. For a multi-platform image the index and every manifest of the index must pass.
+A missing signature, a signature for another ref, a signature of an untrusted key and a changed manifest fail the ref.
+A signature artifact that the store does not serve intact also fails its manifest. The wrapper reads at most 1 MiB of a signature.
+Verify serves the store read-only. It works on a tar store.
+
+The report names each failed manifest and the reason from skopeo:
+
+```
+failed docker.io/library/busybox:1.37:
+  sha256:90b926ec181b7cc16a32e57c695245efc59fb0f6dedf51fd0b3ec2c2260694a5: verifying signature: Docker reference "docker.io/library/busybox:latest" does not match "docker.io/library/busybox:1.37"
+  sha256:237751b92a0f7669f719ea64cc6483e02cbb55f2e3681459177fd18732bec0db: verifying signature: Docker reference "docker.io/library/busybox:latest" does not match "docker.io/library/busybox:1.37"
+  sha256:ec75d954844835c68d7c4ee44fe1e861710e394db1b61f6a599745a013bd5a0c: verifying signature: Docker reference "docker.io/library/busybox:latest" does not match "docker.io/library/busybox:1.37"
+gpg verify: 0 of 1 refs verified, 1 failed
+```
+
+### Identity
+
+A signature names the ref it was made for. skopeo normalises that name and compares it exactly.
+
+- Each ref needs its full name with a registry host. `busybox` and `library/busybox` fail before anything starts.
+- A ref without a tag and a digest names `:latest`. `docker.io/busybox` names `docker.io/library/busybox:latest`.
+- A tag ref and a digest ref of one image are different identities. Verify needs the ref that was signed. Sign the digest ref as well to verify by digest.
+- A digest ref signs the index and every manifest of the index under that digest ref.
+- A signature for a registry host with a port names the real host, such as `registry.corp:5000/team/app:v1`. The store keeps the image under the alias `registry.corp_5000`. The alias form `registry.corp_5000/team/app:v1` fails as a ref.
+
+### Signature artifact
+
+Each signature is an OCI image manifest with these parts:
+
+- The artifact type is `application/vnd.oci-distproxy.simplesigning.v1`.
+- The config is the OCI empty descriptor.
+- One layer of the media type `application/vnd.oci-distproxy.simplesigning.v1+pgp` holds the signature.
+- The subject is the signed manifest.
+- The annotations `io.github.ngicks.oci-distproxy.signature.reference` and `io.github.ngicks.oci-distproxy.signature.fingerprint` name the ref and the key.
+
+`oci-distproxy skopeo copy` copies the referrers of an image from a source store.
+Signatures travel with their image, and the destination verifies the same way.
+
+```sh
+oci-distproxy skopeo copy --src-dir ./store --dest-dir ./export --dest-layout flat docker.io/library/busybox:latest
+oci-distproxy gpg verify --dir ./export --layout flat --key-file ./trusted.asc docker.io/library/busybox:latest
+```
+
+### Exit codes and configuration
+
+- Exit code 0 means every ref passed.
+- Exit code 1 means at least one ref failed.
+- Exit code 125 means a failure of the wrapper, such as a refused command or a skopeo executable that is not found.
+
+Both commands read the top-level `store` section and take the store flags such as `--dir`, `--layout` and `--s3-bucket`.
+`--skopeo-bin` names the skopeo executable. `sign` takes `--key` and `--passphrase-file`. `verify` takes `--key-file` and `--fingerprint`.
+
+```yaml
+store:
+  dir: ./store
+gpg:
+  key: 21CA89509E2B82A36A377FF10BADA51090B8839C
+  passphrase_file: ./pass
+  key_file: ./release.gpg
+  fingerprints: []
+```
+
+```sh
+oci-distproxy --config ./gpg.yaml gpg sign registry.corp:5000/team/app:v1
+oci-distproxy --config ./gpg.yaml gpg verify registry.corp:5000/team/app:v1
+```
+
+Limits:
+
+- `podman pull` does not check these signatures. podman and skopeo with a `signedBy` policy read simple signing signatures from a lookaside store only.
+- The annotations of the artifact are informational. Verify never reads them.
+
 ## Configuration
 
 Each layer overrides the one before it:
@@ -520,8 +638,13 @@ serve:
 | `copy.src_remote` | `OCI_DISTPROXY_COPY_SRC_REMOTE` | `--src-remote` |
 | `copy.dest_remote` | `OCI_DISTPROXY_COPY_DEST_REMOTE` | `--dest-remote` |
 | `skopeo.bin` | `OCI_DISTPROXY_SKOPEO_BIN` | `--skopeo-bin` |
+| `gpg.key` | `OCI_DISTPROXY_GPG_KEY` | `--key` |
+| `gpg.passphrase_file` | `OCI_DISTPROXY_GPG_PASSPHRASE_FILE` | `--passphrase-file` |
+| `gpg.key_file` | `OCI_DISTPROXY_GPG_KEY_FILE` | `--key-file` |
+| `gpg.fingerprints` | `OCI_DISTPROXY_GPG_FINGERPRINTS` | `--fingerprint` |
 
-`serve`, `prune` and `podman` share the `store` section. `prune` takes the `--dir`, `--layout` and S3 flags.
+`serve`, `prune`, `podman` and `gpg` share the `store` section. `prune` takes the `--dir`, `--layout` and S3 flags.
+`OCI_DISTPROXY_GPG_FINGERPRINTS` takes a comma-separated list.
 `skopeo copy` reads `copy.src` and `copy.dest` with the keys of the `store` section. For example, `copy.dest.s3.bucket` is `OCI_DISTPROXY_COPY_DEST_S3_BUCKET` and `--dest-s3-bucket`.
 The AWS SDK reads its own variables, for example `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE` and `AWS_SHARED_CREDENTIALS_FILE`. oci-distproxy neither reads nor prints them.
 
