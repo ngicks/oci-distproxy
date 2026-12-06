@@ -38,25 +38,25 @@ func newGpgSigner(cfg Config) (gpgSigner, error) {
 		}
 	}
 
-	if cfg.Gpg.Key == "" {
+	if cfg.Gpg.Sign.Key == "" {
 		return gpgSigner{}, errors.New(
-			"no signing key: set --key, gpg.key or " + EnvPrefix +
-				"GPG_KEY to the full fingerprint of a key of the GnuPG keyring",
+			"no signing key: set --key, gpg.sign.key or " + EnvPrefix +
+				"GPG_SIGN_KEY to the full fingerprint of a key of the GnuPG keyring",
 		)
 	}
 
-	key, err := normalizeFingerprint(cfg.Gpg.Key)
+	key, err := normalizeFingerprint(cfg.Gpg.Sign.Key)
 	if err != nil {
 		return gpgSigner{}, fmt.Errorf("--key: %w", err)
 	}
 
-	if cfg.Gpg.PassphraseFile != "" {
-		if err := checkFile("--passphrase-file", cfg.Gpg.PassphraseFile); err != nil {
+	if cfg.Gpg.Sign.PassphraseFile != "" {
+		if err := checkFile("--passphrase-file", cfg.Gpg.Sign.PassphraseFile); err != nil {
 			return gpgSigner{}, err
 		}
 	}
 
-	return gpgSigner{key: key, passphraseFile: cfg.Gpg.PassphraseFile}, nil
+	return gpgSigner{key: key, passphraseFile: cfg.Gpg.Sign.PassphraseFile}, nil
 }
 
 func (s gpgSigner) do(

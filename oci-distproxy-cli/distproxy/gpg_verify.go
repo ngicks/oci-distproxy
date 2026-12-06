@@ -16,9 +16,9 @@ type gpgVerifier struct {
 
 // newGpgVerifier refuses a config gpg verify cannot run with.
 func newGpgVerifier(cfg Config) (gpgVerifier, error) {
-	fingerprints := make([]string, 0, len(cfg.Gpg.Fingerprints))
+	fingerprints := make([]string, 0, len(cfg.Gpg.Verify.Fingerprints))
 
-	for _, f := range cfg.Gpg.Fingerprints {
+	for _, f := range cfg.Gpg.Verify.Fingerprints {
 		n, err := normalizeFingerprint(f)
 		if err != nil {
 			return gpgVerifier{}, fmt.Errorf("--fingerprint: %w", err)
@@ -27,13 +27,17 @@ func newGpgVerifier(cfg Config) (gpgVerifier, error) {
 		fingerprints = append(fingerprints, n)
 	}
 
-	trust := gpgTrust{keyFile: cfg.Gpg.KeyFile, fingerprints: strings.Join(fingerprints, ",")}
+	trust := gpgTrust{
+		keyFile:      cfg.Gpg.Verify.KeyFile,
+		fingerprints: strings.Join(fingerprints, ","),
+	}
 
 	switch {
 	case trust.keyFile == "" && len(fingerprints) == 0:
 		return gpgVerifier{}, errors.New(
-			"no trusted key: set --key-file to a file of trusted public keys, " +
-				"--fingerprint to fingerprints of keys of the GnuPG keyring, or both",
+			"no trusted key: set --key-file or gpg.verify.key_file to a file of trusted " +
+				"public keys, --fingerprint or gpg.verify.fingerprints to fingerprints of " +
+				"keys of the GnuPG keyring, or both",
 		)
 	case trust.keyFile == "":
 	case len(fingerprints) == 0:

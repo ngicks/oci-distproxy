@@ -27,7 +27,7 @@ type GpgRun struct {
 }
 
 // GpgSign signs the images of run.Refs in the store of cfg.Store with the
-// key cfg.Gpg.Key of the GnuPG keyring and stores each signature in the
+// key cfg.Gpg.Sign.Key of the GnuPG keyring and stores each signature in the
 // store as a referrer of the signed manifest. It returns the exit code of
 // the run.
 //
@@ -39,8 +39,8 @@ type GpgRun struct {
 // digest ref. A manifest that already has a signature that skopeo
 // standalone-verify accepts for the same ref and key is not signed again.
 //
-// cfg.Gpg.PassphraseFile passes to skopeo by its path. GpgSign never reads
-// it and never writes to the GnuPG home.
+// cfg.Gpg.Sign.PassphraseFile passes to skopeo by its path. GpgSign never
+// reads it and never writes to the GnuPG home.
 //
 // GpgSign writes one line per ref and a summary to run.Stderr. A ref that
 // fails does not stop the run. GpgSign returns 1 when a ref failed and 0
@@ -61,10 +61,10 @@ func GpgSign(ctx context.Context, cfg Config, run GpgRun) (exitCode int, err err
 // the signatures stored as their referrers and returns the exit code of the
 // run.
 //
-// Trust comes from cfg.Gpg only. With cfg.Gpg.KeyFile, skopeo reads the
-// trusted public keys from that file, and cfg.Gpg.Fingerprints narrows them
-// when set. Without it, cfg.Gpg.Fingerprints names trusted keys of the GnuPG
-// keyring. The store never supplies a trusted key.
+// Trust comes from cfg.Gpg.Verify only. With KeyFile, skopeo reads the
+// trusted public keys from that file, and Fingerprints narrows them when
+// set. Without KeyFile, Fingerprints names trusted keys of the GnuPG keyring.
+// The store never supplies a trusted key.
 //
 // A manifest passes when skopeo standalone-verify accepts one of its
 // signatures for the ref. A ref passes when its manifest passes and, for an

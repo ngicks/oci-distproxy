@@ -38,7 +38,7 @@ and 1 when a ref failed. A failure of the wrapper itself exits with 125.`,
 		},
 	}
 
-	registerGpgFlags(cmd, "key-file", "fingerprint")
+	registerGpgFlags(cmd, &distproxy.GpgVerifyConfigPartial{})
 
 	parent.AddCommand(cmd)
 }

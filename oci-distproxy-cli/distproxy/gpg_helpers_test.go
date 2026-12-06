@@ -53,7 +53,7 @@ func (m multiPlatform) manifests() [][]byte {
 func gpgTestConfig(store StoreConfig, bin string) Config {
 	cfg := storeOnly(store)
 	cfg.Skopeo.Bin = bin
-	cfg.Gpg.Key = gpgTestKey
+	cfg.Gpg.Sign.Key = gpgTestKey
 
 	return cfg
 }

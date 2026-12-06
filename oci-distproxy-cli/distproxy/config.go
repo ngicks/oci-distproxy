@@ -184,7 +184,8 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 	cfg.Serve.Unknown, cfg.Podman.Unknown = nil, nil
 	cfg.Copy.Unknown, cfg.Copy.Src.Unknown, cfg.Copy.Src.S3.Unknown = nil, nil, nil
 	cfg.Copy.Dest.Unknown, cfg.Copy.Dest.S3.Unknown = nil, nil
-	cfg.Skopeo.Unknown, cfg.Gpg.Unknown = nil, nil
+	cfg.Skopeo.Unknown = nil
+	cfg.Gpg.Unknown, cfg.Gpg.Sign.Unknown, cfg.Gpg.Verify.Unknown = nil, nil, nil
 
 	return cfg, warnings, nil
 }
@@ -208,6 +209,10 @@ func unknownKeys(path string, p ConfigPartial) []error {
 	paths = append(paths, storeUnknownKeys(p.Copy.Value().Dest.Value(), "copy", "dest")...)
 	paths = append(paths, unknownkey.Paths(p.Skopeo.Value().Unknown, "skopeo")...)
 	paths = append(paths, unknownkey.Paths(p.Gpg.Value().Unknown, "gpg")...)
+	paths = append(paths, unknownkey.Paths(p.Gpg.Value().Sign.Value().Unknown, "gpg", "sign")...)
+	paths = append(
+		paths,
+		unknownkey.Paths(p.Gpg.Value().Verify.Value().Unknown, "gpg", "verify")...)
 
 	warnings := make([]error, 0, len(paths))
 	for _, k := range paths {

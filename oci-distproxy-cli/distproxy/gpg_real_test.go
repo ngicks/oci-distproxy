@@ -41,7 +41,7 @@ func TestGpgWithSkopeo(t *testing.T) {
 	}
 
 	cfg := storeOnly(store)
-	cfg.Gpg.Key = key
+	cfg.Gpg.Sign.Key = key
 
 	report := runGpgTest(t, GpgSign, cfg, []string{ref, gpgPortRef}, 0)
 	for _, want := range []string{
@@ -66,17 +66,17 @@ func TestGpgWithSkopeo(t *testing.T) {
 		}
 	})
 
-	verify := func(t *testing.T, gpg GpgConfig, refs []string, wantCode int) string {
+	verify := func(t *testing.T, gpg GpgVerifyConfig, refs []string, wantCode int) string {
 		t.Helper()
 
 		c := storeOnly(store)
-		c.Gpg = gpg
+		c.Gpg.Verify = gpg
 
 		return runGpgTest(t, GpgVerify, c, refs, wantCode)
 	}
 
 	t.Run("key file", func(t *testing.T) {
-		report := verify(t, GpgConfig{KeyFile: keyFile}, []string{ref, gpgPortRef}, 0)
+		report := verify(t, GpgVerifyConfig{KeyFile: keyFile}, []string{ref, gpgPortRef}, 0)
 		if !strings.Contains(report, "verified "+ref+": 3 manifests") ||
 			!strings.Contains(report, "verified "+gpgPortRef+": 3 manifests") {
 			t.Errorf("report:\n%s\nwant both refs verified", report)
@@ -84,26 +84,32 @@ func TestGpgWithSkopeo(t *testing.T) {
 	})
 
 	t.Run("fingerprint against the keyring", func(t *testing.T) {
-		verify(t, GpgConfig{Fingerprints: []string{strings.ToLower(key)}}, []string{ref}, 0)
+		verify(t, GpgVerifyConfig{Fingerprints: []string{strings.ToLower(key)}}, []string{ref}, 0)
 	})
 
 	t.Run("key file narrowed", func(t *testing.T) {
-		verify(t, GpgConfig{KeyFile: keyFile, Fingerprints: []string{key}}, []string{ref}, 0)
+		verify(t, GpgVerifyConfig{KeyFile: keyFile, Fingerprints: []string{key}}, []string{ref}, 0)
 	})
 
 	for _, tc := range []struct {
 		name string
-		gpg  GpgConfig
+		gpg  GpgVerifyConfig
 		ref  string
 		want string
 	}{
-		{"unsigned image", GpgConfig{KeyFile: keyFile}, "docker.io/library/debian:v1", "no signature"},
-		{"another tag", GpgConfig{KeyFile: keyFile}, testRepo + ":other", "does not match"},
-		{"key file of another key", GpgConfig{KeyFile: otherFile}, ref, "verifying signature"},
-		{"another fingerprint", GpgConfig{Fingerprints: []string{other}}, ref, "verifying signature"},
+		{
+			"unsigned image", GpgVerifyConfig{KeyFile: keyFile}, "docker.io/library/debian:v1",
+			"no signature",
+		},
+		{"another tag", GpgVerifyConfig{KeyFile: keyFile}, testRepo + ":other", "does not match"},
+		{"key file of another key", GpgVerifyConfig{KeyFile: otherFile}, ref, "verifying signature"},
+		{
+			"another fingerprint", GpgVerifyConfig{Fingerprints: []string{other}}, ref,
+			"verifying signature",
+		},
 		{
 			"key file narrowed to another key",
-			GpgConfig{KeyFile: keyFile, Fingerprints: []string{other}}, ref, "verifying signature",
+			GpgVerifyConfig{KeyFile: keyFile, Fingerprints: []string{other}}, ref, "verifying signature",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -117,7 +123,7 @@ func TestGpgWithSkopeo(t *testing.T) {
 
 	t.Run("alias form of a host with a port", func(t *testing.T) {
 		c := storeOnly(store)
-		c.Gpg = GpgConfig{KeyFile: keyFile}
+		c.Gpg.Verify = GpgVerifyConfig{KeyFile: keyFile}
 
 		code, err := GpgVerify(t.Context(), c, GpgRun{Refs: []string{gpgPortRepo + ":v1"}})
 		if err == nil || code != 0 || !strings.Contains(err.Error(), "has no registry host") {
@@ -129,10 +135,10 @@ func TestGpgWithSkopeo(t *testing.T) {
 		byDigest := testRepo + "@" + digest(img.platform)
 
 		// A signature for the tag does not name the digest ref.
-		verify(t, GpgConfig{KeyFile: keyFile}, []string{byDigest}, 1)
+		verify(t, GpgVerifyConfig{KeyFile: keyFile}, []string{byDigest}, 1)
 
 		runGpgTest(t, GpgSign, cfg, []string{byDigest}, 0)
-		verify(t, GpgConfig{KeyFile: keyFile}, []string{byDigest, ref}, 0)
+		verify(t, GpgVerifyConfig{KeyFile: keyFile}, []string{byDigest, ref}, 0)
 	})
 
 	t.Run("after skopeo copy into a flat store", func(t *testing.T) {
@@ -140,7 +146,7 @@ func TestGpgWithSkopeo(t *testing.T) {
 		runSkopeoCopy(t, skopeoTestConfig(store, flat), SkopeoCopyRun{Refs: []string{ref}}, 0)
 
 		c := storeOnly(flat)
-		c.Gpg = GpgConfig{KeyFile: keyFile}
+		c.Gpg.Verify = GpgVerifyConfig{KeyFile: keyFile}
 
 		runGpgTest(t, GpgVerify, c, []string{ref}, 0)
 	})
@@ -181,11 +187,11 @@ func TestGpgPassphraseWithSkopeo(t *testing.T) {
 	ref := testRepo + ":multi"
 
 	cfg := storeOnly(store)
-	cfg.Gpg = GpgConfig{Key: key, PassphraseFile: pass}
+	cfg.Gpg = GpgConfig{Sign: GpgSignConfig{Key: key, PassphraseFile: pass}}
 
 	runGpgTest(t, GpgSign, cfg, []string{ref}, 0)
 
-	cfg.Gpg = GpgConfig{KeyFile: keyFile}
+	cfg.Gpg = GpgConfig{Verify: GpgVerifyConfig{KeyFile: keyFile}}
 	runGpgTest(t, GpgVerify, cfg, []string{ref}, 0)
 }
 

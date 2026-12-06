@@ -34,19 +34,19 @@ func TestGpgRefused(t *testing.T) {
 		{
 			name: "sign without key",
 			f:    GpgSign,
-			cfg:  func(c *Config) { c.Gpg.Key = "" },
-			want: []string{"gpg sign: no signing key", "--key", "OCI_DISTPROXY_GPG_KEY"},
+			cfg:  func(c *Config) { c.Gpg.Sign.Key = "" },
+			want: []string{"gpg sign: no signing key", "--key", "OCI_DISTPROXY_GPG_SIGN_KEY"},
 		},
 		{
 			name: "sign with a key id",
 			f:    GpgSign,
-			cfg:  func(c *Config) { c.Gpg.Key = "0x01234567" },
+			cfg:  func(c *Config) { c.Gpg.Sign.Key = "0x01234567" },
 			want: []string{`--key: "0x01234567" is no full key fingerprint`},
 		},
 		{
 			name: "sign with a fingerprint that is no hex",
 			f:    GpgSign,
-			cfg:  func(c *Config) { c.Gpg.Key = strings.Repeat("G", 40) },
+			cfg:  func(c *Config) { c.Gpg.Sign.Key = strings.Repeat("G", 40) },
 			want: []string{"no full key fingerprint"},
 		},
 		{
@@ -78,7 +78,7 @@ func TestGpgRefused(t *testing.T) {
 		{
 			name: "sign with a missing passphrase file",
 			f:    GpgSign,
-			cfg:  func(c *Config) { c.Gpg.PassphraseFile = absent },
+			cfg:  func(c *Config) { c.Gpg.Sign.PassphraseFile = absent },
 			want: []string{"--passphrase-file", "absent"},
 		},
 		{
@@ -89,19 +89,21 @@ func TestGpgRefused(t *testing.T) {
 		{
 			name: "verify with a missing key file",
 			f:    GpgVerify,
-			cfg:  func(c *Config) { c.Gpg.KeyFile = absent },
+			cfg:  func(c *Config) { c.Gpg.Verify.KeyFile = absent },
 			want: []string{"--key-file", "absent"},
 		},
 		{
 			name: "verify with a bad fingerprint",
 			f:    GpgVerify,
-			cfg:  func(c *Config) { c.Gpg.KeyFile, c.Gpg.Fingerprints = file, []string{"abc"} },
+			cfg: func(c *Config) {
+				c.Gpg.Verify = GpgVerifyConfig{KeyFile: file, Fingerprints: []string{"abc"}}
+			},
 			want: []string{`--fingerprint: "abc" is no full key fingerprint`},
 		},
 		{
 			name: "no store",
 			f:    GpgVerify,
-			cfg:  func(c *Config) { c.Store, c.Gpg.KeyFile = StoreConfig{Layout: "flat"}, file },
+			cfg:  func(c *Config) { c.Store, c.Gpg.Verify.KeyFile = StoreConfig{Layout: "flat"}, file },
 			want: []string{"no store"},
 		},
 		{
@@ -123,7 +125,7 @@ func TestGpgRefused(t *testing.T) {
 		{
 			name: "no skopeo",
 			f:    GpgVerify,
-			cfg:  func(c *Config) { c.Gpg.KeyFile, c.Skopeo.Bin = file, absent },
+			cfg:  func(c *Config) { c.Gpg.Verify.KeyFile, c.Skopeo.Bin = file, absent },
 			want: []string{"skopeo: skopeo executable", "--skopeo-bin"},
 		},
 	} {
@@ -221,8 +223,8 @@ func TestGpgSignArgs(t *testing.T) {
 	}
 
 	cfg := gpgTestConfig(store, bin)
-	cfg.Gpg.Key = "0x" + strings.ToLower(gpgTestKey)
-	cfg.Gpg.PassphraseFile = pass
+	cfg.Gpg.Sign.Key = "0x" + strings.ToLower(gpgTestKey)
+	cfg.Gpg.Sign.PassphraseFile = pass
 
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
@@ -480,7 +482,9 @@ func TestGpgVerify(t *testing.T) {
 			calls := fakeCalls(t, out)
 
 			c := cfg
-			c.Gpg = GpgConfig{KeyFile: tc.keyFile, Fingerprints: tc.fingerprints}
+			c.Gpg = GpgConfig{
+				Verify: GpgVerifyConfig{KeyFile: tc.keyFile, Fingerprints: tc.fingerprints},
+			}
 
 			report := runGpgTest(t, GpgVerify, c, tc.refs, tc.wantCode)
 			for _, want := range tc.want {
@@ -530,7 +534,7 @@ func TestGpgPartlySigned(t *testing.T) {
 
 	t.Setenv("FAKE_SKOPEO_FAIL", "")
 
-	cfg.Gpg = GpgConfig{Fingerprints: []string{gpgTestKey}}
+	cfg.Gpg = GpgConfig{Verify: GpgVerifyConfig{Fingerprints: []string{gpgTestKey}}}
 
 	report = runGpgTest(t, GpgVerify, cfg, []string{ref}, 1)
 
@@ -597,7 +601,7 @@ func TestGpgVerifyOversizedSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg.Gpg = GpgConfig{Fingerprints: []string{gpgTestKey}}
+	cfg.Gpg = GpgConfig{Verify: GpgVerifyConfig{Fingerprints: []string{gpgTestKey}}}
 
 	report := runGpgTest(t, GpgVerify, cfg, []string{ref}, 1)
 	if !strings.Contains(report, digest(img.index)+": signature "+digest(artifact)) ||

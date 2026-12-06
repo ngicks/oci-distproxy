@@ -141,34 +141,21 @@ func skopeoCopyConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, 
 }
 
 // registerGpgFlags defines the store, s3 and skopeo flags of a gpg command
-// and the gpg flags names, and makes a flag error a failure of the wrapper.
-// gpgConfig reads them back.
-//
-// The generated RegisterFlags defines every flag of the gpg section, and
-// sign and verify each take only some of them. The flags are defined on a
-// scratch command, and only names move to cmd, so that a flag of the other
-// command is refused as unknown instead of being ignored.
-func registerGpgFlags(cmd *cobra.Command, names ...string) {
+// and the flags of its own gpg section, and makes a flag error a failure of
+// the wrapper. gpgConfig reads them back.
+func registerGpgFlags(cmd *cobra.Command, gpg flagRegisterer) {
 	registerStoreFlags(cmd.Flags())
 	(&distproxy.SkopeoConfigPartial{}).RegisterFlags(cmd.Flags())
-
-	scratch := &cobra.Command{}
-	(&distproxy.GpgConfigPartial{}).RegisterFlags(scratch.Flags())
-
-	for _, name := range names {
-		f := scratch.Flags().Lookup(name)
-		if f == nil {
-			// The gpg section has no flag of this name, which is a bug of the
-			// caller.
-			panic("registerGpgFlags: no gpg flag " + name)
-		}
-
-		cmd.Flags().AddFlag(f)
-	}
+	gpg.RegisterFlags(cmd.Flags())
 
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return cli.SkopeoWrapperError(err)
 	})
+}
+
+// flagRegisterer is a partial config section with flags.
+type flagRegisterer interface {
+	RegisterFlags(f distproxy.PartialFlagSet)
 }
 
 // gpgConfig loads the config of a gpg command with the flags of
@@ -184,10 +171,15 @@ func gpgConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, error) 
 		return distproxy.Config{}, err
 	}
 
-	// FromFlagSet reads a flag only when it is set, so the flags that cmd
-	// lacks stay undefined.
-	var gpg distproxy.GpgConfigPartial
-	if err := gpg.FromFlagSet(cmd.Flags()); err != nil {
+	// FromFlagSet reads a flag only when it is set, so the section of the
+	// other command stays undefined.
+	var sign distproxy.GpgSignConfigPartial
+	if err := sign.FromFlagSet(cmd.Flags()); err != nil {
+		return distproxy.Config{}, err
+	}
+
+	var verify distproxy.GpgVerifyConfigPartial
+	if err := verify.FromFlagSet(cmd.Flags()); err != nil {
 		return distproxy.Config{}, err
 	}
 
@@ -196,7 +188,10 @@ func gpgConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, error) 
 		Flags: distproxy.ConfigPartial{
 			Store:  und.Defined(store),
 			Skopeo: und.Defined(skopeo),
-			Gpg:    und.Defined(gpg),
+			Gpg: und.Defined(distproxy.GpgConfigPartial{
+				Sign:   und.Defined(sign),
+				Verify: und.Defined(verify),
+			}),
 		},
 	})
 	if err != nil {

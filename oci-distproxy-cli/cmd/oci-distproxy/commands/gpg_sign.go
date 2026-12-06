@@ -44,7 +44,7 @@ signed and 1 when a ref failed. A failure of the wrapper itself exits with
 		},
 	}
 
-	registerGpgFlags(cmd, "key", "passphrase-file")
+	registerGpgFlags(cmd, &distproxy.GpgSignConfigPartial{})
 
 	parent.AddCommand(cmd)
 }

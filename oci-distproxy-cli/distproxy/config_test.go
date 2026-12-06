@@ -155,7 +155,8 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 			"copy:\n  src:\n    dir: /src\n    odd: 1\n    s3:\n      zone: 1\n"+
 			"  dest:\n    s3:\n      key: 1\n  remote: 1\n"+
 			"skopeo:\n  bin: /opt/skopeo\n  flavour: 1\n"+
-			"gpg:\n  key: ABC\n  keyring: 1\n",
+			"gpg:\n  keyring: 1\n  sign:\n    key: ABC\n    agent: 1\n"+
+			"  verify:\n    keys: 1\n",
 	)
 
 	cfg, warnings, err := LoadConfig(LoadConfigOption{Path: path, LookupEnv: lookupIn(nil)})
@@ -192,6 +193,8 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 		"copy.dest.s3": cfg.Copy.Dest.S3.Unknown,
 		"skopeo":       cfg.Skopeo.Unknown,
 		"gpg":          cfg.Gpg.Unknown,
+		"gpg.sign":     cfg.Gpg.Sign.Unknown,
+		"gpg.verify":   cfg.Gpg.Verify.Unknown,
 	} {
 		if unknown != nil {
 			t.Errorf("resolved config carries unknown keys in %q: %v", name, unknown)
@@ -213,7 +216,7 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 	want := []string{
 		"nope", "store.extra", "serve.bogus", "serve.dir", "podman.colour",
 		"copy.remote", "copy.src.odd", "copy.src.s3.zone", "copy.dest.s3.key", "skopeo.flavour",
-		"gpg.keyring",
+		"gpg.keyring", "gpg.sign.agent", "gpg.verify.keys",
 	}
 	if !reflect.DeepEqual(keys, want) {
 		t.Errorf("warned keys = %v, want %v", keys, want)
@@ -350,10 +353,12 @@ skopeo:
 
 func TestLoadConfigGpgLayers(t *testing.T) {
 	path := writeFile(t, "config.yaml", `gpg:
-  key: FROMFILE
-  passphrase_file: /file/pass
-  key_file: /file/trusted.gpg
-  fingerprints: [AAAA, BBBB]
+  sign:
+    key: FROMFILE
+    passphrase_file: /file/pass
+  verify:
+    key_file: /file/trusted.gpg
+    fingerprints: [AAAA, BBBB]
 `)
 
 	for _, tc := range []struct {
@@ -365,32 +370,43 @@ func TestLoadConfigGpgLayers(t *testing.T) {
 		{
 			name: "file",
 			want: GpgConfig{
-				Key: "FROMFILE", PassphraseFile: "/file/pass", KeyFile: "/file/trusted.gpg",
-				Fingerprints: []string{"AAAA", "BBBB"},
+				Sign: GpgSignConfig{Key: "FROMFILE", PassphraseFile: "/file/pass"},
+				Verify: GpgVerifyConfig{
+					KeyFile: "/file/trusted.gpg", Fingerprints: []string{"AAAA", "BBBB"},
+				},
 			},
 		},
 		{
 			name: "environment",
 			env: map[string]string{
-				"OCI_DISTPROXY_GPG_KEY":          "FROMENV",
-				"OCI_DISTPROXY_GPG_KEY_FILE":     "/env/trusted.gpg",
-				"OCI_DISTPROXY_GPG_FINGERPRINTS": " CCCC, ,DDDD ",
+				"OCI_DISTPROXY_GPG_SIGN_KEY":            "FROMENV",
+				"OCI_DISTPROXY_GPG_VERIFY_KEY_FILE":     "/env/trusted.gpg",
+				"OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS": " CCCC, ,DDDD ",
 			},
 			want: GpgConfig{
-				Key: "FROMENV", PassphraseFile: "/file/pass", KeyFile: "/env/trusted.gpg",
-				Fingerprints: []string{"CCCC", "DDDD"},
+				Sign: GpgSignConfig{Key: "FROMENV", PassphraseFile: "/file/pass"},
+				Verify: GpgVerifyConfig{
+					KeyFile: "/env/trusted.gpg", Fingerprints: []string{"CCCC", "DDDD"},
+				},
 			},
 		},
 		{
 			name: "flags",
-			env:  map[string]string{"OCI_DISTPROXY_GPG_FINGERPRINTS": "CCCC"},
+			env: map[string]string{
+				"OCI_DISTPROXY_GPG_SIGN_PASSPHRASE_FILE": "/env/pass",
+				"OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS":  "CCCC",
+			},
 			flags: GpgConfigPartial{
-				PassphraseFile: und.Defined("/flag/pass"),
-				Fingerprints:   und.Defined([]string{"EEEE"}),
+				Sign: und.Defined(GpgSignConfigPartial{PassphraseFile: und.Defined("/flag/pass")}),
+				Verify: und.Defined(GpgVerifyConfigPartial{
+					Fingerprints: und.Defined([]string{"EEEE"}),
+				}),
 			},
 			want: GpgConfig{
-				Key: "FROMFILE", PassphraseFile: "/flag/pass", KeyFile: "/file/trusted.gpg",
-				Fingerprints: []string{"EEEE"},
+				Sign: GpgSignConfig{Key: "FROMFILE", PassphraseFile: "/flag/pass"},
+				Verify: GpgVerifyConfig{
+					KeyFile: "/file/trusted.gpg", Fingerprints: []string{"EEEE"},
+				},
 			},
 		},
 	} {

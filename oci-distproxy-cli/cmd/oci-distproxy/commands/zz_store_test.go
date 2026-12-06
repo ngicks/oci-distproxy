@@ -146,7 +146,7 @@ func TestConfigHelpListsCopySides(t *testing.T) {
 
 	for _, want := range []string{
 		"(copy.src.dir)", "(copy.dest.s3.bucket)", "(copy.src_remote)", "(skopeo.bin)",
-		"(gpg.key)", "(gpg.fingerprints)",
+		"(gpg.sign.key)", "(gpg.verify.fingerprints)",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("config --help does not list %s:\n%s", want, stdout.String())

@@ -568,16 +568,21 @@ oci-distproxy gpg verify --dir ./export --layout flat --key-file ./trusted.asc d
 - Exit code 125 means a failure of the wrapper, such as a refused command or a skopeo executable that is not found.
 
 Both commands read the top-level `store` section and take the store flags such as `--dir`, `--layout` and `--s3-bucket`.
-`--skopeo-bin` names the skopeo executable. `sign` takes `--key` and `--passphrase-file`. `verify` takes `--key-file` and `--fingerprint`.
+`--skopeo-bin` names the skopeo executable.
+`sign` reads the `gpg.sign` section and takes `--key` and `--passphrase-file`.
+`verify` reads the `gpg.verify` section and takes `--key-file` and `--fingerprint`.
 
 ```yaml
 store:
   dir: ./store
 gpg:
-  key: 21CA89509E2B82A36A377FF10BADA51090B8839C
-  passphrase_file: ./pass
-  key_file: ./release.gpg
-  fingerprints: []
+  sign:
+    key: 21CA89509E2B82A36A377FF10BADA51090B8839C
+    passphrase_file: ./pass
+  verify:
+    key_file: ./release.gpg
+    fingerprints:
+      - 21CA89509E2B82A36A377FF10BADA51090B8839C
 ```
 
 ```sh
@@ -638,13 +643,13 @@ serve:
 | `copy.src_remote` | `OCI_DISTPROXY_COPY_SRC_REMOTE` | `--src-remote` |
 | `copy.dest_remote` | `OCI_DISTPROXY_COPY_DEST_REMOTE` | `--dest-remote` |
 | `skopeo.bin` | `OCI_DISTPROXY_SKOPEO_BIN` | `--skopeo-bin` |
-| `gpg.key` | `OCI_DISTPROXY_GPG_KEY` | `--key` |
-| `gpg.passphrase_file` | `OCI_DISTPROXY_GPG_PASSPHRASE_FILE` | `--passphrase-file` |
-| `gpg.key_file` | `OCI_DISTPROXY_GPG_KEY_FILE` | `--key-file` |
-| `gpg.fingerprints` | `OCI_DISTPROXY_GPG_FINGERPRINTS` | `--fingerprint` |
+| `gpg.sign.key` | `OCI_DISTPROXY_GPG_SIGN_KEY` | `--key` |
+| `gpg.sign.passphrase_file` | `OCI_DISTPROXY_GPG_SIGN_PASSPHRASE_FILE` | `--passphrase-file` |
+| `gpg.verify.key_file` | `OCI_DISTPROXY_GPG_VERIFY_KEY_FILE` | `--key-file` |
+| `gpg.verify.fingerprints` | `OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS` | `--fingerprint` |
 
 `serve`, `prune`, `podman` and `gpg` share the `store` section. `prune` takes the `--dir`, `--layout` and S3 flags.
-`OCI_DISTPROXY_GPG_FINGERPRINTS` takes a comma-separated list.
+`OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS` takes a comma-separated list.
 `skopeo copy` reads `copy.src` and `copy.dest` with the keys of the `store` section. For example, `copy.dest.s3.bucket` is `OCI_DISTPROXY_COPY_DEST_S3_BUCKET` and `--dest-s3-bucket`.
 The AWS SDK reads its own variables, for example `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE` and `AWS_SHARED_CREDENTIALS_FILE`. oci-distproxy neither reads nor prints them.
 
