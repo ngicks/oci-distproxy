@@ -68,7 +68,17 @@ func envValues(
 				return nil, fmt.Errorf("%s%s: no parser for %s", prefix, name, f.Type)
 			}
 
-			out[key] = splitList(v)
+			// An empty list would replace a list of a lower layer, such as
+			// the narrowed trusted fingerprints of a config file, and so
+			// widen the trust of gpg verify. Unset names "not given".
+			items := splitList(v)
+			if len(items) == 0 {
+				return nil, fmt.Errorf(
+					"%s%s: %q holds no item: unset the variable to keep the value "+
+						"of the config file", prefix, name, v)
+			}
+
+			out[key] = items
 		default:
 			return nil, fmt.Errorf("%s%s: no parser for %s", prefix, name, f.Type)
 		}
@@ -77,8 +87,8 @@ func envValues(
 	return out, nil
 }
 
-// splitList splits a comma separated variable into its non-empty items, as
-// a string slice flag reads its value.
+// splitList splits v at each comma, trims the spaces around each item and
+// drops the items that are empty then.
 func splitList(v string) []string {
 	items := []string{}
 

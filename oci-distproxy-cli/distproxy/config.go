@@ -173,6 +173,10 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 		return Config{}, nil, err
 	}
 
+	if err := checkFlagLists(opt.Flags); err != nil {
+		return Config{}, nil, err
+	}
+
 	var base ConfigPartial
 	base.FromValue(DefaultConfig())
 
@@ -196,6 +200,27 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 // checked by that subcommand.
 func (c Config) Validate() error {
 	return nil
+}
+
+// checkFlagLists refuses a list flag that is set but names no item. Such a
+// value would replace the list of a lower layer, and an empty fingerprint
+// list widens the trust of gpg verify to every key of the key file.
+func checkFlagLists(flags ConfigPartial) error {
+	fingerprints := flags.Gpg.Value().Verify.Value().Fingerprints
+	if fingerprints.IsUndefined() {
+		return nil
+	}
+
+	for _, f := range fingerprints.Value() {
+		if strings.TrimSpace(f) != "" {
+			return nil
+		}
+	}
+
+	return errors.New(
+		"--fingerprint: the value names no fingerprint: leave the flag out to keep " +
+			"the fingerprints of the config file and the environment",
+	)
 }
 
 func unknownKeys(path string, p ConfigPartial) []error {

@@ -430,3 +430,57 @@ func TestLoadConfigGpgLayers(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadConfigEmptyFingerprintsRefused(t *testing.T) {
+	path := writeFile(t, "config.yaml", "gpg:\n  verify:\n    fingerprints: [AAAA]\n")
+
+	for _, v := range []string{"", ",", " ", " , "} {
+		_, _, err := LoadConfig(LoadConfigOption{
+			Path:      path,
+			LookupEnv: lookupIn(map[string]string{"OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS": v}),
+		})
+		if err == nil || !strings.Contains(err.Error(), "OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS") ||
+			!strings.Contains(err.Error(), "holds no item") {
+			t.Errorf("env %q: err = %v, want the variable refused", v, err)
+		}
+	}
+
+	for _, flag := range []und.Und[[]string]{
+		und.Defined([]string{}),
+		und.Defined([]string{"", ""}),
+		und.Defined([]string{" "}),
+		und.Null[[]string](),
+	} {
+		_, _, err := LoadConfig(LoadConfigOption{
+			Path:      path,
+			LookupEnv: lookupIn(nil),
+			Flags: ConfigPartial{Gpg: und.Defined(GpgConfigPartial{
+				Verify: und.Defined(GpgVerifyConfigPartial{Fingerprints: flag}),
+			})},
+		})
+		if err == nil || !strings.Contains(err.Error(), "--fingerprint: the value names no") {
+			t.Errorf("flag %v: err = %v, want the flag refused", flag, err)
+		}
+	}
+}
+
+func TestLoadConfigLowerFingerprintsKept(t *testing.T) {
+	path := writeFile(t, "config.yaml", "gpg:\n  verify:\n    fingerprints: [AAAA]\n")
+
+	// An unset variable and a flag that was not set take nothing away.
+	cfg, _, err := LoadConfig(LoadConfigOption{
+		Path:      path,
+		LookupEnv: lookupIn(map[string]string{"OCI_DISTPROXY_GPG_VERIFY_KEY_FILE": "/env/k"}),
+		Flags: ConfigPartial{Gpg: und.Defined(GpgConfigPartial{
+			Verify: und.Defined(GpgVerifyConfigPartial{}),
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := GpgVerifyConfig{KeyFile: "/env/k", Fingerprints: []string{"AAAA"}}
+	if !reflect.DeepEqual(cfg.Gpg.Verify, want) {
+		t.Errorf("verify = %+v, want %+v", cfg.Gpg.Verify, want)
+	}
+}

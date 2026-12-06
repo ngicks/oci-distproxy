@@ -15,9 +15,10 @@ func gpgSignCmd(parent *cobra.Command, flagConfig *string) {
 		Short: "Sign images of a store and store the signatures in it",
 		Long: `sign signs the manifest of each image ref with the key --key of the GnuPG
 keyring and stores the signature in the store as a referrer of the manifest.
-For a multi-platform image it signs the index and every manifest of the
-index. A manifest that already has a signature of the key for the same ref
-is not signed again. The store must take writes.
+For a multi-platform image it signs the index and every manifest reachable
+from it, nested indexes included. A manifest that already has a signature of
+the key for the same ref is not signed again. The store must take writes.
+The wrapper opens the store in process and listens on no port.
 
 Each ref needs its full name with a registry host, such as
 docker.io/library/busybox:latest. The signature names the ref in that form
@@ -25,9 +26,10 @@ with the real registry host. A ref without tag and digest names :latest. A
 tag ref and a digest ref of one image are different identities, and verify
 needs the ref that was signed.
 
---key takes the full fingerprint of the key. The passphrase comes from the
-gpg agent, which may ask on the terminal, or from --passphrase-file. GNUPGHOME
-selects another keyring.
+--key (gpg.sign.key) takes the full fingerprint of the key. The passphrase
+comes from the gpg agent, which may ask on the terminal, or from the file of
+--passphrase-file (gpg.sign.passphrase_file). GNUPGHOME selects another
+keyring.
 
 The report goes to standard error. The exit code is 0 when every ref was
 signed and 1 when a ref failed. A failure of the wrapper itself exits with
@@ -66,7 +68,6 @@ func runGpg(
 	return cli.SkopeoExit(gpg(cmd.Context(), cfg, distproxy.GpgRun{
 		Refs:   args,
 		Stdin:  cmd.InOrStdin(),
-		Stdout: cmd.OutOrStdout(),
 		Stderr: cmd.ErrOrStderr(),
 	}))
 }

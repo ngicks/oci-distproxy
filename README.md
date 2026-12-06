@@ -481,8 +481,9 @@ oci-distproxy gpg sign --dir ./store --key 46EF57E05B2FC6E609FD3344572A8144D1424
 oci-distproxy gpg verify --dir ./store --key-file ./trusted.asc docker.io/library/busybox:latest
 ```
 
-The wrapper serves the store on a random port of `127.0.0.1`.
+The wrapper opens the store in process and listens on no port.
 `skopeo standalone-sign` creates each signature, and `skopeo standalone-verify` checks it.
+skopeo works on copies of the manifests and the signatures in a private temporary directory.
 Both commands need skopeo and GnuPG.
 
 ### Signing
@@ -491,7 +492,7 @@ Both commands need skopeo and GnuPG.
 - The private key stays in your keyring. The wrapper never writes to the GnuPG home. `GNUPGHOME` selects another keyring.
 - The gpg agent supplies the passphrase and may ask for it on the terminal.
 - `--passphrase-file` names a file that holds the passphrase. The wrapper passes the path to skopeo and never reads the file.
-- For a multi-platform image the wrapper signs the index and every manifest of the index.
+- For a multi-platform image the wrapper signs the index and every manifest reachable from it. Nested indexes count, and a manifest listed twice gets one signature.
 - The wrapper skips a manifest that already has a signature of the same key for the same ref. A repeated sign adds nothing.
 - The store must take writes. A tar store, a url store without `--url-write` and `serve.read_only` refuse a sign.
 
@@ -505,23 +506,26 @@ gpg sign: 2 of 2 refs signed, 0 failed
 
 ### Verifying
 
-Trust comes from the command only. The store never supplies a trusted key.
+Trust comes from the flags, the environment and the config file only. The store never supplies a trusted key.
 
-- `--key-file` names a file of trusted public keys. The file holds binary or armored keys. Every key of the file is trusted.
+- `--key-file` names a file of trusted public keys. The file holds binary or armored keys.
 - `--fingerprint` narrows the keys of `--key-file` to the given fingerprints.
+- When no layer of the configuration names fingerprints, every key of the key file is trusted.
 - Without `--key-file`, `--fingerprint` names trusted keys of your GnuPG keyring.
 - `--fingerprint` takes full fingerprints. The flag repeats and takes a comma-separated list.
-- A verify with neither flag fails.
+- An empty `--fingerprint` value fails. An empty or comma-only `OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS` fails as well. Such a value would erase the fingerprints of the config file and trust every key of the key file. Leave the flag out and unset the variable to keep the fingerprints of the config file.
+- A verify with neither a key file nor fingerprints fails.
 
 ```sh
 oci-distproxy gpg verify --dir ./store --fingerprint 21CA89509E2B82A36A377FF10BADA51090B8839C,46EF57E05B2FC6E609FD3344572A8144D142454B registry.corp:5000/team/app:v1
 ```
 
 A manifest passes when skopeo accepts one of its signatures.
-A ref passes when its manifest passes. For a multi-platform image the index and every manifest of the index must pass.
+A ref passes when its manifest passes. For a multi-platform image the index and every manifest reachable from it must pass. Nested indexes count.
 A missing signature, a signature for another ref, a signature of an untrusted key and a changed manifest fail the ref.
 A signature artifact that the store does not serve intact also fails its manifest. The wrapper reads at most 1 MiB of a signature.
-Verify serves the store read-only. It works on a tar store.
+A manifest or a page of the referrers API above 4 MiB fails the ref. An image that reaches more than 256 manifests fails the ref as well. Both limits apply to sign too.
+Verify opens the store read-only. It works on a tar store.
 
 The report names each failed manifest and the reason from skopeo:
 
@@ -540,7 +544,7 @@ A signature names the ref it was made for. skopeo normalises that name and compa
 - Each ref needs its full name with a registry host. `busybox` and `library/busybox` fail before anything starts.
 - A ref without a tag and a digest names `:latest`. `docker.io/busybox` names `docker.io/library/busybox:latest`.
 - A tag ref and a digest ref of one image are different identities. Verify needs the ref that was signed. Sign the digest ref as well to verify by digest.
-- A digest ref signs the index and every manifest of the index under that digest ref.
+- A digest ref signs the index and every manifest reachable from it under that digest ref.
 - A signature for a registry host with a port names the real host, such as `registry.corp:5000/team/app:v1`. The store keeps the image under the alias `registry.corp_5000`. The alias form `registry.corp_5000/team/app:v1` fails as a ref.
 
 ### Signature artifact

@@ -106,6 +106,8 @@ func TestGpgCommand(t *testing.T) {
 }
 
 func TestGpgCommandUsageErrors(t *testing.T) {
+	const emptyFingerprint = "--fingerprint: the value names no fingerprint"
+
 	bin, argv := recordingSkopeo(t, 0)
 	dir := gpgCommandStore(t)
 
@@ -128,6 +130,9 @@ func TestGpgCommandUsageErrors(t *testing.T) {
 		{[]string{"verify", "--key-file", "absent", "docker.io/x/y:1"}, "--key-file"},
 		{[]string{"verify", "--fingerprint", "abc,def", "docker.io/x/y:1"}, `--fingerprint: "abc"`},
 		{[]string{"verify", "--fingerprint", gpgCommandKey, "ubuntu"}, "has no registry host"},
+		{[]string{"verify", "--fingerprint", "", "docker.io/x/y:1"}, emptyFingerprint},
+		{[]string{"verify", "--fingerprint", ",", "docker.io/x/y:1"}, emptyFingerprint},
+		{[]string{"verify", "--fingerprint", " ", "docker.io/x/y:1"}, emptyFingerprint},
 	} {
 		err := executePodman(t, append(append([]string{"gpg"}, tc.args...),
 			"--dir", dir, "--skopeo-bin", bin)...)
@@ -140,6 +145,66 @@ func TestGpgCommandUsageErrors(t *testing.T) {
 
 	if _, err := os.Stat(argv); err == nil {
 		t.Error("skopeo ran for a refused command")
+	}
+}
+
+func TestGpgCommandEmptyFingerprintEnv(t *testing.T) {
+	bin, argv := recordingSkopeo(t, 0)
+	dir := gpgCommandStore(t)
+
+	for _, v := range []string{"", ",", " "} {
+		t.Setenv("OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS", v)
+
+		err := executePodman(t, "gpg", "verify", "--key-file", "x", "--dir", dir,
+			"--skopeo-bin", bin, "docker.io/x/y:1")
+
+		e, ok := errors.AsType[*cli.ExitCodeError](err)
+		if !ok || e.Code != cli.SkopeoWrapperFailure ||
+			!strings.Contains(err.Error(), "OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS") {
+			t.Errorf("env %q: gpg verify = %v, want exit code 125 naming the variable", v, err)
+		}
+	}
+
+	if _, err := os.Stat(argv); err == nil {
+		t.Error("skopeo ran for a refused command")
+	}
+}
+
+// TestGpgCommandKeepsPinnedFingerprints checks that the fingerprints of the
+// config file narrow the key file when neither the environment nor the flags
+// name fingerprints.
+func TestGpgCommandKeepsPinnedFingerprints(t *testing.T) {
+	bin, argv := recordingSkopeo(t, 0)
+	dir := gpgCommandStore(t)
+	tmp := t.TempDir()
+
+	keyFile := filepath.Join(tmp, "trusted.gpg")
+	if err := os.WriteFile(keyFile, []byte("keys"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	config := filepath.Join(tmp, "config.yaml")
+	if err := os.WriteFile(config, fmt.Appendf(nil,
+		"gpg:\n  verify:\n    key_file: %s\n    fingerprints: [%s]\n", keyFile, gpgCommandKey,
+	), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := executePodman(t, "gpg", "sign", "--key", gpgCommandKey, "--dir", dir,
+		"--skopeo-bin", bin, "registry.corp:5000/team/app:v1"); err != nil {
+		t.Fatalf("gpg sign = %v", err)
+	}
+
+	if err := executePodman(t, "--config", config, "gpg", "verify", "--dir", dir,
+		"--skopeo-bin", bin, "registry.corp:5000/team/app:v1"); err != nil {
+		t.Fatalf("gpg verify = %v", err)
+	}
+
+	got := readArgv(t, argv)
+	if len(got) != 7 || got[0] != "standalone-verify" || got[2] != keyFile ||
+		got[5] != gpgCommandKey {
+		t.Errorf("argv = %q, want standalone-verify with %s and the pinned %s",
+			got, keyFile, gpgCommandKey)
 	}
 }
 

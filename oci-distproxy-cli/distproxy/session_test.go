@@ -58,6 +58,46 @@ func TestSessionLayouts(t *testing.T) {
 	}
 }
 
+func TestSessionNoListen(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Store.Dir = filepath.Join(t.TempDir(), "store")
+
+	sess := startTestSession(t, cfg, SessionOption{NoListen: true})
+
+	if sess.Addr() != "" {
+		t.Errorf("Addr() = %q, want no address", sess.Addr())
+	}
+
+	c := storeClient{h: sess.Handler(), repo: testRepo}
+	for _, blob := range [][]byte{testConfig, testLayer} {
+		if err := c.pushBlob(t.Context(), blob); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := c.pushManifest(t.Context(), mediaTypeImageManifest, testManifest()); err != nil {
+		t.Fatal(err)
+	}
+
+	sess.wait()
+
+	if err := sess.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	// The store was written and closed: a listening session serves the
+	// manifest.
+	sess = startTestSession(t, cfg, SessionOption{ReadOnly: true})
+
+	resp, body := send(
+		t, http.MethodGet, "http://"+sess.Addr()+"/v2/"+testRepo+"/manifests/"+
+			digest(testManifest()), "", nil,
+	)
+	if resp.StatusCode != http.StatusOK || string(body) != string(testManifest()) {
+		t.Errorf("GET manifest: status %d, body %s", resp.StatusCode, body)
+	}
+}
+
 func TestSessionIgnoresServeAddr(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Store.Dir = t.TempDir()

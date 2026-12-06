@@ -2,6 +2,7 @@ package distproxy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -25,7 +26,7 @@ type gpgSkopeo struct {
 	n int
 }
 
-func newGpgSkopeo(bin string, stdin io.Reader) (*gpgSkopeo, error) {
+func newGpgSkopeo(bin string, stdin io.Reader, plan skopeoPlan) (*gpgSkopeo, error) {
 	// MkdirTemp creates the directory with mode 0700, so no other user reads
 	// the manifests and the signatures.
 	dir, err := os.MkdirTemp("", "oci-distproxy-gpg-")
@@ -37,8 +38,8 @@ func newGpgSkopeo(bin string, stdin io.Reader) (*gpgSkopeo, error) {
 		child: childProcess{
 			name:      "skopeo",
 			bin:       bin,
-			termGrace: skopeoTermGrace,
-			killGrace: skopeoKillGrace,
+			termGrace: cmp.Or(plan.termGrace, skopeoTermGrace),
+			killGrace: cmp.Or(plan.killGrace, skopeoKillGrace),
 		},
 		stdin: stdin,
 		dir:   dir,

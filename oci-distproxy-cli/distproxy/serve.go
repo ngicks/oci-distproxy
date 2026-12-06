@@ -17,7 +17,7 @@ import (
 // warning of the export driver about a blob it stores twice, go to stderr as
 // slog text lines. The end of ctx is a clean stop and returns nil.
 func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
-	s, err := startSession(ctx, cfg, cfg.Serve.ReadOnly, cfg.Serve.Addr, "", stderr)
+	s, err := startSession(ctx, cfg, cfg.Serve.ReadOnly, true, cfg.Serve.Addr, "", stderr)
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}

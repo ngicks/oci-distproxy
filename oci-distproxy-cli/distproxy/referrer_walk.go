@@ -150,7 +150,7 @@ func (w *referrerWalk) referrers(
 	ctx context.Context,
 	d ocidigest.Digest,
 ) ([]ocidigest.Digest, error) {
-	descs, err := listReferrers(ctx, w.h, w.repo, d, "")
+	descs, err := listReferrers(ctx, w.h, w.repo, d, "", 0)
 	if err != nil {
 		return nil, err
 	}
@@ -165,18 +165,20 @@ func (w *referrerWalk) referrers(
 
 // get sends GET target to h in process. A status but 200 is an error.
 func (w *referrerWalk) get(ctx context.Context, target, accept string) (*memoryResponse, error) {
-	return getInProcess(ctx, w.h, target, accept)
+	return getInProcess(ctx, w.h, target, accept, 0)
 }
 
 // listReferrers returns the descriptors of the referrers of d in the stored
 // repository repo that h serves, following the pages of the referrers API.
-// A non-empty artifactType asks the server to filter by it.
+// A non-empty artifactType asks the server to filter by it. A limit above 0
+// caps the bytes of each page, as getInProcess does.
 func listReferrers(
 	ctx context.Context,
 	h http.Handler,
 	repo string,
 	d ocidigest.Digest,
 	artifactType string,
+	limit int64,
 ) ([]ocispec.Descriptor, error) {
 	var out []ocispec.Descriptor
 
@@ -186,7 +188,7 @@ func listReferrers(
 	}
 
 	for target != "" {
-		resp, err := getInProcess(ctx, h, target, ocispec.MediaTypeImageIndex)
+		resp, err := getInProcess(ctx, h, target, ocispec.MediaTypeImageIndex, limit)
 		if err != nil {
 			return nil, fmt.Errorf("referrers of %s@%s: %w", repo, d, err)
 		}
@@ -221,11 +223,14 @@ func listReferrers(
 }
 
 // getInProcess sends GET target to h in process. A status but 200 is an
-// error.
+// error. A limit above 0 caps the body: a longer body is an error, and at
+// most limit bytes of it are kept in memory. A limit of 0 keeps the whole
+// body.
 func getInProcess(
 	ctx context.Context,
 	h http.Handler,
 	target, accept string,
+	limit int64,
 ) (*memoryResponse, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
@@ -234,8 +239,22 @@ func getInProcess(
 
 	req.Header.Set("Accept", accept)
 
-	resp := serveInMemory(h, req)
+	if limit <= 0 {
+		return checkStatus(target, serveInMemory(h, req))
+	}
 
+	resp := &cappedResponse{limit: limit}
+	h.ServeHTTP(resp, req)
+
+	if resp.over {
+		return nil, fmt.Errorf("GET %s: the store serves more than %d bytes", target, limit)
+	}
+
+	return checkStatus(target, &resp.memoryResponse)
+}
+
+// checkStatus returns resp, or an error when its status is not 200.
+func checkStatus(target string, resp *memoryResponse) (*memoryResponse, error) {
 	if status := resp.statusCode(); status != http.StatusOK {
 		return nil, fmt.Errorf(
 			"GET %s: status %d: %s", target, status, strings.TrimSpace(resp.body.String()),

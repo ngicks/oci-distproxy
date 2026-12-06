@@ -2,7 +2,6 @@ package distproxy
 
 import (
 	"context"
-	"io"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -67,7 +66,7 @@ func runGpgTest(t *testing.T, f gpgFunc, cfg Config, refs []string, wantCode int
 
 	stderr := &lockedBuffer{}
 
-	code, err := f(t.Context(), cfg, GpgRun{Refs: refs, Stdout: io.Discard, Stderr: stderr})
+	code, err := f(t.Context(), cfg, GpgRun{Refs: refs, Stderr: stderr})
 	if err != nil || code != wantCode {
 		t.Fatalf("code = %d, err = %v; want %d; report:\n%s", code, err, wantCode, stderr)
 	}

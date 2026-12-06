@@ -97,6 +97,12 @@ func (s gpgSigner) do(
 			continue
 		}
 
+		// A skip check that ctx cut short reads as not signed. No skopeo
+		// starts after ctx ended.
+		if ctx.Err() != nil {
+			return failAt(res, m.desc, "interrupted"), nil
+		}
+
 		sig, reason, err := sk.sign(ctx, file, img.identity, s.key, s.passphraseFile)
 		if err != nil {
 			return gpgResult{}, err
@@ -128,6 +134,10 @@ func (s gpgSigner) signed(
 	file, identity string,
 ) (bool, error) {
 	for _, desc := range descs {
+		if ctx.Err() != nil {
+			return false, nil
+		}
+
 		sig, err := c.signature(ctx, desc, m.desc.Digest)
 		if err != nil {
 			continue

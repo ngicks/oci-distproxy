@@ -2,12 +2,14 @@ package distproxy
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 )
@@ -170,8 +172,8 @@ func TestGpgWithSkopeo(t *testing.T) {
 	})
 }
 
-// TestGpgPassphraseWithSkopeo signs with a key that has a passphrase, which
-// only --passphrase-file supplies.
+// TestGpgPassphraseWithSkopeo signs with a key that has a passphrase.
+// Without a terminal, only the passphrase file supplies it.
 func TestGpgPassphraseWithSkopeo(t *testing.T) {
 	requireGpg(t)
 
@@ -183,11 +185,42 @@ func TestGpgPassphraseWithSkopeo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store, _ := gpgStore(t)
+	store, img := gpgStore(t)
 	ref := testRepo + ":multi"
 
 	cfg := storeOnly(store)
-	cfg.Gpg = GpgConfig{Sign: GpgSignConfig{Key: key, PassphraseFile: pass}}
+	cfg.Gpg = GpgConfig{Sign: GpgSignConfig{Key: key}}
+
+	t.Run("no passphrase and no terminal", func(t *testing.T) {
+		// Neither a terminal nor a graphical pinentry may supply the
+		// passphrase. The agent of requireGpg has no passphrase cached.
+		for _, name := range []string{"DISPLAY", "WAYLAND_DISPLAY", "GPG_TTY"} {
+			t.Setenv(name, "")
+		}
+
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+
+		stderr := &lockedBuffer{}
+
+		code, err := GpgSign(ctx, cfg, GpgRun{Refs: []string{ref}, Stderr: stderr})
+		if err != nil || code != 1 {
+			t.Fatalf("GpgSign = %d, %v; want 1; report:\n%s", code, err, stderr)
+		}
+
+		// The reason after the prefix of skopeo depends on the pinentry
+		// installed, such as "No pinentry".
+		want := "failed " + ref + ": " + digest(img.index) + ": creating signature: "
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("report:\n%s\nwant %q", stderr, want)
+		}
+
+		if n := len(gpgSignatures(t, store, testRepo, img.index)); n != 0 {
+			t.Errorf("index has %d signatures, want none", n)
+		}
+	})
+
+	cfg.Gpg.Sign.PassphraseFile = pass
 
 	runGpgTest(t, GpgSign, cfg, []string{ref}, 0)
 

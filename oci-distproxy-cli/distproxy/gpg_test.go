@@ -414,11 +414,10 @@ func TestGpgVerify(t *testing.T) {
 		fingerprints []string
 		refs         []string
 		wantCode     int
-		// keyFileArgs and fingerprints are the arguments of standalone-verify
-		// before the manifest and after the identity.
-		keyFileArgs []string
-		trusted     string
-		want        []string
+		// trusted is the fingerprint argument of standalone-verify after the
+		// identity. Empty skips the check.
+		trusted string
+		want    []string
 	}{
 		{
 			name:    "key file",

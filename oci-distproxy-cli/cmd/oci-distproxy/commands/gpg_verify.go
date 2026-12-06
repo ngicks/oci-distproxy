@@ -13,13 +13,18 @@ func gpgVerifyCmd(parent *cobra.Command, flagConfig *string) {
 		Long: `verify checks the manifest of each image ref against the signatures stored
 as its referrers. A manifest passes when skopeo standalone-verify accepts one
 of its signatures for the ref and a trusted key. A ref passes when its
-manifest passes and, for a multi-platform image, every manifest of the index
-passes. The store is served read-only.
+manifest passes and, for a multi-platform image, every manifest reachable
+from the index passes, nested indexes included. The wrapper opens the store
+read-only and in process. It listens on no port.
 
-Trust comes from the flags only, never from the store. --key-file names a
-file of trusted public keys, and every key of it is trusted unless
---fingerprint narrows them. Without --key-file, --fingerprint names trusted
-keys of the GnuPG keyring. One of them is required.
+Trust comes from the configuration only, never from the store. --key-file
+(gpg.verify.key_file) names a file of trusted public keys. --fingerprint
+(gpg.verify.fingerprints) narrows them to the given keys. When no layer
+names fingerprints, every key of the file is trusted. Without --key-file,
+--fingerprint names trusted keys of the GnuPG keyring. One of them is
+required. The wrapper refuses an empty --fingerprint value and an empty
+OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS. Such a value would erase the
+fingerprints of the config file.
 
 Each ref needs its full name with a registry host, as for sign, and must be
 the ref that was signed: a signature for another tag fails.

@@ -18,7 +18,7 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
 )
 
-// Session is a store served on a local address.
+// Session is a store served on a local address, or through its handler only.
 type Session struct {
 	store   openedStore
 	addr    net.Addr
@@ -32,6 +32,11 @@ type SessionOption struct {
 	// ReadOnly rejects every write. The server is also read-only when
 	// cfg.Serve.ReadOnly is set or the store takes no writes.
 	ReadOnly bool
+	// NoListen serves the store through Handler only. No listener opens, so
+	// no process and no other user of the host reaches the store. A wrapper
+	// that reads the store in process and hands no address to a child sets
+	// it.
+	NoListen bool
 	// Stderr receives the warnings about the store and the registry's
 	// warnings and errors. Nil discards them.
 	Stderr io.Writer
@@ -41,7 +46,8 @@ type SessionOption struct {
 }
 
 // StartSession opens the store of cfg and serves it on a random port of
-// 127.0.0.1 until Close is called or ctx ends.
+// 127.0.0.1 until Close is called or ctx ends. With opt.NoListen it serves
+// the store through Handler only.
 //
 // A session is private to one run of a wrapper that hands its address to a
 // child process, so it ignores cfg.Serve.Addr: a fixed address could collide
@@ -57,7 +63,8 @@ func StartSession(ctx context.Context, cfg Config, opt SessionOption) (*Session,
 	}
 
 	s, err := startSession(
-		ctx, cfg, opt.ReadOnly || cfg.Serve.ReadOnly, "127.0.0.1:0", opt.flags, stderr,
+		ctx, cfg, opt.ReadOnly || cfg.Serve.ReadOnly, !opt.NoListen, "127.0.0.1:0", opt.flags,
+		stderr,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("start session: %w", err)
@@ -66,15 +73,20 @@ func StartSession(ctx context.Context, cfg Config, opt SessionOption) (*Session,
 	return s, nil
 }
 
-// Addr returns the host and port the server listens on.
+// Addr returns the host and port the server listens on. It returns "" for a
+// session of SessionOption.NoListen.
 func (s *Session) Addr() string {
+	if s.addr == nil {
+		return ""
+	}
+
 	return s.addr.String()
 }
 
 // Handler serves the registry API without a network round trip.
 //
-// It is the handler the listener serves, so requests through either share
-// the state the registry keeps in memory.
+// It is the handler the listener serves, if any, so requests through either
+// share the state the registry keeps in memory.
 func (s *Session) Handler() http.Handler {
 	return s.handler
 }
@@ -93,7 +105,8 @@ const (
 	sessionReadHeaderTimeout = 30 * time.Second
 )
 
-// startSession is StartSession and the start of Serve. It listens on addr.
+// startSession is StartSession and the start of Serve. It listens on addr
+// when listen is set, and serves through the handler only otherwise.
 // It writes the warnings about the store to stderr. Its errors name the
 // store and carry no prefix of the caller. They name the store flags with
 // the prefix flags.
@@ -105,7 +118,7 @@ const (
 func startSession(
 	ctx context.Context,
 	cfg Config,
-	readOnly bool,
+	readOnly, listen bool,
 	addr string,
 	flags storeFlags,
 	stderr io.Writer,
@@ -157,17 +170,23 @@ func startSession(
 		return nil, fmt.Errorf("%s: %w", store.location, err)
 	}
 
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		cancel()
-		return nil, fmt.Errorf("%s: listen %q: %w", store.location, addr, err)
-	}
-
 	s := &Session{
 		store:   store,
-		addr:    ln.Addr(),
 		handler: handler,
-		group:   serveHandler(serveCtx, ln, handler),
+		// Without a listener nothing serves in the background, and Wait of
+		// the empty group returns at once.
+		group: &errgroup.Group{},
+	}
+
+	if listen {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			cancel()
+			return nil, fmt.Errorf("%s: listen %q: %w", store.location, addr, err)
+		}
+
+		s.addr = ln.Addr()
+		s.group = serveHandler(serveCtx, ln, handler)
 	}
 
 	s.close = sync.OnceValue(func() error {
@@ -189,6 +208,7 @@ func startSession(
 }
 
 // wait blocks until the server stops because ctx ended or serving failed.
+// It returns at once for a session without a listener.
 func (s *Session) wait() {
 	_ = s.group.Wait()
 }

@@ -19,9 +19,6 @@ type GpgRun struct {
 	// Stdin passes to skopeo standalone-sign, so that a terminal pinentry
 	// can ask for the passphrase. An *os.File passes as it is.
 	Stdin io.Reader
-	// Stdout receives nothing: the output of skopeo is captured, and the
-	// report goes to Stderr.
-	Stdout io.Writer
 	// Stderr receives the report and the warnings of the server.
 	Stderr io.Writer
 }
@@ -32,15 +29,21 @@ type GpgRun struct {
 // the run.
 //
 // For an image index or a docker manifest list, GpgSign signs the index and
-// every manifest it lists. Each signature is a simple signing signature that
-// skopeo standalone-sign creates. It names the ref in its normalised full
-// form with the real registry host, such as docker.io/library/busybox:latest
-// or registry.corp:5000/team/app:v1. A digest ref is signed under that
-// digest ref. A manifest that already has a signature that skopeo
+// every manifest reachable from it, through nested indexes too. Each
+// signature is a simple signing signature that skopeo standalone-sign
+// creates. It names the ref in its normalised full form with the real
+// registry host, such as docker.io/library/busybox:latest or
+// registry.corp:5000/team/app:v1. A digest ref is signed under that digest
+// ref. A manifest that already has a signature that skopeo
 // standalone-verify accepts for the same ref and key is not signed again.
 //
 // cfg.Gpg.Sign.PassphraseFile passes to skopeo by its path. GpgSign never
 // reads it and never writes to the GnuPG home.
+//
+// GpgSign opens no listener. It reads and writes the store in process, and
+// skopeo works on files of a private temporary directory. A manifest or a
+// page of the referrers API above 4 MiB, or an image that reaches more than
+// 256 manifests, fails the ref.
 //
 // GpgSign writes one line per ref and a summary to run.Stderr. A ref that
 // fails does not stop the run. GpgSign returns 1 when a ref failed and 0
@@ -54,7 +57,7 @@ func GpgSign(ctx context.Context, cfg Config, run GpgRun) (exitCode int, err err
 		return 0, fmt.Errorf("gpg sign: %w", err)
 	}
 
-	return runGpg(ctx, cfg, run, gpgSignCommand, false, s)
+	return runGpg(ctx, cfg, run, gpgSignCommand, false, s, gpgPlan{})
 }
 
 // GpgVerify checks the images of run.Refs in the store of cfg.Store against
@@ -66,22 +69,28 @@ func GpgSign(ctx context.Context, cfg Config, run GpgRun) (exitCode int, err err
 // set. Without KeyFile, Fingerprints names trusted keys of the GnuPG keyring.
 // The store never supplies a trusted key.
 //
+// With KeyFile and no Fingerprints, every key of the file is trusted.
+// LoadConfig refuses an empty fingerprint list from the environment or the
+// flags, so that such a list cannot erase the fingerprints of the config
+// file.
+//
 // A manifest passes when skopeo standalone-verify accepts one of its
 // signatures for the ref. A ref passes when its manifest passes and, for an
-// index, every manifest it lists passes. A signature artifact that cannot be
-// read, or whose blob is larger than the limit or does not match its
-// descriptor, fails the manifest.
+// index, every manifest reachable from it passes, through nested indexes
+// too. A signature artifact that cannot be read, or whose blob is larger
+// than the limit or does not match its descriptor, fails the manifest.
 //
-// The store is served read-only. GpgVerify writes the result of each ref
-// and a summary to run.Stderr, and returns 0 when every ref passed and 1
-// otherwise. Errors are those of GpgSign.
+// The store is opened read-only and without a listener. GpgVerify writes
+// the result of each ref and a summary to run.Stderr, and returns 0 when
+// every ref passed and 1 otherwise. The limits and the errors are those of
+// GpgSign.
 func GpgVerify(ctx context.Context, cfg Config, run GpgRun) (exitCode int, err error) {
 	v, err := newGpgVerifier(cfg)
 	if err != nil {
 		return 0, fmt.Errorf("gpg verify: %w", err)
 	}
 
-	return runGpg(ctx, cfg, run, gpgVerifyCommand, true, v)
+	return runGpg(ctx, cfg, run, gpgVerifyCommand, true, v, gpgPlan{})
 }
 
 const (
@@ -96,7 +105,15 @@ type gpgWorker interface {
 	do(ctx context.Context, c storeClient, sk *gpgSkopeo, img gpgImage) (gpgResult, error)
 }
 
-// runGpg parses the refs, finds skopeo, serves the store and runs w on every
+// gpgPlan is what tests vary of a gpg run.
+type gpgPlan struct {
+	// skopeo is the plan of the skopeo runs.
+	skopeo skopeoPlan
+	// started, when not nil, gets the session once it serves.
+	started func(sess *Session)
+}
+
+// runGpg parses the refs, finds skopeo, opens the store and runs w on every
 // image.
 func runGpg(
 	ctx context.Context,
@@ -105,6 +122,7 @@ func runGpg(
 	command string,
 	readOnly bool,
 	w gpgWorker,
+	plan gpgPlan,
 ) (exitCode int, err error) {
 	stderr := run.Stderr
 	if stderr == nil {
@@ -129,10 +147,14 @@ func runGpg(
 		return 0, fmt.Errorf("%s: %w", command, context.Cause(ctx))
 	}
 
-	// The session serves until the last skopeo run returned, also after ctx
-	// ended, because skopeo may still run while it handles the interrupt.
+	// skopeo reads and writes only files of the private directory, and the
+	// wrapper reads the store in process. A listener would expose the store
+	// to every local process and user for nothing. The session keeps the
+	// store open until runGpg returns, also after ctx ended, so that the
+	// image in work finishes its report.
 	sess, err := StartSession(
-		context.WithoutCancel(ctx), cfg, SessionOption{ReadOnly: readOnly, Stderr: stderr},
+		context.WithoutCancel(ctx), cfg,
+		SessionOption{ReadOnly: readOnly, NoListen: true, Stderr: stderr},
 	)
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", command, err)
@@ -144,7 +166,11 @@ func runGpg(
 		}
 	}()
 
-	sk, err := newGpgSkopeo(bin, run.Stdin)
+	if plan.started != nil {
+		plan.started(sess)
+	}
+
+	sk, err := newGpgSkopeo(bin, run.Stdin, plan.skopeo)
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", command, err)
 	}

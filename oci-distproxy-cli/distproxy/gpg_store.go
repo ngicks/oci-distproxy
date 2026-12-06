@@ -28,28 +28,77 @@ type gpgManifest struct {
 	body []byte
 }
 
-// manifestsOf returns the manifest that ref names and, when it is an index,
-// every manifest the index lists, each with the exact bytes of the store.
+// The limits of the reads of gpg sign and gpg verify. A store that exceeds
+// one fails the image instead of being read on.
+const (
+	// maxManifestSize bounds a manifest and a page of the referrers API. It
+	// is the manifest limit of the registry, so that the registry stores no
+	// manifest above it.
+	maxManifestSize = 4 << 20
+	// maxGpgManifests bounds the manifests reachable from one ref. The
+	// manifests stay in memory while the ref is handled, so the bound also
+	// bounds that memory at maxGpgManifests times maxManifestSize.
+	maxGpgManifests = 256
+)
+
+// manifestsOf returns the manifest that ref names and every manifest
+// reachable from it through image indexes, nested indexes included, each
+// with the exact bytes of the store. A manifest listed twice is returned
+// once. The order is depth first with each index before its children, in
+// the order of the index.
+//
+// More than maxGpgManifests manifests fail, so that a store cannot make a
+// run read without end.
 func (c storeClient) manifestsOf(ctx context.Context, ref string) ([]gpgManifest, error) {
 	root, err := c.manifest(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
 
-	children, err := indexChildren(root.body)
-	if err != nil {
-		return nil, fmt.Errorf("manifest %s@%s: %w", c.repo, root.desc.Digest, err)
-	}
+	var (
+		out     []gpgManifest
+		visited = map[ocidigest.Digest]bool{}
+		visit   func(m gpgManifest) error
+	)
 
-	out := []gpgManifest{root}
-
-	for _, d := range children {
-		m, err := c.manifest(ctx, d.String())
-		if err != nil {
-			return nil, err
+	visit = func(m gpgManifest) error {
+		if visited[m.desc.Digest] {
+			return nil
 		}
 
+		if len(out) == maxGpgManifests {
+			return fmt.Errorf("manifest %s@%s: the image reaches more than %d manifests",
+				c.repo, root.desc.Digest, maxGpgManifests)
+		}
+
+		visited[m.desc.Digest] = true
 		out = append(out, m)
+
+		children, err := indexChildren(m.body)
+		if err != nil {
+			return fmt.Errorf("manifest %s@%s: %w", c.repo, m.desc.Digest, err)
+		}
+
+		for _, d := range children {
+			if visited[d] {
+				continue
+			}
+
+			child, err := c.manifest(ctx, d.String())
+			if err != nil {
+				return err
+			}
+
+			if err := visit(child); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+
+	if err := visit(root); err != nil {
+		return nil, err
 	}
 
 	return out, nil
@@ -57,12 +106,13 @@ func (c storeClient) manifestsOf(ctx context.Context, ref string) ([]gpgManifest
 
 // manifest reads the manifest of ref, a tag or a digest, by its digest and
 // checks that the bytes hash to that digest. The signed bytes must be the
-// stored bytes, because a signature names their digest.
+// stored bytes, because a signature names their digest. A manifest above
+// maxManifestSize fails.
 func (c storeClient) manifest(ctx context.Context, ref string) (gpgManifest, error) {
 	d, err := ocidigest.Parse(ref)
 	if err != nil {
 		// ref is a tag.
-		resp, err := getInProcess(ctx, c.h, c.manifestPath(ref), manifestAccept)
+		resp, err := getInProcess(ctx, c.h, c.manifestPath(ref), manifestAccept, maxManifestSize)
 		if err != nil {
 			return gpgManifest{}, fmt.Errorf("manifest %s:%s: %w", c.repo, ref, err)
 		}
@@ -76,7 +126,9 @@ func (c storeClient) manifest(ctx context.Context, ref string) (gpgManifest, err
 		}
 	}
 
-	resp, err := getInProcess(ctx, c.h, c.manifestPath(d.String()), manifestAccept)
+	resp, err := getInProcess(
+		ctx, c.h, c.manifestPath(d.String()), manifestAccept, maxManifestSize,
+	)
 	if err != nil {
 		return gpgManifest{}, fmt.Errorf("manifest %s@%s: %w", c.repo, d, err)
 	}
@@ -108,12 +160,12 @@ func (c storeClient) manifest(ctx context.Context, ref string) (gpgManifest, err
 
 // signatures lists the signature artifacts among the referrers of d. The
 // server filters by artifact type, and signatures filters again, because a
-// server may ignore the filter.
+// server may ignore the filter. A page above maxManifestSize fails.
 func (c storeClient) signatures(
 	ctx context.Context,
 	d ocidigest.Digest,
 ) ([]ocispec.Descriptor, error) {
-	descs, err := listReferrers(ctx, c.h, c.repo, d, SignatureArtifactType)
+	descs, err := listReferrers(ctx, c.h, c.repo, d, SignatureArtifactType, maxManifestSize)
 	if err != nil {
 		return nil, err
 	}
@@ -276,23 +328,3 @@ func (c storeClient) send(
 func (c storeClient) manifestPath(ref string) string {
 	return "/v2/" + c.repo + "/manifests/" + ref
 }
-
-// cappedResponse keeps at most limit bytes of the body. A longer body fails
-// the write, so that a store that serves more than its descriptor says is not
-// read into memory.
-type cappedResponse struct {
-	memoryResponse
-	limit int64
-	over  bool
-}
-
-func (r *cappedResponse) Write(p []byte) (int, error) {
-	if int64(r.body.Len()+len(p)) > r.limit {
-		r.over = true
-		return 0, errSignatureTooLarge
-	}
-
-	return r.memoryResponse.Write(p)
-}
-
-var errSignatureTooLarge = errors.New("signature blob too large")

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -97,3 +98,23 @@ func (r *memoryResponse) statusCode() int {
 
 	return r.status
 }
+
+// cappedResponse keeps at most limit bytes of the body. A longer body fails
+// the write, so that a store that serves more than a reader takes is not
+// read into memory.
+type cappedResponse struct {
+	memoryResponse
+	limit int64
+	over  bool
+}
+
+func (r *cappedResponse) Write(p []byte) (int, error) {
+	if int64(r.body.Len()+len(p)) > r.limit {
+		r.over = true
+		return 0, errResponseTooLarge
+	}
+
+	return r.memoryResponse.Write(p)
+}
+
+var errResponseTooLarge = errors.New("response body above the limit")

@@ -126,6 +126,10 @@ func (v gpgVerifier) verify(
 	)
 
 	for _, desc := range descs {
+		if ctx.Err() != nil {
+			return []string{"interrupted"}, nil
+		}
+
 		sig, err := c.signature(ctx, desc, m.desc.Digest)
 		if err != nil {
 			broken = append(broken, err.Error())
