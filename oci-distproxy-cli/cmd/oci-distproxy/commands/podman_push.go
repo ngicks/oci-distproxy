@@ -19,7 +19,8 @@ destination is always the store, under the original name of the image, so a
 later podman pull of that name finds it. The push never reaches a real
 registry. The image needs its full name with a registry host, such as
 docker.io/example/app:v1, and a tag or none for :latest. The options after
--- pass to podman push.
+-- pass to podman push. A registry host with a port goes into the store
+under an alias: registry.corp:5000/app:v1 becomes registry.corp_5000/app:v1.
 
 Without --compression-format and --compression-level after --, push adds
 --compression-format zstd:chunked --compression-level 20. Either option

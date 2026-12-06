@@ -85,8 +85,8 @@ func TestPodmanPullRefused(t *testing.T) {
 		{"no host", "flat", PodmanPullRun{Refs: []string{"library/ubuntu"}}, "no registry host"},
 		{"short tag", "flat", PodmanPullRun{Refs: []string{"ubuntu:24.04"}}, "no registry host"},
 		{
-			"port", "flat", PodmanPullRun{Refs: []string{"localhost:5000/x:1"}},
-			"registry host with a port",
+			"ipv6", "flat", PodmanPullRun{Refs: []string{"[::1]:5000/x:1"}},
+			"an IPv6 registry host is not supported",
 		},
 		{
 			"transport", "flat", PodmanPullRun{Refs: []string{"docker://docker.io/x/y:1"}},

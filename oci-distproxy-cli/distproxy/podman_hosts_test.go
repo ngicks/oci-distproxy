@@ -16,7 +16,7 @@ func TestStoreHostsPages(t *testing.T) {
 		names = append(names, fmt.Sprintf("docker.io/r/%05d", i))
 	}
 
-	names = append(names, "ghcr.io/a/b", "library/plain", "localhost:5000/c", "zz.example:443/x")
+	names = append(names, "ghcr.io/a/b", "library/plain", "localhost_5000/c", "zz.example_443/x")
 	slices.Sort(names)
 
 	var requests int
@@ -110,26 +110,26 @@ func TestStoreHostsStatus(t *testing.T) {
 	}
 }
 
-func TestRepositoryHost(t *testing.T) {
-	for repo, want := range map[string]string{
-		"docker.io/library/ubuntu": "docker.io",
-		"docker.io/ubuntu":         "docker.io",
-		"localhost/c":              "localhost",
-		"localhost:5000/c":         "localhost:5000",
-		"10.0.0.1:5000/x":          "10.0.0.1:5000",
-		"library/ubuntu":           "",
-		"registry/x":               "",
-		"ubuntu":                   "",
-		"my_org.x/app":             "",
-		"index.docker.io/x":        "",
+func TestPodmanRepository(t *testing.T) {
+	for repo, want := range map[string][2]string{
+		"docker.io/library/ubuntu":    {"docker.io/library/ubuntu", "docker.io"},
+		"docker.io/ubuntu":            {"docker.io/ubuntu", "docker.io"},
+		"localhost/c":                 {"localhost/c", "localhost"},
+		"localhost_5000/c":            {"localhost:5000/c", "localhost:5000"},
+		"10.0.0.1_5000/x":             {"10.0.0.1:5000/x", "10.0.0.1:5000"},
+		"registry.corp_5000/team/app": {"registry.corp:5000/team/app", "registry.corp:5000"},
+		"library/ubuntu":              {},
+		"registry/x":                  {},
+		"ubuntu":                      {},
+		"my_org/app":                  {},
+		"a_b_5000/app":                {},
+		"registry.corp_05000/x":       {},
+		"registry.corp_70000/x":       {},
+		"index.docker.io/x":           {},
 	} {
-		got, ok := repositoryHost(repo)
-		if !ok {
-			got = ""
-		}
-
-		if got != want {
-			t.Errorf("repositoryHost(%q) = %q, %t; want %q", repo, got, ok, want)
+		name, host, ok := podmanRepository(repo)
+		if ok != (want[1] != "") || name != want[0] || host != want[1] {
+			t.Errorf("podmanRepository(%q) = %q, %q, %t; want %q", repo, name, host, ok, want)
 		}
 	}
 }

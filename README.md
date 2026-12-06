@@ -58,6 +58,13 @@ The first component of a repository name is the registry host of the original im
 The image `docker.io/library/ubuntu:24.04` lives at `<addr>/docker.io/library/ubuntu:24.04`.
 One server holds images of any number of registries side by side. A request for a missing image returns 404.
 
+A registry host with a port appears under an alias. A client accepts a port only in the registry host of a ref, and the catch-all name holds the original registry as a path component.
+The alias replaces the colon with an underscore: `registry.corp:5000` becomes `registry.corp_5000`.
+A direct client uses the alias, as in `skopeo copy --dest-tls-verify=false docker://registry.corp:5000/team/app:v1 docker://<addr>/registry.corp_5000/team/app:v1`.
+The store and `refset.json` show the alias. No host name contains an underscore, so the alias names no other registry.
+A first component of the form `<name>_<port>` always reads as an alias. A repository `team_1/app` without a registry host therefore counts as `team:1/app`.
+A registry host given as an IPv6 address has no alias.
+
 ## Stores
 
 Exactly one of these options locates the store:
@@ -354,7 +361,8 @@ oci-distproxy podman pull --dir ./store --layout flat docker.io/library/ubuntu:2
 - Each ref needs its full name with a registry host. `ubuntu` and `library/ubuntu` fail before podman runs.
 - `--all` pulls every tag of the store and takes no ref. It needs the layout `flat` or `modified-oci`.
 - podman cannot list tags behind the generated file. The wrapper expands `--all-tags` and `-a` after `--` to every tag of each given repository in the store.
-- A store cannot hold a registry host with a port, such as `localhost:5000`, or an IPv6 address. The wrapper refuses such refs.
+- A ref names a registry host with a port as it is, such as `registry.corp:5000/team/app:v1`. The wrapper translates it to the alias `registry.corp_5000` of the store, and podman keeps the real name.
+- The wrapper refuses a registry host given as an IPv6 address.
 
 `oci-distproxy podman push` pushes one local image into the store and takes the podman push options after `--`.
 
@@ -363,6 +371,7 @@ oci-distproxy podman push --dir ./store docker.io/example/app:v1
 ```
 
 - The destination is always the store, under the original name of the image. The push never reaches a real registry.
+- A registry host with a port goes into the store under its alias: `registry.corp:5000/team/app:v1` lands at `registry.corp_5000/team/app:v1`.
 - The wrapper adds `--compression-format zstd:chunked --compression-level 20` when neither option follows `--`. Either option turns both defaults off.
 - Recompression changes the layer digests and the manifest digest. Under write-once, a second push of the same tag with other compression fails.
 - `serve.read_only`, a tar store and a url store without `--url-write` refuse a push.

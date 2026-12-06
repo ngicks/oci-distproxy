@@ -10,7 +10,10 @@ import (
 func TestRegistriesGolden(t *testing.T) {
 	got, err := registries(
 		"127.0.0.1:41273",
-		[]string{"ghcr.io", "docker.io", "localhost:5000", "docker.io", "127.0.0.1:41273"},
+		[]string{
+			"ghcr.io", "docker.io", "localhost:5000", "registry.corp:5000", "docker.io",
+			"127.0.0.1:41273",
+		},
 		[]string{"com", "io"},
 	)
 	if err != nil {
@@ -49,7 +52,16 @@ location = "localhost:5000"
 blocked = true
 
 [[registry.mirror]]
-location = "127.0.0.1:41273/localhost:5000"
+location = "127.0.0.1:41273/localhost_5000"
+insecure = true
+
+[[registry]]
+prefix = "registry.corp:5000"
+location = "registry.corp:5000"
+blocked = true
+
+[[registry.mirror]]
+location = "127.0.0.1:41273/registry.corp_5000"
 insecure = true
 
 [[registry]]
@@ -99,7 +111,7 @@ func TestRegistriesRejects(t *testing.T) {
 	for _, host := range []string{
 		"", "docker.io\"", `docker.io" x`, "docker.io\nprefix = \"x\"", "docker io",
 		"docker.io\\", "docker.io/library", "-docker.io", "docker.io:", "ghcr.io:port",
-		"\tghcr.io",
+		"\tghcr.io", "[::1]:5000", "[::1]", "registry.corp:0", "registry.corp:05000",
 	} {
 		_, err := registries("127.0.0.1:5000", []string{"docker.io", host}, []string{"com"})
 		if err == nil || !strings.Contains(err.Error(), strconv.Quote(host)) {
@@ -110,7 +122,7 @@ func TestRegistriesRejects(t *testing.T) {
 
 func TestRegistriesAccepts(t *testing.T) {
 	for _, host := range []string{
-		"localhost", "localhost:5000", "registry", "10.0.0.1:5000", "[::1]:5000", "Example.COM",
+		"localhost", "localhost:5000", "registry", "10.0.0.1:5000", "Example.COM", "Example.COM:443",
 	} {
 		if _, err := registries("127.0.0.1:5000", []string{host}, []string{"com"}); err != nil {
 			t.Errorf("registries(host %q): %v", host, err)
@@ -121,6 +133,19 @@ func TestRegistriesAccepts(t *testing.T) {
 		if _, err := registries(addr, nil, []string{"com"}); err != nil {
 			t.Errorf("registries(addr %q): %v", addr, err)
 		}
+	}
+}
+
+func TestRegistriesUpperCaseHost(t *testing.T) {
+	got, err := registries("127.0.0.1:5000", []string{"Registry.Corp:5000"}, []string{"com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "\n[[registry]]\nprefix = \"Registry.Corp:5000\"\nlocation = \"Registry.Corp:5000\"\n" +
+		"blocked = true\n\n[[registry.mirror]]\nlocation = \"127.0.0.1:5000/registry.corp_5000\"\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("registries =\n%s\nwant the block\n%s", got, want)
 	}
 }
 

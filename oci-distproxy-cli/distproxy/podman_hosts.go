@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/distribution/reference"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/hostalias"
 )
 
 // catalogPageSize is the largest page the catalog of the lib server returns.
@@ -17,10 +19,13 @@ const catalogPageSize = 1000
 // storeHosts lists the registry hosts of the repositories that h serves, by
 // the catalog of h and without a network round trip.
 //
-// A repository whose name starts with no registry host is skipped. podman
-// expands such a name, library/ubuntu for one, to docker.io/library/ubuntu,
-// and asks the redirected registry for the expanded name, so the
-// repository is out of reach under its own name anyway.
+// The store names a registry host with a port by its alias, such as
+// registry.corp_5000, and storeHosts returns the real host,
+// registry.corp:5000. A repository whose name starts with no registry host
+// is skipped. podman expands such a name, library/ubuntu for one, to
+// docker.io/library/ubuntu, and asks the redirected registry for the
+// expanded name, so the repository is out of reach under its own name
+// anyway.
 func storeHosts(ctx context.Context, h http.Handler) ([]string, error) {
 	repos, err := storeRepositories(ctx, h)
 	if err != nil {
@@ -30,7 +35,7 @@ func storeHosts(ctx context.Context, h http.Handler) ([]string, error) {
 	var hosts []string
 
 	for _, repo := range repos {
-		if host, ok := repositoryHost(repo); ok {
+		if _, host, ok := podmanRepository(repo); ok {
 			hosts = append(hosts, host)
 		}
 	}
@@ -96,15 +101,27 @@ func catalogPage(ctx context.Context, h http.Handler, last string) ([]string, bo
 	return body.Repositories, header.Get("Link") != "", nil
 }
 
-// repositoryHost returns the registry host that repo starts with, as podman
-// reads the name.
-func repositoryHost(repo string) (string, bool) {
-	named, err := reference.ParseNormalizedNamed(repo)
-	if err != nil {
-		return "", false
+// podmanRepository returns the name under which podman reaches the stored
+// repository repo, and the registry host of that name. It reads the first
+// component of repo with hostalias.Host. A name that podman would rewrite,
+// such as index.docker.io/x, gives no host either.
+func podmanRepository(repo string) (name, host string, ok bool) {
+	component, rest, found := strings.Cut(repo, "/")
+	if !found {
+		return "", "", false
 	}
 
-	host := reference.Domain(named)
+	host, ok = hostalias.Host(component)
+	if !ok {
+		return "", "", false
+	}
 
-	return host, strings.HasPrefix(repo, host+"/")
+	name = host + "/" + rest
+
+	named, err := reference.ParseNormalizedNamed(name)
+	if err != nil || reference.Domain(named) != host {
+		return "", "", false
+	}
+
+	return name, host, true
 }

@@ -93,8 +93,11 @@ func TestPodmanPushDestination(t *testing.T) {
 	cfg.Podman.Bin = bin
 
 	for image, dest := range map[string]string{
-		"docker.io/app:v1": "docker.io/library/app:v1",
-		"ghcr.io/o/app":    "ghcr.io/o/app",
+		"docker.io/app:v1":               "docker.io/library/app:v1",
+		"ghcr.io/o/app":                  "ghcr.io/o/app",
+		"registry.corp:5000/team/app:v1": "registry.corp_5000/team/app:v1",
+		"Registry.Corp:5000/team/app:v2": "registry.corp_5000/team/app:v2",
+		"localhost:5000/app":             "localhost_5000/app",
 	} {
 		code, err := PodmanPush(t.Context(), cfg, PodmanPushRun{Image: image, Stderr: io.Discard})
 		if err != nil || code != 3 {
@@ -121,7 +124,7 @@ func TestPodmanPushRefused(t *testing.T) {
 		want  string
 	}{
 		{"short name", "app:v1", nil, "no registry host"},
-		{"port", "localhost:5000/app:v1", nil, "registry host with a port"},
+		{"ipv6", "[::1]:5000/app:v1", nil, "an IPv6 registry host is not supported"},
 		{"digest", "docker.io/x/app@sha256:" + hex64, nil, "has a digest"},
 		{"tag and digest", "docker.io/x/app:v1@sha256:" + hex64, nil, "has a digest"},
 		{

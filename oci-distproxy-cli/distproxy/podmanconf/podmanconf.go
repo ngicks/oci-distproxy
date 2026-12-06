@@ -14,26 +14,30 @@ import (
 	"sync"
 
 	"github.com/distribution/reference"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/hostalias"
 )
 
 // Registries returns the text of a registries.conf that sends hosts to addr and blocks every other
 // registry.
 //
-// Each host gets a blocked registry entry with addr/<host> as an insecure
-// mirror, so podman pulls from addr and keeps the original image name. addr
-// itself gets an insecure entry, which pushes addressed to addr need. Every
-// other registry is blocked by one wildcard entry per top-level domain and
-// per last number of an IPv4 address. podman picks the entry with the longest
-// prefix, so a host entry wins over the wildcard of its top-level domain. No
-// wildcard matches a host without a dot, such as localhost:5000, or an IPv6
-// address. podman matches a wildcard at the first place its suffix appears
-// in the host. No wildcard matches a host where a label between the first
-// and the last starts with the last label either, such as
-// registry.company.com or 192.168.1.1.
+// Each host gets a blocked registry entry with addr/<alias> as an insecure
+// mirror, so podman pulls from addr and keeps the original image name. The
+// alias is the host itself, or <name>_<port> for a host with a port, as
+// hostalias.Alias names it. addr itself gets an insecure entry, which pushes
+// addressed to addr need. Every other registry is blocked by one wildcard
+// entry per top-level domain and per last number of an IPv4 address. podman
+// picks the entry with the longest prefix, so a host entry wins over the
+// wildcard of its top-level domain. No wildcard matches a host without a
+// dot, such as localhost:5000, or an IPv6 address. podman matches a wildcard
+// at the first place its suffix appears in the host. No wildcard matches a
+// host where a label between the first and the last starts with the last
+// label either, such as registry.company.com or 192.168.1.1.
 //
 // addr is host:port. A host is a registry host as image references name it,
 // with an optional port. A host equal to addr is skipped. An invalid addr or
-// host is an error naming it.
+// host is an error naming it. An IPv6 host is an error as well, because it
+// has no alias.
 func Registries(addr string, hosts []string) (string, error) {
 	tlds, err := embeddedTlds()
 	if err != nil {
@@ -94,11 +98,19 @@ func registries(addr string, hosts []string, tlds []string) (string, error) {
 	}
 
 	redirected := make([]string, 0, len(hosts))
+	aliases := make(map[string]string, len(hosts))
 
 	for _, h := range hosts {
 		if err := validateHost(h); err != nil {
 			return "", err
 		}
+
+		alias, err := hostalias.Alias(h)
+		if err != nil {
+			return "", fmt.Errorf("podmanconf: %w", err)
+		}
+
+		aliases[h] = alias
 
 		if h != addr {
 			redirected = append(redirected, h)
@@ -115,7 +127,11 @@ func registries(addr string, hosts []string, tlds []string) (string, error) {
 
 	for _, h := range redirected {
 		fmt.Fprintf(&b, "\n[[registry]]\nprefix = %q\nlocation = %q\nblocked = true\n", h, h)
-		fmt.Fprintf(&b, "\n[[registry.mirror]]\nlocation = %q\ninsecure = true\n", addr+"/"+h)
+		fmt.Fprintf(
+			&b,
+			"\n[[registry.mirror]]\nlocation = %q\ninsecure = true\n",
+			addr+"/"+aliases[h],
+		)
 	}
 
 	fmt.Fprintf(&b, "\n[[registry]]\nlocation = %q\ninsecure = true\n", addr)

@@ -30,8 +30,10 @@ type PodmanPushRun struct {
 //
 // The destination is always the store, under the name of run.Image as
 // podman reads it: docker.io/app becomes docker.io/library/app, so a later
-// pull of the same name finds it. The push goes to the session address
-// directly and never reaches a real registry.
+// pull of the same name finds it. A registry host with a port goes into the
+// store under its alias: registry.corp:5000/app becomes
+// registry.corp_5000/app, as hostalias.Alias names it. The push goes to the
+// session address directly and never reaches a real registry.
 //
 // Without --compression-format and --compression-level in run.Args,
 // PodmanPush adds --compression-format zstd:chunked --compression-level 20.
@@ -110,7 +112,7 @@ func pushArgs(addr string, image imageRef, options []string) []string {
 		[]string{"push"},
 		defaults,
 		options,
-		[]string{image.given, "docker://" + addr + "/" + image.named.String()},
+		[]string{image.given, "docker://" + addr + "/" + image.storedString()},
 	)
 }
 

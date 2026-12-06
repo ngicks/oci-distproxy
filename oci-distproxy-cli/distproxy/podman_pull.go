@@ -33,7 +33,10 @@ type PodmanPullRun struct {
 //
 // Each ref needs its full name, such as docker.io/library/ubuntu:24.04.
 // The registry hosts of the refs are redirected to the session beside the
-// hosts of the store, so a ref the store lacks fails at the session.
+// hosts of the store, so a ref the store lacks fails at the session. A ref
+// names a registry host with a port as podman does, such as
+// registry.corp:5000/team/app, and the store holds it under the alias
+// registry.corp_5000 of hostalias.Alias. podman gets the real name.
 //
 // With run.All, PodmanPull pulls <repository>:<tag> for every tag of the
 // store, which must have the flat or the modified-oci layout. A manifest

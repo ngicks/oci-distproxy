@@ -227,8 +227,7 @@ func podmanTempDirs(t *testing.T, dir string) []string {
 }
 
 // multiHostStore returns a flat store directory with repositories below
-// docker.io, ghcr.io, localhost and one without a registry host. A store
-// directory refuses the colon of a host with a port.
+// docker.io, ghcr.io, localhost and one without a registry host.
 func multiHostStore(t *testing.T) string {
 	t.Helper()
 

@@ -25,8 +25,9 @@ podman cannot list tags behind the generated registries.conf, so pull
 expands --all-tags (or -a) after -- itself: each ref then names a repository
 without tag, and pull passes every tag of that repository in the store.
 
-A registry host with a port, such as localhost:5000, or an IPv6 address
-cannot be stored yet, and pull refuses its refs.
+The store holds a registry host with a port under an alias:
+registry.corp:5000 becomes registry.corp_5000. Refs name the real host, and
+pull translates. pull refuses a registry host given as an IPv6 address.
 
 The exit code is the exit code of podman. A failure of the wrapper itself
 exits with 125.`,

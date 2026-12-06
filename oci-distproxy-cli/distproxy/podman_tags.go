@@ -15,9 +15,10 @@ import (
 const tagsPageSize = 1000
 
 // storeTagRefs returns <repository>:<tag> for every tag of every repository
-// that h serves, sorted. A repository whose name starts with no registry
-// host is skipped, because podman would pull it under another name. A
-// manifest without a tag gives no ref.
+// that h serves, sorted. The repository is the name podman reaches it by,
+// with the real registry host in place of its alias. A repository whose
+// name starts with no registry host is skipped, because podman would pull
+// it under another name. A manifest without a tag gives no ref.
 func storeTagRefs(ctx context.Context, h http.Handler) ([]string, error) {
 	repos, err := storeRepositories(ctx, h)
 	if err != nil {
@@ -27,7 +28,8 @@ func storeTagRefs(ctx context.Context, h http.Handler) ([]string, error) {
 	var refs []string
 
 	for _, repo := range repos {
-		if _, ok := repositoryHost(repo); !ok {
+		name, _, ok := podmanRepository(repo)
+		if !ok {
 			continue
 		}
 
@@ -37,7 +39,7 @@ func storeTagRefs(ctx context.Context, h http.Handler) ([]string, error) {
 		}
 
 		for _, tag := range tags {
-			refs = append(refs, repo+":"+tag)
+			refs = append(refs, name+":"+tag)
 		}
 	}
 
@@ -47,12 +49,13 @@ func storeTagRefs(ctx context.Context, h http.Handler) ([]string, error) {
 }
 
 // expandAllTags replaces every ref, a repository without tag and digest, by
-// <repository>:<tag> for every tag of the repository that h serves.
+// <repository>:<tag> for every tag of the repository that h serves. It asks
+// h by the stored name of the repository and returns the name podman reads.
 func expandAllTags(ctx context.Context, h http.Handler, refs []imageRef) ([]string, error) {
 	var expanded []string
 
 	for _, ref := range refs {
-		tags, err := repositoryTags(ctx, h, ref.repository())
+		tags, err := repositoryTags(ctx, h, ref.stored)
 		if err != nil {
 			return nil, err
 		}
