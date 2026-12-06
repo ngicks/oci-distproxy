@@ -154,7 +154,10 @@ func TestSkopeoCopyRefused(t *testing.T) {
 		{
 			name: "all from registry layout",
 			run:  SkopeoCopyRun{All: true},
-			want: []string{`--all needs the source store layout "flat" or "modified-oci"`},
+			want: []string{
+				`--all needs the source store layout "flat" or "modified-oci"`,
+				"set --src-layout",
+			},
 		},
 		{
 			name: "all with refs",
@@ -426,6 +429,51 @@ func TestSkopeoCopyReport(t *testing.T) {
 		if !referrers[ocidigest.Digest(digest(m))] {
 			t.Errorf("referrer %s was not copied; copied %v", digest(m), referrers)
 		}
+	}
+}
+
+// TestSkopeoCopyAllOnlySkipped runs --all on a store whose only repository
+// has no registry host. The message names that cause, because the store does
+// hold a tag.
+func TestSkopeoCopyAllOnlySkipped(t *testing.T) {
+	bin, out := fakeSkopeo(t)
+
+	src := StoreConfig{Dir: filepath.Join(t.TempDir(), "src"), Layout: "flat"}
+
+	sess := startTestSession(t, storeOnly(src), SessionOption{})
+	if resp, body := pushImage(
+		t,
+		"http://"+sess.Addr(),
+		"library/plain",
+		"v1",
+	); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("PUT manifest: status %d, body %s", resp.StatusCode, body)
+	}
+
+	if err := sess.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := skopeoTestConfig(
+		src,
+		StoreConfig{Dir: filepath.Join(t.TempDir(), "dest"), Layout: "flat"},
+	)
+	cfg.Skopeo.Bin = bin
+
+	stderr := runSkopeoCopy(t, cfg, SkopeoCopyRun{All: true}, 0)
+
+	for _, want := range []string{
+		`warning: skopeo copy: skip repository "library/plain"`,
+		"no image to copy: store directory " + strconv.Quote(src.Dir) +
+			" holds no repository whose name starts with a registry host\n",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr:\n%s\nwant %q", stderr, want)
+		}
+	}
+
+	if n := fakeCalls(t, out); n != 0 {
+		t.Errorf("skopeo ran %d times", n)
 	}
 }
 

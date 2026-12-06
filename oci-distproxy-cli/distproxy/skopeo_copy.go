@@ -151,14 +151,21 @@ func skopeoCopy(
 	}
 
 	if run.All {
-		images, err = allImages(ctx, src.sess, stderr)
+		var skipped int
+
+		images, skipped, err = allImages(ctx, src.sess, stderr)
 		if err != nil {
 			return 0, fmt.Errorf("skopeo copy: %w", err)
 		}
 
 		if len(images) == 0 {
+			reason := "holds no tag"
+			if skipped > 0 {
+				reason = "holds no repository whose name starts with a registry host"
+			}
+
 			_, _ = fmt.Fprintf(stderr,
-				"skopeo copy: no image to copy: %s holds no tag\n", src.sess.store.location)
+				"skopeo copy: no image to copy: %s %s\n", src.sess.store.location, reason)
 
 			return 0, nil
 		}
@@ -197,13 +204,17 @@ func lookSkopeo(bin string) (string, error) {
 // allImages returns an image for every tag of the store that sess serves. A
 // repository whose name starts with no registry host is skipped with a
 // warning, because its real name is unknown.
-func allImages(ctx context.Context, sess *Session, stderr io.Writer) ([]copyImage, error) {
-	tags, skipped, err := storeTags(ctx, sess.Handler())
+func allImages(
+	ctx context.Context,
+	sess *Session,
+	stderr io.Writer,
+) (images []copyImage, skipped int, err error) {
+	tags, skippedRepos, err := storeTags(ctx, sess.Handler())
 	if err != nil {
-		return nil, fmt.Errorf("list the tags of %s: %w", sess.store.location, err)
+		return nil, 0, fmt.Errorf("list the tags of %s: %w", sess.store.location, err)
 	}
 
-	for _, repo := range skipped {
+	for _, repo := range skippedRepos {
 		_, _ = fmt.Fprintf(
 			stderr,
 			"warning: skopeo copy: skip repository %q: its name starts with no registry host\n",
@@ -211,18 +222,18 @@ func allImages(ctx context.Context, sess *Session, stderr io.Writer) ([]copyImag
 		)
 	}
 
-	images := make([]copyImage, 0, len(tags))
+	images = make([]copyImage, 0, len(tags))
 
 	for _, t := range tags {
 		named, err := reference.ParseNormalizedNamed(t.ref())
 		if err != nil {
-			return nil, fmt.Errorf("%s: tag %s: %w", sess.store.location, t.ref(), err)
+			return nil, 0, fmt.Errorf("%s: tag %s: %w", sess.store.location, t.ref(), err)
 		}
 
 		images = append(images, copyImage{given: t.ref(), named: named, stored: t.stored})
 	}
 
-	return images, nil
+	return images, len(skippedRepos), nil
 }
 
 // skopeoCopier runs skopeo copy for each image and its referrers.

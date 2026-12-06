@@ -250,8 +250,9 @@ func checkCopy(src copySide, all bool, refs []string) ([]copyImage, error) {
 	if layout := exportlayout.Layout(src.store.Layout); all &&
 		layout != exportlayout.Flat && layout != exportlayout.ModifiedOci {
 		return nil, fmt.Errorf(
-			"--all needs the source store layout %q or %q, and the configured layout is %q",
+			"--all needs the source store layout %q or %q, and the configured layout is %q: set %s",
 			exportlayout.Flat, exportlayout.ModifiedOci, src.store.Layout,
+			src.storeFlags().flag("layout"),
 		)
 	}
 
