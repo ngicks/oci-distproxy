@@ -4,7 +4,7 @@
 //	merge_nested: "recursive"
 //	option_file: null
 //	package_option_file: null
-// generated: 2026-12-05T13:00:50Z
+// generated: 2026-12-06T12:47:12Z
 
 package distproxy
 
@@ -21,6 +21,8 @@ type ConfigPartial struct {
 	Store   und.Und[StoreConfigPartial]  `json:"store,omitzero" yaml:"store,omitempty" envPrefix:"STORE_"`
 	Serve   und.Und[ServeConfigPartial]  `json:"serve,omitzero" yaml:"serve,omitempty" envPrefix:"SERVE_"`
 	Podman  und.Und[PodmanConfigPartial] `json:"podman,omitzero" yaml:"podman,omitempty" envPrefix:"PODMAN_"`
+	Copy    und.Und[CopyConfigPartial]   `json:"copy,omitzero" yaml:"copy,omitempty" envPrefix:"COPY_"`
+	Skopeo  und.Und[SkopeoConfigPartial] `json:"skopeo,omitzero" yaml:"skopeo,omitempty" envPrefix:"SKOPEO_"`
 	Unknown map[string]any               `json:",embed" yaml:"-"`
 }
 
@@ -32,6 +34,8 @@ func (p *ConfigPartial) FromValue(v Config) {
 	p.Store = kamaPartialFromTarget_1d916723d1_12ae5840e7(v.Store)
 	p.Serve = kamaPartialFromTarget_ff7c9c5dd0_250f6fc4b3(v.Serve)
 	p.Podman = kamaPartialFromTarget_e3085fc182_00b8c0ce16(v.Podman)
+	p.Copy = kamaPartialFromTarget_c8837973f5_0b3b19a08f(v.Copy)
+	p.Skopeo = kamaPartialFromTarget_1ad561f3a0_e5d457b122(v.Skopeo)
 	p.Unknown = v.Unknown
 }
 
@@ -44,6 +48,8 @@ func (p ConfigPartial) ToValue() Config {
 	v.Store = p.Store.Value().ToValue()
 	v.Serve = p.Serve.Value().ToValue()
 	v.Podman = p.Podman.Value().ToValue()
+	v.Copy = p.Copy.Value().ToValue()
+	v.Skopeo = p.Skopeo.Value().ToValue()
 	v.Unknown = p.Unknown
 	return v
 }
@@ -56,6 +62,8 @@ func (p ConfigPartial) Merge(r ConfigPartial) ConfigPartial {
 	p.Store = kamaPartialMergeRecursive_32811d8dcc_12ae5840e7(p.Store, r.Store)
 	p.Serve = kamaPartialMergeRecursive_b31064dfe8_250f6fc4b3(p.Serve, r.Serve)
 	p.Podman = kamaPartialMergeRecursive_b1e20205b0_00b8c0ce16(p.Podman, r.Podman)
+	p.Copy = kamaPartialMergeRecursive_9b7255fbb5_0b3b19a08f(p.Copy, r.Copy)
+	p.Skopeo = kamaPartialMergeRecursive_b3513b4d28_e5d457b122(p.Skopeo, r.Skopeo)
 	if r.Unknown != nil {
 		p.Unknown = r.Unknown
 	}

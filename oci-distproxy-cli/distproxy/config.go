@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ngicks/kama/kamalib/pkg/unknownkey"
@@ -46,6 +47,10 @@ type Config struct {
 	Serve ServeConfig `json:"serve" yaml:"serve" envPrefix:"SERVE_"`
 	// Podman configures the podman wrapper.
 	Podman PodmanConfig `json:"podman" yaml:"podman" envPrefix:"PODMAN_"`
+	// Copy names the two sides of skopeo copy.
+	Copy CopyConfig `json:"copy" yaml:"copy" envPrefix:"COPY_"`
+	// Skopeo configures the skopeo wrapper.
+	Skopeo SkopeoConfig `json:"skopeo" yaml:"skopeo" envPrefix:"SKOPEO_"`
 	// Unknown captures the keys of a config file that name no field.
 	Unknown map[string]any `json:",embed" yaml:"-"`
 }
@@ -119,6 +124,13 @@ func DefaultConfig() Config {
 		Podman: PodmanConfig{
 			Bin: "podman",
 		},
+		Copy: CopyConfig{
+			Src:  StoreConfig{Layout: "registry"},
+			Dest: StoreConfig{Layout: "registry"},
+		},
+		Skopeo: SkopeoConfig{
+			Bin: "skopeo",
+		},
 	}
 }
 
@@ -168,6 +180,9 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 	// does not carry them on.
 	cfg.Unknown, cfg.Store.Unknown, cfg.Store.S3.Unknown = nil, nil, nil
 	cfg.Serve.Unknown, cfg.Podman.Unknown = nil, nil
+	cfg.Copy.Unknown, cfg.Copy.Src.Unknown, cfg.Copy.Src.S3.Unknown = nil, nil, nil
+	cfg.Copy.Dest.Unknown, cfg.Copy.Dest.S3.Unknown = nil, nil
+	cfg.Skopeo.Unknown = nil
 
 	return cfg, warnings, nil
 }
@@ -182,10 +197,14 @@ func (c Config) Validate() error {
 
 func unknownKeys(path string, p ConfigPartial) []error {
 	paths := unknownkey.Paths(p.Unknown)
-	paths = append(paths, unknownkey.Paths(p.Store.Value().Unknown, "store")...)
-	paths = append(paths, unknownkey.Paths(p.Store.Value().S3.Value().Unknown, "store", "s3")...)
+	paths = append(paths, storeUnknownKeys(p.Store.Value(), "store")...)
 	paths = append(paths, unknownkey.Paths(p.Serve.Value().Unknown, "serve")...)
 	paths = append(paths, unknownkey.Paths(p.Podman.Value().Unknown, "podman")...)
+
+	paths = append(paths, unknownkey.Paths(p.Copy.Value().Unknown, "copy")...)
+	paths = append(paths, storeUnknownKeys(p.Copy.Value().Src.Value(), "copy", "src")...)
+	paths = append(paths, storeUnknownKeys(p.Copy.Value().Dest.Value(), "copy", "dest")...)
+	paths = append(paths, unknownkey.Paths(p.Skopeo.Value().Unknown, "skopeo")...)
 
 	warnings := make([]error, 0, len(paths))
 	for _, k := range paths {
@@ -196,6 +215,16 @@ func unknownKeys(path string, p ConfigPartial) []error {
 	}
 
 	return warnings
+}
+
+// storeUnknownKeys returns the unknown keys of a store section below prefix,
+// those of its s3 section included.
+func storeUnknownKeys(p StoreConfigPartial, prefix ...string) [][]string {
+	paths := unknownkey.Paths(p.Unknown, prefix...)
+
+	return append(
+		paths,
+		unknownkey.Paths(p.S3.Value().Unknown, append(slices.Clip(prefix), "s3")...)...)
 }
 
 // configPath resolves the config file: flagPath, else $OCI_DISTPROXY_CONF,

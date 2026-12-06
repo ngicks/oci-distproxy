@@ -84,3 +84,33 @@ func TestRenderConfigShowsS3Section(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderConfigShowsCopySections(t *testing.T) {
+	cfg := distproxy.DefaultConfig()
+	cfg.Copy.Src.Dir = "/stores/durable"
+	cfg.Copy.Dest.Url = "https://user:secret@example.com/export/?sig=abc"
+	cfg.Copy.DestRemote = true
+	cfg.Skopeo.Bin = "/opt/skopeo"
+
+	var buf bytes.Buffer
+	if err := cli.RenderConfig(&buf, cfg, ""); err != nil {
+		t.Fatalf("RenderConfig: %v", err)
+	}
+
+	for _, want := range []string{
+		`"copy": {`, `"src": {`, `"dir": "/stores/durable"`, `"dest": {`,
+		`"url": "https://user:xxxxx@example.com/export/?xxxxx"`,
+		`"src_remote": false`, `"dest_remote": true`,
+		`"skopeo": {`, `"bin": "/opt/skopeo"`,
+	} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("RenderConfig =\n%s\nwant it to contain %s", buf.String(), want)
+		}
+	}
+
+	for _, secret := range []string{"secret", "sig=abc"} {
+		if strings.Contains(buf.String(), secret) {
+			t.Errorf("RenderConfig =\n%s\nshows %s", buf.String(), secret)
+		}
+	}
+}

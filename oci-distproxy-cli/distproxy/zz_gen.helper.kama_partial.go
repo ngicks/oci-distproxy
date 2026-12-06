@@ -4,11 +4,21 @@
 //	merge_nested: "recursive"
 //	option_file: null
 //	package_option_file: null
-// generated: 2026-12-05T13:00:50Z
+// generated: 2026-12-06T12:47:12Z
 
 package distproxy
 
 import "github.com/ngicks/option/und"
+
+// kamaPartialFromTarget_1ad561f3a0_e5d457b122 converts SkopeoConfig into
+// und.Und[SkopeoConfigPartial], defined.
+//
+//kama:generated kama:partial
+func kamaPartialFromTarget_1ad561f3a0_e5d457b122(v SkopeoConfig) und.Und[SkopeoConfigPartial] {
+	var x SkopeoConfigPartial
+	x.FromValue(v)
+	return und.Defined(x)
+}
 
 // kamaPartialFromTarget_1d916723d1_12ae5840e7 converts StoreConfig into
 // und.Und[StoreConfigPartial], defined.
@@ -26,6 +36,16 @@ func kamaPartialFromTarget_1d916723d1_12ae5840e7(v StoreConfig) und.Und[StoreCon
 //kama:generated kama:partial
 func kamaPartialFromTarget_c3276fb151_b913331a0b(v S3Config) und.Und[S3ConfigPartial] {
 	var x S3ConfigPartial
+	x.FromValue(v)
+	return und.Defined(x)
+}
+
+// kamaPartialFromTarget_c8837973f5_0b3b19a08f converts CopyConfig into
+// und.Und[CopyConfigPartial], defined.
+//
+//kama:generated kama:partial
+func kamaPartialFromTarget_c8837973f5_0b3b19a08f(v CopyConfig) und.Und[CopyConfigPartial] {
+	var x CopyConfigPartial
 	x.FromValue(v)
 	return und.Defined(x)
 }
@@ -80,6 +100,21 @@ func kamaPartialMergeRecursive_32811d8dcc_12ae5840e7(l, r und.Und[StoreConfigPar
 	return und.Defined(l.Value().Merge(r.Value()))
 }
 
+// kamaPartialMergeRecursive_9b7255fbb5_0b3b19a08f merges r onto l, both
+// und.Und[CopyConfigPartial]: it returns the merge of their values when
+// both are defined, l when r is undefined, and r otherwise.
+//
+//kama:generated kama:partial
+func kamaPartialMergeRecursive_9b7255fbb5_0b3b19a08f(l, r und.Und[CopyConfigPartial]) und.Und[CopyConfigPartial] {
+	if r.IsUndefined() {
+		return l
+	}
+	if !l.IsDefined() || !r.IsDefined() {
+		return r
+	}
+	return und.Defined(l.Value().Merge(r.Value()))
+}
+
 // kamaPartialMergeRecursive_b1e20205b0_00b8c0ce16 merges r onto l, both
 // und.Und[PodmanConfigPartial]: it returns the merge of their values when
 // both are defined, l when r is undefined, and r otherwise.
@@ -101,6 +136,21 @@ func kamaPartialMergeRecursive_b1e20205b0_00b8c0ce16(l, r und.Und[PodmanConfigPa
 //
 //kama:generated kama:partial
 func kamaPartialMergeRecursive_b31064dfe8_250f6fc4b3(l, r und.Und[ServeConfigPartial]) und.Und[ServeConfigPartial] {
+	if r.IsUndefined() {
+		return l
+	}
+	if !l.IsDefined() || !r.IsDefined() {
+		return r
+	}
+	return und.Defined(l.Value().Merge(r.Value()))
+}
+
+// kamaPartialMergeRecursive_b3513b4d28_e5d457b122 merges r onto l, both
+// und.Und[SkopeoConfigPartial]: it returns the merge of their values when
+// both are defined, l when r is undefined, and r otherwise.
+//
+//kama:generated kama:partial
+func kamaPartialMergeRecursive_b3513b4d28_e5d457b122(l, r und.Und[SkopeoConfigPartial]) und.Und[SkopeoConfigPartial] {
 	if r.IsUndefined() {
 		return l
 	}

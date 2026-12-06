@@ -24,14 +24,20 @@ func TestConfigRedacted(t *testing.T) {
 	} {
 		t.Run(tc.raw, func(t *testing.T) {
 			cfg := DefaultConfig()
-			cfg.Store.Url = tc.raw
-			cfg.Store.S3.Endpoint = tc.raw
+			for _, store := range []*StoreConfig{&cfg.Store, &cfg.Copy.Src, &cfg.Copy.Dest} {
+				store.Url = tc.raw
+				store.S3.Endpoint = tc.raw
+			}
 
 			got := cfg.Redacted()
 
 			for name, v := range map[string]string{
-				"Store.Url":         got.Store.Url,
-				"Store.S3.Endpoint": got.Store.S3.Endpoint,
+				"Store.Url":             got.Store.Url,
+				"Store.S3.Endpoint":     got.Store.S3.Endpoint,
+				"Copy.Src.Url":          got.Copy.Src.Url,
+				"Copy.Src.S3.Endpoint":  got.Copy.Src.S3.Endpoint,
+				"Copy.Dest.Url":         got.Copy.Dest.Url,
+				"Copy.Dest.S3.Endpoint": got.Copy.Dest.S3.Endpoint,
 			} {
 				if v != tc.want {
 					t.Errorf("Redacted().%s = %q, want %q", name, v, tc.want)
@@ -42,12 +48,14 @@ func TestConfigRedacted(t *testing.T) {
 				}
 			}
 
-			if cfg.Store.Url != tc.raw || cfg.Store.S3.Endpoint != tc.raw {
-				t.Errorf(
-					"Redacted changed the config to %q and %q",
-					cfg.Store.Url,
-					cfg.Store.S3.Endpoint,
-				)
+			for _, store := range []StoreConfig{cfg.Store, cfg.Copy.Src, cfg.Copy.Dest} {
+				if store.Url != tc.raw || store.S3.Endpoint != tc.raw {
+					t.Errorf(
+						"Redacted changed the config to %q and %q",
+						store.Url,
+						store.S3.Endpoint,
+					)
+				}
 			}
 		})
 	}

@@ -198,6 +198,69 @@ func TestSessionCloseReleasesTar(t *testing.T) {
 	}
 }
 
+// TestSessionsOnTwoStores serves two stores at once, as a copy between two
+// stores does, and pushes the same repository with other content to each.
+func TestSessionsOnTwoStores(t *testing.T) {
+	var sessions [2]*Session
+
+	for i, layout := range []string{"registry", "flat"} {
+		cfg := DefaultConfig()
+		cfg.Store.Dir = filepath.Join(t.TempDir(), "store")
+		cfg.Store.Layout = layout
+
+		sessions[i] = startTestSession(t, cfg, SessionOption{})
+	}
+
+	if sessions[0].Addr() == sessions[1].Addr() {
+		t.Fatalf("both sessions listen on %s", sessions[0].Addr())
+	}
+
+	onlySecond := []byte("blob of the second store only")
+	tags := [2]string{"first", "second"}
+
+	for i, sess := range sessions {
+		baseUrl := "http://" + sess.Addr()
+
+		if i == 1 {
+			pushBlob(t, baseUrl, testRepo, onlySecond)
+		}
+
+		resp, body := pushImage(t, baseUrl, testRepo, tags[i])
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("session %d: PUT manifest: status %d, body %s", i, resp.StatusCode, body)
+		}
+	}
+
+	for i, sess := range sessions {
+		got, err := repositoryTags(t.Context(), sess.Handler(), testRepo)
+		if err != nil {
+			t.Fatalf("session %d: tags: %v", i, err)
+		}
+
+		if len(got) != 1 || got[0] != tags[i] {
+			t.Errorf("session %d: tags = %v, want [%s]", i, got, tags[i])
+		}
+
+		resp, _ := send(
+			t,
+			http.MethodHead,
+			"http://"+sess.Addr()+"/v2/"+testRepo+"/blobs/"+digest(onlySecond),
+			"",
+			nil,
+		)
+
+		want := http.StatusNotFound
+		if i == 1 {
+			want = http.StatusOK
+		}
+
+		if resp.StatusCode != want {
+			t.Errorf("session %d: HEAD blob of the second store: status %d, want %d",
+				i, resp.StatusCode, want)
+		}
+	}
+}
+
 // startTestSession starts a session that the test cleanup closes.
 func startTestSession(t *testing.T, cfg Config, opt SessionOption) *Session {
 	t.Helper()

@@ -11,13 +11,25 @@ import (
 // storeFlags reads the store flags of cmd, the s3 flags included, back
 // through FromFlagSet.
 func storeFlags(cmd *cobra.Command) (distproxy.StoreConfigPartial, error) {
+	return readStoreFlags(cmd.Flags())
+}
+
+// registerStoreFlags defines the store flags, the s3 flags included, on f.
+// RegisterFlags keeps nothing of its receiver.
+func registerStoreFlags(f distproxy.PartialFlagSet) {
+	(&distproxy.StoreConfigPartial{}).RegisterFlags(f)
+	(&distproxy.S3ConfigPartial{}).RegisterFlags(f)
+}
+
+// readStoreFlags reads the flags of registerStoreFlags back from f.
+func readStoreFlags(f distproxy.PartialFlagSet) (distproxy.StoreConfigPartial, error) {
 	var store distproxy.StoreConfigPartial
-	if err := store.FromFlagSet(cmd.Flags()); err != nil {
+	if err := store.FromFlagSet(f); err != nil {
 		return distproxy.StoreConfigPartial{}, err
 	}
 
 	var s3 distproxy.S3ConfigPartial
-	if err := s3.FromFlagSet(cmd.Flags()); err != nil {
+	if err := s3.FromFlagSet(f); err != nil {
 		return distproxy.StoreConfigPartial{}, err
 	}
 
@@ -31,8 +43,7 @@ func storeFlags(cmd *cobra.Command) (distproxy.StoreConfigPartial, error) {
 // reads the flags back through FromFlagSet. RegisterFlags keeps nothing of
 // its receiver.
 func registerPodmanFlags(cmd *cobra.Command) {
-	(&distproxy.StoreConfigPartial{}).RegisterFlags(cmd.Flags())
-	(&distproxy.S3ConfigPartial{}).RegisterFlags(cmd.Flags())
+	registerStoreFlags(cmd.Flags())
 	(&distproxy.PodmanConfigPartial{}).RegisterFlags(cmd.Flags())
 
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {

@@ -77,6 +77,13 @@ func TestLoadConfigLayers(t *testing.T) {
 		Podman: PodmanConfig{
 			Bin: "podman",
 		},
+		Copy: CopyConfig{
+			Src:  StoreConfig{Layout: "registry"},
+			Dest: StoreConfig{Layout: "registry"},
+		},
+		Skopeo: SkopeoConfig{
+			Bin: "skopeo",
+		},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("cfg = %+v, want %+v", cfg, want)
@@ -144,7 +151,10 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 		t,
 		"config.yaml",
 		"nope: 1\nstore:\n  dir: /x\n  extra: 1\nserve:\n  dir: /old\n  bogus: 1\n"+
-			"podman:\n  bin: /opt/podman\n  colour: 1\n",
+			"podman:\n  bin: /opt/podman\n  colour: 1\n"+
+			"copy:\n  src:\n    dir: /src\n    odd: 1\n    s3:\n      zone: 1\n"+
+			"  dest:\n    s3:\n      key: 1\n  remote: 1\n"+
+			"skopeo:\n  bin: /opt/skopeo\n  flavour: 1\n",
 	)
 
 	cfg, warnings, err := LoadConfig(LoadConfigOption{Path: path, LookupEnv: lookupIn(nil)})
@@ -160,12 +170,30 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 		)
 	}
 
-	if cfg.Unknown != nil || cfg.Store.Unknown != nil || cfg.Serve.Unknown != nil ||
-		cfg.Podman.Unknown != nil {
+	if cfg.Copy.Src.Dir != "/src" || cfg.Skopeo.Bin != "/opt/skopeo" {
 		t.Errorf(
-			"resolved config carries unknown keys: %v, %v, %v, %v",
-			cfg.Unknown, cfg.Store.Unknown, cfg.Serve.Unknown, cfg.Podman.Unknown,
+			"copy src dir = %q, skopeo bin = %q, want /src and /opt/skopeo",
+			cfg.Copy.Src.Dir,
+			cfg.Skopeo.Bin,
 		)
+	}
+
+	for name, unknown := range map[string]map[string]any{
+		"":             cfg.Unknown,
+		"store":        cfg.Store.Unknown,
+		"store.s3":     cfg.Store.S3.Unknown,
+		"serve":        cfg.Serve.Unknown,
+		"podman":       cfg.Podman.Unknown,
+		"copy":         cfg.Copy.Unknown,
+		"copy.src":     cfg.Copy.Src.Unknown,
+		"copy.src.s3":  cfg.Copy.Src.S3.Unknown,
+		"copy.dest":    cfg.Copy.Dest.Unknown,
+		"copy.dest.s3": cfg.Copy.Dest.S3.Unknown,
+		"skopeo":       cfg.Skopeo.Unknown,
+	} {
+		if unknown != nil {
+			t.Errorf("resolved config carries unknown keys in %q: %v", name, unknown)
+		}
 	}
 
 	var keys []string
@@ -180,7 +208,10 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 
 	// serve.dir moved to store.dir, so a config file written for the old
 	// key gets a warning instead of a silently ignored store directory.
-	want := []string{"nope", "store.extra", "serve.bogus", "serve.dir", "podman.colour"}
+	want := []string{
+		"nope", "store.extra", "serve.bogus", "serve.dir", "podman.colour",
+		"copy.remote", "copy.src.odd", "copy.src.s3.zone", "copy.dest.s3.key", "skopeo.flavour",
+	}
 	if !reflect.DeepEqual(keys, want) {
 		t.Errorf("warned keys = %v, want %v", keys, want)
 	}
@@ -252,5 +283,64 @@ func TestLoadConfigInvalidEnv(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "OCI_DISTPROXY_SERVE_WRITE_ONCE") {
 		t.Errorf("err = %v, want one naming OCI_DISTPROXY_SERVE_WRITE_ONCE", err)
+	}
+}
+
+func TestLoadConfigCopyLayers(t *testing.T) {
+	path := writeFile(t, "config.yaml", `copy:
+  src:
+    dir: /from/file/src
+  dest:
+    dir: /from/file/dest
+    layout: flat
+skopeo:
+  bin: /file/skopeo
+`)
+
+	cfg, warnings, err := LoadConfig(LoadConfigOption{
+		Path: path,
+		LookupEnv: lookupIn(map[string]string{
+			"OCI_DISTPROXY_COPY_SRC_LAYOUT":         "modified-oci",
+			"OCI_DISTPROXY_COPY_DEST_S3_BUCKET":     "env-bucket",
+			"OCI_DISTPROXY_COPY_DEST_REMOTE":        "true",
+			"OCI_DISTPROXY_COPY_SRC_REMOTE":         "false",
+			"OCI_DISTPROXY_SKOPEO_BIN":              "/env/skopeo",
+			"OCI_DISTPROXY_COPY_DEST_S3_PATH_STYLE": "true",
+		}),
+		Flags: ConfigPartial{
+			Copy: und.Defined(CopyConfigPartial{
+				Src: und.Defined(StoreConfigPartial{Dir: und.Defined("/from/flag/src")}),
+			}),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v, want none", warnings)
+	}
+
+	want := CopyConfig{
+		Src: StoreConfig{Dir: "/from/flag/src", Layout: "modified-oci"},
+		Dest: StoreConfig{
+			Dir:    "/from/file/dest",
+			Layout: "flat",
+			S3:     S3Config{Bucket: "env-bucket", PathStyle: true},
+		},
+		DestRemote: true,
+	}
+	if !reflect.DeepEqual(cfg.Copy, want) {
+		t.Errorf("copy = %+v, want %+v", cfg.Copy, want)
+	}
+
+	if cfg.Skopeo.Bin != "/env/skopeo" {
+		t.Errorf("skopeo bin = %q, want /env/skopeo", cfg.Skopeo.Bin)
+	}
+
+	// The copy sides are sections of their own: the top-level store keeps
+	// its defaults.
+	if !reflect.DeepEqual(cfg.Store, DefaultConfig().Store) {
+		t.Errorf("store = %+v, want %+v", cfg.Store, DefaultConfig().Store)
 	}
 }

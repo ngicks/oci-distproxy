@@ -100,3 +100,55 @@ func TestConfigShowsS3WithoutCredentials(t *testing.T) {
 		}
 	}
 }
+
+// TestConfigShowsCopySides sets the copy sections through the environment,
+// a credential in the destination url included.
+func TestConfigShowsCopySides(t *testing.T) {
+	t.Setenv("OCI_DISTPROXY_COPY_SRC_DIR", "/stores/durable")
+	t.Setenv("OCI_DISTPROXY_COPY_DEST_URL", "https://user:secret-pass@files.example/export/")
+	t.Setenv("OCI_DISTPROXY_SKOPEO_BIN", "/opt/skopeo")
+
+	cmd := rootCmd()
+
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--config", filepath.Join(t.TempDir(), "absent.yaml"), "config"})
+
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatalf("config: %v", err)
+	}
+
+	for _, want := range []string{
+		`"dir": "/stores/durable"`,
+		`"url": "https://user:xxxxx@files.example/export/"`,
+		`"bin": "/opt/skopeo"`,
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("config =\n%s\nwant it to contain %s", stdout.String(), want)
+		}
+	}
+
+	if strings.Contains(stdout.String(), "secret-pass") {
+		t.Errorf("config =\n%s\nshows the password", stdout.String())
+	}
+}
+
+func TestConfigHelpListsCopySides(t *testing.T) {
+	cmd := rootCmd()
+
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"config", "--help"})
+
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatalf("config --help: %v", err)
+	}
+
+	for _, want := range []string{
+		"(copy.src.dir)", "(copy.dest.s3.bucket)", "(copy.src_remote)", "(skopeo.bin)",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("config --help does not list %s:\n%s", want, stdout.String())
+		}
+	}
+}
