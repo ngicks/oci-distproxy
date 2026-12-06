@@ -93,3 +93,49 @@ func splitAtDash(cmd *cobra.Command, args []string) (before, after []string) {
 
 	return args[:dash], args[dash:]
 }
+
+// registerSkopeoCopyFlags defines the flags of both copy sides and the
+// skopeo flags, and makes a flag error a failure of the wrapper.
+// skopeoCopyConfig reads them back.
+func registerSkopeoCopyFlags(cmd *cobra.Command) {
+	registerCopyFlags(cmd)
+	(&distproxy.SkopeoConfigPartial{}).RegisterFlags(cmd.Flags())
+
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return cli.SkopeoWrapperError(err)
+	})
+}
+
+// skopeoCopyConfig loads the config of skopeo copy with the flags of
+// registerSkopeoCopyFlags on top, and writes the warnings to the stderr of
+// cmd.
+func skopeoCopyConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, error) {
+	copyPartial, err := copyFlags(cmd)
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	var skopeo distproxy.SkopeoConfigPartial
+	if err := skopeo.FromFlagSet(cmd.Flags()); err != nil {
+		return distproxy.Config{}, err
+	}
+
+	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
+		Path: flagConfig,
+		Flags: distproxy.ConfigPartial{
+			Copy:   und.Defined(copyPartial),
+			Skopeo: und.Defined(skopeo),
+		},
+	})
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	cli.Warnings(cmd.ErrOrStderr(), warnings)
+
+	if err := cfg.Validate(); err != nil {
+		return distproxy.Config{}, err
+	}
+
+	return cfg, nil
+}

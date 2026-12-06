@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/distribution/reference"
 )
@@ -20,32 +21,62 @@ const tagsPageSize = 1000
 // name starts with no registry host is skipped, because podman would pull
 // it under another name. A manifest without a tag gives no ref.
 func storeTagRefs(ctx context.Context, h http.Handler) ([]string, error) {
-	repos, err := storeRepositories(ctx, h)
+	tags, _, err := storeTags(ctx, h)
 	if err != nil {
 		return nil, err
 	}
 
-	var refs []string
+	refs := make([]string, 0, len(tags))
+	for _, t := range tags {
+		refs = append(refs, t.ref())
+	}
+
+	return refs, nil
+}
+
+// storeTag is one tag of a repository of a store.
+type storeTag struct {
+	// stored is the repository as the store holds it.
+	stored string
+	// name is the repository with the real registry host in place of its
+	// alias.
+	name string
+	tag  string
+}
+
+// ref returns <name>:<tag>.
+func (t storeTag) ref() string {
+	return t.name + ":" + t.tag
+}
+
+// storeTags returns every tag of every repository that h serves, sorted by
+// ref, and the repositories it skipped, as storeTagRefs describes.
+func storeTags(ctx context.Context, h http.Handler) (tags []storeTag, skipped []string, err error) {
+	repos, err := storeRepositories(ctx, h)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	for _, repo := range repos {
 		name, _, ok := podmanRepository(repo)
 		if !ok {
+			skipped = append(skipped, repo)
 			continue
 		}
 
-		tags, err := repositoryTags(ctx, h, repo)
+		repoTags, err := repositoryTags(ctx, h, repo)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
-		for _, tag := range tags {
-			refs = append(refs, name+":"+tag)
+		for _, tag := range repoTags {
+			tags = append(tags, storeTag{stored: repo, name: name, tag: tag})
 		}
 	}
 
-	slices.Sort(refs)
+	slices.SortFunc(tags, func(a, b storeTag) int { return strings.Compare(a.ref(), b.ref()) })
 
-	return refs, nil
+	return tags, skipped, nil
 }
 
 // expandAllTags replaces every ref, a repository without tag and digest, by

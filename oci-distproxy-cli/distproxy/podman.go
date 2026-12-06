@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -94,10 +93,6 @@ const (
 	// podmanKillGrace gives podman time to stop its containers after
 	// SIGTERM before SIGKILL ends it.
 	podmanKillGrace = 30 * time.Second
-	// podmanWaitDelay bounds the wait for the standard streams after podman
-	// exits. A stream that is no *os.File goes through a pipe, and a process
-	// podman leaves behind could hold the pipe open forever.
-	podmanWaitDelay = 5 * time.Second
 )
 
 // podmanPlan is what a podman run through runPodman varies.
@@ -186,22 +181,7 @@ func runPodman(
 // lookPodman resolves the podman executable before anything starts, so that
 // a missing podman leaves no server and no file behind.
 func lookPodman(bin string) (string, error) {
-	if bin == "" {
-		return "", errors.New(
-			"podman: no podman executable: set --podman-bin, podman.bin or " +
-				EnvPrefix + "PODMAN_BIN",
-		)
-	}
-
-	path, err := exec.LookPath(bin)
-	if err != nil {
-		return "", fmt.Errorf(
-			"podman: podman executable %q: %w: set --podman-bin, podman.bin or %sPODMAN_BIN",
-			bin, err, EnvPrefix,
-		)
-	}
-
-	return path, nil
+	return lookBin("podman", bin, "--podman-bin, podman.bin or "+EnvPrefix+"PODMAN_BIN")
 }
 
 // writeRegistriesConf writes the registries.conf for sess into a new private

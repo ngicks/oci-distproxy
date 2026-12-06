@@ -15,24 +15,8 @@ import (
 )
 
 func TestStoreReferrers(t *testing.T) {
-	platformConfig := []byte(
-		`{"architecture":"arm64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}`,
-	)
-	platform := fmt.Appendf(nil,
-		`{"schemaVersion":2,"mediaType":%q,`+
-			`"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":%q,"size":%d},`+
-			`"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar","digest":%q,"size":%d}]}`,
-		mediaTypeImageManifest,
-		digest(platformConfig), len(platformConfig),
-		digest(testLayer), len(testLayer),
-	)
-	index := fmt.Appendf(nil,
-		`{"schemaVersion":2,"mediaType":%q,"manifests":[`+
-			`{"mediaType":%q,"digest":%q,"size":%d},{"mediaType":%q,"digest":%q,"size":%d}]}`,
-		ocispec.MediaTypeImageIndex,
-		mediaTypeImageManifest, digest(testManifest()), len(testManifest()),
-		mediaTypeImageManifest, digest(platform), len(platform),
-	)
+	fx := newMultiPlatform()
+	platform, index := fx.platform, fx.index
 
 	sig := referrerOf(testManifest(), mediaTypeImageManifest, "signature")
 	sbom := referrerOf(testManifest(), mediaTypeImageManifest, "sbom")
@@ -79,9 +63,7 @@ func TestStoreReferrers(t *testing.T) {
 				t.Fatalf("PUT manifest: status %d, body %s", resp.StatusCode, body)
 			}
 
-			pushBlob(t, baseUrl, testRepo, platformConfig)
-			putManifest(t, baseUrl, digest(platform), mediaTypeImageManifest, platform)
-			putManifest(t, baseUrl, "multi", ocispec.MediaTypeImageIndex, index)
+			fx.seed(t, baseUrl, testRepo, "multi")
 
 			for _, r := range tc.referrers {
 				putManifest(t, baseUrl, digest(r), mediaTypeImageManifest, r)
@@ -187,10 +169,68 @@ func referrerOf(subject []byte, subjectType, artifactType string) []byte {
 	)
 }
 
+// multiPlatform is an image index of two platform manifests: the test
+// manifest and one for linux/arm64.
+type multiPlatform struct {
+	platformConfig []byte
+	platform       []byte
+	index          []byte
+}
+
+func newMultiPlatform() multiPlatform {
+	platformConfig := []byte(
+		`{"architecture":"arm64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}`,
+	)
+	platform := fmt.Appendf(nil,
+		`{"schemaVersion":2,"mediaType":%q,`+
+			`"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":%q,"size":%d},`+
+			`"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar","digest":%q,"size":%d}]}`,
+		mediaTypeImageManifest,
+		digest(platformConfig), len(platformConfig),
+		digest(testLayer), len(testLayer),
+	)
+	index := fmt.Appendf(nil,
+		`{"schemaVersion":2,"mediaType":%q,"manifests":[`+
+			`{"mediaType":%q,"digest":%q,"size":%d,"platform":{"architecture":"amd64","os":"linux"}},`+
+			`{"mediaType":%q,"digest":%q,"size":%d,"platform":{"architecture":"arm64","os":"linux"}}]}`,
+		ocispec.MediaTypeImageIndex,
+		mediaTypeImageManifest, digest(testManifest()), len(testManifest()),
+		mediaTypeImageManifest, digest(platform), len(platform),
+	)
+
+	return multiPlatform{platformConfig: platformConfig, platform: platform, index: index}
+}
+
+// seed pushes the image into repo of the registry at baseUrl and tags the
+// index with tag.
+func (m multiPlatform) seed(t *testing.T, baseUrl, repo, tag string) {
+	t.Helper()
+
+	pushBlob(t, baseUrl, repo, testConfig)
+	pushBlob(t, baseUrl, repo, testLayer)
+	pushBlob(t, baseUrl, repo, m.platformConfig)
+	putRepoManifest(
+		t,
+		baseUrl,
+		repo,
+		digest(testManifest()),
+		mediaTypeImageManifest,
+		testManifest(),
+	)
+	putRepoManifest(t, baseUrl, repo, digest(m.platform), mediaTypeImageManifest, m.platform)
+	putRepoManifest(t, baseUrl, repo, tag, ocispec.MediaTypeImageIndex, m.index)
+}
+
 func putManifest(t *testing.T, baseUrl, ref, mediaType string, body []byte) {
 	t.Helper()
 
-	resp, b := send(t, http.MethodPut, baseUrl+"/v2/"+testRepo+"/manifests/"+ref, mediaType, body)
+	putRepoManifest(t, baseUrl, testRepo, ref, mediaType, body)
+}
+
+func putRepoManifest(t *testing.T, baseUrl, repo, ref, mediaType string, body []byte) {
+	t.Helper()
+
+	resp, b := send(t, http.MethodPut, baseUrl+"/v2/"+repo+"/manifests/"+ref, mediaType, body)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("PUT manifest %s: status %d, body %s", ref, resp.StatusCode, b)
 	}

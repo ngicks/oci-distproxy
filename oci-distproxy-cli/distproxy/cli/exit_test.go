@@ -22,6 +22,8 @@ func TestExit(t *testing.T) {
 		{"podman exit code", cli.PodmanExit(3, nil), 3, ""},
 		{"wrapper failure", cli.PodmanExit(0, failure), 125, printed},
 		{"wrapper failure beats exit code", cli.PodmanExit(3, failure), 125, printed},
+		{"skopeo ref failed", cli.SkopeoExit(1, nil), 1, ""},
+		{"skopeo wrapper failure", cli.SkopeoExit(0, failure), 125, printed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stderr bytes.Buffer
@@ -38,6 +40,10 @@ func TestExit(t *testing.T) {
 
 	if err := cli.PodmanExit(0, nil); err != nil {
 		t.Errorf("PodmanExit(0, nil) = %v, want nil", err)
+	}
+
+	if err := cli.SkopeoExit(0, nil); err != nil {
+		t.Errorf("SkopeoExit(0, nil) = %v, want nil", err)
 	}
 
 	if !errors.Is(cli.PodmanExit(0, failure), failure) {

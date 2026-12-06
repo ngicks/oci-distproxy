@@ -43,7 +43,7 @@ func checkPodmanLocal(ctx context.Context, bin string, timeout time.Duration) er
 
 	cmd := exec.CommandContext(infoCtx, bin, "info", "--format", "{{.Host.ServiceIsRemote}}")
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	cmd.WaitDelay = podmanWaitDelay
+	cmd.WaitDelay = childWaitDelay
 
 	err := cmd.Run()
 

@@ -70,19 +70,14 @@ func checkPush(cfg Config, run PodmanPushRun) (imageRef, error) {
 		return imageRef{}, err
 	}
 
-	switch {
-	case cfg.Serve.ReadOnly:
+	if cfg.Serve.ReadOnly {
 		return imageRef{}, errors.New(
 			"serve.read_only is set: a push needs a store that takes writes",
 		)
-	case cfg.Store.Tar != "":
-		return imageRef{}, fmt.Errorf(
-			"tar store %q is read-only: a push needs a store that takes writes", cfg.Store.Tar,
-		)
-	case cfg.Store.Url != "" && !cfg.Store.UrlWrite:
-		return imageRef{}, errors.New(
-			"a url store without --url-write is read-only: set --url-write to push to it",
-		)
+	}
+
+	if err := cfg.Store.checkWritable("--url-write"); err != nil {
+		return imageRef{}, fmt.Errorf("%w: a push needs a store that takes writes", err)
 	}
 
 	image, err := parseImageRef(run.Image)

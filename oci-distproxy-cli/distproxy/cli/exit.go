@@ -53,6 +53,32 @@ func PodmanWrapperError(err error) error {
 	return &ExitCodeError{Code: PodmanWrapperFailure, Err: err}
 }
 
+// SkopeoWrapperFailure is the exit code of the skopeo commands when the
+// wrapper itself fails. It equals PodmanWrapperFailure, so both wrappers
+// report their own failures alike. Exit code 1 means that a ref failed.
+const SkopeoWrapperFailure = PodmanWrapperFailure
+
+// SkopeoExit turns the result of distproxy.SkopeoCopy into the error of the
+// skopeo copy command: nil for exit code 0, an ExitCodeError without Err for
+// any other exit code, because SkopeoCopy reported the failed refs already,
+// and an ExitCodeError with SkopeoWrapperFailure for an error of the
+// wrapper.
+func SkopeoExit(exitCode int, err error) error {
+	switch {
+	case err != nil:
+		return SkopeoWrapperError(err)
+	case exitCode != 0:
+		return &ExitCodeError{Code: exitCode}
+	default:
+		return nil
+	}
+}
+
+// SkopeoWrapperError marks err as a failure of the skopeo wrapper itself.
+func SkopeoWrapperError(err error) error {
+	return &ExitCodeError{Code: SkopeoWrapperFailure, Err: err}
+}
+
 // Exit writes err to w as "error: <err>" and returns the exit code for it:
 // the Code of an ExitCodeError, else 1. It writes nothing for an
 // ExitCodeError without Err.

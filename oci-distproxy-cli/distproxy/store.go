@@ -152,6 +152,20 @@ func (c StoreConfig) validate() (exportlayout.Layout, error) {
 	return layout, nil
 }
 
+// checkWritable refuses a store that takes no writes whatever the config
+// says: a tar store, and a url store without url write. urlWriteFlag names
+// the flag that turns url write on.
+func (c StoreConfig) checkWritable(urlWriteFlag string) error {
+	switch {
+	case c.Tar != "":
+		return fmt.Errorf("tar store %q is read-only", c.Tar)
+	case c.Url != "" && !c.UrlWrite:
+		return fmt.Errorf("a url store without %s is read-only", urlWriteFlag)
+	}
+
+	return nil
+}
+
 // validateUrlWrite refuses the options of a written url store on any other
 // store. An option that does nothing would hide a mistake in the config.
 func (c StoreConfig) validateUrlWrite() error {
