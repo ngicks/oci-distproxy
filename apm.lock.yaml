@@ -1,0 +1,1457 @@
+lockfile_version: '4'
+apm_version: 0.39.0
+manifest_targets:
+- claude
+- codex
+dependencies:
+- repo_url: ngicks/agents-package
+  name: go
+  host: github.com
+  resolved_commit: 281da1d028fbc47588e325bd9d71a2c80baadc4d
+  version: 1.0.0
+  virtual_path: bundle/go
+  is_virtual: true
+  package_type: apm_package
+  content_hash: sha256:9b9d1f49c482d98e0728fdb7ef5990f6d78a437502a7e62f8034011f9622a615
+  package_targets:
+  - claude
+  - codex
+  - opencode
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- repo_url: ngicks/agents-package
+  name: cc-workers
+  host: github.com
+  resolved_commit: 281da1d028fbc47588e325bd9d71a2c80baadc4d
+  version: 0.0.1
+  virtual_path: pkg/cc-workers
+  is_virtual: true
+  package_type: apm_package
+  deployed_files:
+  - .agents/skills/ng-command-invoker
+  - .agents/skills/ng-command-invoker/LICENSE
+  - .agents/skills/ng-command-invoker/SKILL.md
+  - .agents/skills/ng-explorer
+  - .agents/skills/ng-explorer/LICENSE
+  - .agents/skills/ng-explorer/SKILL.md
+  - .agents/skills/ng-focused-reviewer
+  - .agents/skills/ng-focused-reviewer/LICENSE
+  - .agents/skills/ng-focused-reviewer/SKILL.md
+  - .agents/skills/ng-implementer
+  - .agents/skills/ng-implementer/LICENSE
+  - .agents/skills/ng-implementer/SKILL.md
+  - .agents/skills/ng-orchestrator
+  - .agents/skills/ng-orchestrator/LICENSE
+  - .agents/skills/ng-orchestrator/SKILL.md
+  - .agents/skills/ng-reviewer
+  - .agents/skills/ng-reviewer/LICENSE
+  - .agents/skills/ng-reviewer/SKILL.md
+  - .claude/agents/ng-command-invoker.md
+  - .claude/agents/ng-explorer.md
+  - .claude/agents/ng-implementer.md
+  - .claude/agents/ng-reviewer-bugs.md
+  - .claude/agents/ng-reviewer-conventions.md
+  - .claude/agents/ng-reviewer-docs.md
+  - .claude/agents/ng-reviewer-history.md
+  - .claude/agents/ng-reviewer-tests.md
+  - .claude/agents/ng-reviewer.md
+  - .claude/agents/ng-test-runner.md
+  - .claude/skills/ng-command-invoker
+  - .claude/skills/ng-command-invoker/LICENSE
+  - .claude/skills/ng-command-invoker/SKILL.md
+  - .claude/skills/ng-explorer
+  - .claude/skills/ng-explorer/LICENSE
+  - .claude/skills/ng-explorer/SKILL.md
+  - .claude/skills/ng-focused-reviewer
+  - .claude/skills/ng-focused-reviewer/LICENSE
+  - .claude/skills/ng-focused-reviewer/SKILL.md
+  - .claude/skills/ng-implementer
+  - .claude/skills/ng-implementer/LICENSE
+  - .claude/skills/ng-implementer/SKILL.md
+  - .claude/skills/ng-orchestrator
+  - .claude/skills/ng-orchestrator/LICENSE
+  - .claude/skills/ng-orchestrator/SKILL.md
+  - .claude/skills/ng-reviewer
+  - .claude/skills/ng-reviewer/LICENSE
+  - .claude/skills/ng-reviewer/SKILL.md
+  - .codex/agents/ng-command-invoker.toml
+  - .codex/agents/ng-explorer.toml
+  - .codex/agents/ng-implementer.toml
+  - .codex/agents/ng-reviewer-bugs.toml
+  - .codex/agents/ng-reviewer-conventions.toml
+  - .codex/agents/ng-reviewer-docs.toml
+  - .codex/agents/ng-reviewer-history.toml
+  - .codex/agents/ng-reviewer-tests.toml
+  - .codex/agents/ng-reviewer.toml
+  - .codex/agents/ng-test-runner.toml
+  - .opencode/agents/ng-command-invoker.md
+  - .opencode/agents/ng-explorer.md
+  - .opencode/agents/ng-implementer.md
+  - .opencode/agents/ng-reviewer-bugs.md
+  - .opencode/agents/ng-reviewer-conventions.md
+  - .opencode/agents/ng-reviewer-docs.md
+  - .opencode/agents/ng-reviewer-history.md
+  - .opencode/agents/ng-reviewer-tests.md
+  - .opencode/agents/ng-reviewer.md
+  - .opencode/agents/ng-test-runner.md
+  deployed_file_hashes:
+    .agents/skills/ng-command-invoker/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .agents/skills/ng-command-invoker/SKILL.md: sha256:f4048af82a2d5836b9ac77dbcdfd010ced96708476972c122fb55d18f6e16942
+    .agents/skills/ng-explorer/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .agents/skills/ng-explorer/SKILL.md: sha256:c9c1de9dbee6bfc8a3111bdffd456357c642434ef32a2276e085098eefdbf93e
+    .agents/skills/ng-focused-reviewer/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .agents/skills/ng-focused-reviewer/SKILL.md: sha256:22b0dea3931b07bfd95e1b94732ace054668e03547c57714fb8e423ec9290f0c
+    .agents/skills/ng-implementer/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .agents/skills/ng-implementer/SKILL.md: sha256:375098b1382e3a2ee81cc44a651b9bba74fea555616fe160e178248dc3ecfa94
+    .agents/skills/ng-orchestrator/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .agents/skills/ng-orchestrator/SKILL.md: sha256:862cceb146bb26c0ff9cc9d369dd19c7f41427f55d326abc4ce5f1fdbfc9aad0
+    .agents/skills/ng-reviewer/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .agents/skills/ng-reviewer/SKILL.md: sha256:c2c813783b318c988af325dd1960bfa7ff0af532d25ad4378efa9220d3ed9e11
+    .claude/agents/ng-command-invoker.md: sha256:2ebc19b040196a2bdcc1e7185897acf83e4392c3ec02747b72de32030d8185d8
+    .claude/agents/ng-explorer.md: sha256:29095f6a95997443a7e0958045272966ee81b3b5c76252a66e2ac8178599f42c
+    .claude/agents/ng-implementer.md: sha256:edbd390d6b95052dce0d7ce8b9065bf275a08d77fa3f97dad8f8225861b03438
+    .claude/agents/ng-reviewer-bugs.md: sha256:1cb824935d9e7b61a4e03f0a452bffff095bc2c91a34953cb2b7931fa806fa76
+    .claude/agents/ng-reviewer-conventions.md: sha256:2e066159357b5cec9d61d93dccf4a52fb4865e9d570539e029906a10c0fadc8f
+    .claude/agents/ng-reviewer-docs.md: sha256:acf00b2a5f703851c0f9ca1f61fb32aae1ca6ee92150f74a5c8f36f606a9c4c4
+    .claude/agents/ng-reviewer-history.md: sha256:734811732cf0f522d260ece778ef81c253c1c47e09752d2de39663311c55c134
+    .claude/agents/ng-reviewer-tests.md: sha256:1bf1141531d8828f029370a74a8394b65df3bb580c68a3ea4ff5911479d63dd0
+    .claude/agents/ng-reviewer.md: sha256:bc508eaeca1dca36271dc8a6f2d5e07f503f47b6abbc8dabe28e85092d4c7aee
+    .claude/agents/ng-test-runner.md: sha256:2b6b1188560b9749dd3910fd4fe3479398ceac59ee5d993f71a2a070167e250c
+    .claude/skills/ng-command-invoker/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .claude/skills/ng-command-invoker/SKILL.md: sha256:f4048af82a2d5836b9ac77dbcdfd010ced96708476972c122fb55d18f6e16942
+    .claude/skills/ng-explorer/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .claude/skills/ng-explorer/SKILL.md: sha256:c9c1de9dbee6bfc8a3111bdffd456357c642434ef32a2276e085098eefdbf93e
+    .claude/skills/ng-focused-reviewer/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .claude/skills/ng-focused-reviewer/SKILL.md: sha256:22b0dea3931b07bfd95e1b94732ace054668e03547c57714fb8e423ec9290f0c
+    .claude/skills/ng-implementer/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .claude/skills/ng-implementer/SKILL.md: sha256:375098b1382e3a2ee81cc44a651b9bba74fea555616fe160e178248dc3ecfa94
+    .claude/skills/ng-orchestrator/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .claude/skills/ng-orchestrator/SKILL.md: sha256:862cceb146bb26c0ff9cc9d369dd19c7f41427f55d326abc4ce5f1fdbfc9aad0
+    .claude/skills/ng-reviewer/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .claude/skills/ng-reviewer/SKILL.md: sha256:c2c813783b318c988af325dd1960bfa7ff0af532d25ad4378efa9220d3ed9e11
+    .codex/agents/ng-command-invoker.toml: sha256:77ac2f3916e66e74167b0043a4ec75b12dfee380b4750c24bead10076e71775f
+    .codex/agents/ng-explorer.toml: sha256:fe146ed5d3ec320bd45e7c8c2171c1478fb01d08243789810b2fabb328418952
+    .codex/agents/ng-implementer.toml: sha256:f4c72b5cd8b5b1d1c804931f39fffef2a0224db9db98082b24c9f274f82e7288
+    .codex/agents/ng-reviewer-bugs.toml: sha256:3dbbca28fe3bcbb5bd9c562f17a278ddac6ff25230898690563917866980f32c
+    .codex/agents/ng-reviewer-conventions.toml: sha256:47c4ba03117b366f1e9d9d368b6baf77b5b5277fdb0e79d87b82b03ce4a7540b
+    .codex/agents/ng-reviewer-docs.toml: sha256:de4efed284b7b0e40461e0f451c07ee72c045b1488e80bbc1c3d019f57708ad3
+    .codex/agents/ng-reviewer-history.toml: sha256:568cc1f8b7a49316e8f89c988ed8a27dda5429d420a3eb74424bc43bbc843df3
+    .codex/agents/ng-reviewer-tests.toml: sha256:6d3cc133c13215b971bfeb390665465e347e87ff9bc0688627bb83b768022d80
+    .codex/agents/ng-reviewer.toml: sha256:7cc402ef023fc3c8a19af765868fa09fb5a57f6310a77812fb03749a13712944
+    .codex/agents/ng-test-runner.toml: sha256:e6371dd107dbeb2a7367752793283832a304f89ece82069b457af2a0c005f366
+    .opencode/agents/ng-command-invoker.md: sha256:2ebc19b040196a2bdcc1e7185897acf83e4392c3ec02747b72de32030d8185d8
+    .opencode/agents/ng-explorer.md: sha256:29095f6a95997443a7e0958045272966ee81b3b5c76252a66e2ac8178599f42c
+    .opencode/agents/ng-implementer.md: sha256:edbd390d6b95052dce0d7ce8b9065bf275a08d77fa3f97dad8f8225861b03438
+    .opencode/agents/ng-reviewer-bugs.md: sha256:1cb824935d9e7b61a4e03f0a452bffff095bc2c91a34953cb2b7931fa806fa76
+    .opencode/agents/ng-reviewer-conventions.md: sha256:2e066159357b5cec9d61d93dccf4a52fb4865e9d570539e029906a10c0fadc8f
+    .opencode/agents/ng-reviewer-docs.md: sha256:acf00b2a5f703851c0f9ca1f61fb32aae1ca6ee92150f74a5c8f36f606a9c4c4
+    .opencode/agents/ng-reviewer-history.md: sha256:734811732cf0f522d260ece778ef81c253c1c47e09752d2de39663311c55c134
+    .opencode/agents/ng-reviewer-tests.md: sha256:1bf1141531d8828f029370a74a8394b65df3bb580c68a3ea4ff5911479d63dd0
+    .opencode/agents/ng-reviewer.md: sha256:bc508eaeca1dca36271dc8a6f2d5e07f503f47b6abbc8dabe28e85092d4c7aee
+    .opencode/agents/ng-test-runner.md: sha256:2b6b1188560b9749dd3910fd4fe3479398ceac59ee5d993f71a2a070167e250c
+  content_hash: sha256:255bd2e3fcb2a4a4323be71c6cc70de4d360b360b382cd08a83370d701f0eff6
+  declared_license: MIT
+  carried_licenses:
+  - path: .apm/skills/ng-command-invoker/LICENSE
+    source: LICENSE
+    hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+  - path: .apm/skills/ng-explorer/LICENSE
+    source: LICENSE
+    hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+  - path: .apm/skills/ng-focused-reviewer/LICENSE
+    source: LICENSE
+    hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+  - path: .apm/skills/ng-implementer/LICENSE
+    source: LICENSE
+    hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+  - path: .apm/skills/ng-orchestrator/LICENSE
+    source: LICENSE
+    hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+  - path: .apm/skills/ng-reviewer/LICENSE
+    source: LICENSE
+    hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- repo_url: ngicks/agents-package
+  name: agents-package-ngicks.go.basics
+  host: github.com
+  resolved_commit: 281da1d028fbc47588e325bd9d71a2c80baadc4d
+  version: 1.0.0
+  virtual_path: vpkg/instructions/ngicks.go.basics.instructions.md
+  is_virtual: true
+  depth: 2
+  resolved_by: ngicks/agents-package
+  content_hash: sha256:082fdbe50e92fb0aa7cb1f950a0b0eb26a9454f315e0da0bdfbc938a344c455d
+  target_subset:
+  - codex
+- repo_url: ngicks/agents-package
+  name: agents-package-ngicks.go.design-preference
+  host: github.com
+  resolved_commit: 281da1d028fbc47588e325bd9d71a2c80baadc4d
+  version: 1.0.0
+  virtual_path: vpkg/instructions/ngicks.go.design-preference.instructions.md
+  is_virtual: true
+  depth: 2
+  resolved_by: ngicks/agents-package
+  content_hash: sha256:bacc53a19b4d58fdab419f2545e717252400a8748ca56f8e9dcae5727af805c7
+  target_subset:
+  - codex
+- repo_url: ngicks/agents-package
+  name: go-check-outdated-patterns
+  host: github.com
+  resolved_commit: 281da1d028fbc47588e325bd9d71a2c80baadc4d
+  version: unknown
+  virtual_path: vpkg/skills/go-check-outdated-patterns
+  is_virtual: true
+  depth: 2
+  resolved_by: ngicks/agents-package
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/go-check-outdated-patterns
+  - .agents/skills/go-check-outdated-patterns/LICENSE
+  - .agents/skills/go-check-outdated-patterns/SKILL.md
+  - .claude/skills/go-check-outdated-patterns
+  - .claude/skills/go-check-outdated-patterns/LICENSE
+  - .claude/skills/go-check-outdated-patterns/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/go-check-outdated-patterns/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .agents/skills/go-check-outdated-patterns/SKILL.md: sha256:feb7e9f5ec55b6088a8f0d7491c258a721722c6703e6bb383440d90df1f5efd1
+    .claude/skills/go-check-outdated-patterns/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .claude/skills/go-check-outdated-patterns/SKILL.md: sha256:feb7e9f5ec55b6088a8f0d7491c258a721722c6703e6bb383440d90df1f5efd1
+  content_hash: sha256:2e9a3ffad7ed433b71a950d03e30ce9f44a65bd75fb657aa64fac5242f3e5773
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- repo_url: ngicks/agents-package
+  name: go-edit-cobra
+  host: github.com
+  resolved_commit: 281da1d028fbc47588e325bd9d71a2c80baadc4d
+  version: unknown
+  virtual_path: vpkg/skills/go-edit-cobra
+  is_virtual: true
+  depth: 2
+  resolved_by: ngicks/agents-package
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/go-edit-cobra
+  - .agents/skills/go-edit-cobra/LICENSE
+  - .agents/skills/go-edit-cobra/SKILL.md
+  - .agents/skills/go-edit-cobra/copy_helper.sh
+  - .agents/skills/go-edit-cobra/helpers/internal/cmdsignals/notify.go
+  - .agents/skills/go-edit-cobra/helpers/internal/cmdsignals/notify_test.go
+  - .agents/skills/go-edit-cobra/helpers/internal/cmdsignals/notify_unix_test.go
+  - .agents/skills/go-edit-cobra/helpers/internal/cmdsignals/signals.go
+  - .agents/skills/go-edit-cobra/helpers/internal/libver/libver.go
+  - .agents/skills/go-edit-cobra/helpers/internal/loggerfactory/loggerfactory.go
+  - .agents/skills/go-edit-cobra/helpers/internal/loggerfactory/loggerfactory_test.go
+  - .agents/skills/go-edit-cobra/helpers/internal/userdir/userdir.go
+  - .agents/skills/go-edit-cobra/helpers/internal/userdir/userdir_test.go
+  - .agents/skills/go-edit-cobra/helpers/internal/versioninfo/versioninfo.go
+  - .agents/skills/go-edit-cobra/helpers/internal/versioninfo/versioninfo_test.go
+  - .agents/skills/go-edit-cobra/reference/command-templates.md
+  - .agents/skills/go-edit-cobra/reference/config-source.md
+  - .agents/skills/go-edit-cobra/reference/configuration.md
+  - .agents/skills/go-edit-cobra/reference/layout-and-naming.md
+  - .agents/skills/go-edit-cobra/reference/user-dirs.md
+  - .agents/skills/go-edit-cobra/reference/versioning.md
+  - .agents/skills/go-edit-cobra/reference/workflows.md
+  - .claude/skills/go-edit-cobra
+  - .claude/skills/go-edit-cobra/LICENSE
+  - .claude/skills/go-edit-cobra/SKILL.md
+  - .claude/skills/go-edit-cobra/copy_helper.sh
+  - .claude/skills/go-edit-cobra/helpers/internal/cmdsignals/notify.go
+  - .claude/skills/go-edit-cobra/helpers/internal/cmdsignals/notify_test.go
+  - .claude/skills/go-edit-cobra/helpers/internal/cmdsignals/notify_unix_test.go
+  - .claude/skills/go-edit-cobra/helpers/internal/cmdsignals/signals.go
+  - .claude/skills/go-edit-cobra/helpers/internal/libver/libver.go
+  - .claude/skills/go-edit-cobra/helpers/internal/loggerfactory/loggerfactory.go
+  - .claude/skills/go-edit-cobra/helpers/internal/loggerfactory/loggerfactory_test.go
+  - .claude/skills/go-edit-cobra/helpers/internal/userdir/userdir.go
+  - .claude/skills/go-edit-cobra/helpers/internal/userdir/userdir_test.go
+  - .claude/skills/go-edit-cobra/helpers/internal/versioninfo/versioninfo.go
+  - .claude/skills/go-edit-cobra/helpers/internal/versioninfo/versioninfo_test.go
+  - .claude/skills/go-edit-cobra/reference/command-templates.md
+  - .claude/skills/go-edit-cobra/reference/config-source.md
+  - .claude/skills/go-edit-cobra/reference/configuration.md
+  - .claude/skills/go-edit-cobra/reference/layout-and-naming.md
+  - .claude/skills/go-edit-cobra/reference/user-dirs.md
+  - .claude/skills/go-edit-cobra/reference/versioning.md
+  - .claude/skills/go-edit-cobra/reference/workflows.md
+  deployed_file_hashes:
+    .agents/skills/go-edit-cobra/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .agents/skills/go-edit-cobra/SKILL.md: sha256:5cebfd13ee8a235d2aabdc9656ac58097b195c68008f1daadc8c44debc3c61c8
+    .agents/skills/go-edit-cobra/copy_helper.sh: sha256:c7454e49b9e3ea66fa61e9f3e11339d0e82889f1598f8bd937fa7aa392ad6735
+    .agents/skills/go-edit-cobra/helpers/internal/cmdsignals/notify.go: sha256:fd8a5407bab6d0ec9c238a2c0302bdb6752255cb775f83cdeca5c47c651dd712
+    .agents/skills/go-edit-cobra/helpers/internal/cmdsignals/notify_test.go: sha256:26b8dc273c79d6d69d19c6665de94aea4ad2a6471b7b15ec374e24eee2eb3509
+    .agents/skills/go-edit-cobra/helpers/internal/cmdsignals/notify_unix_test.go: sha256:761c705310f0ab66b77d997c31f647c3b056e7238f02bb237c4b0437791bdd3c
+    .agents/skills/go-edit-cobra/helpers/internal/cmdsignals/signals.go: sha256:3c0532a5cbbc84332d4bf9ca983a57a3241bb8e4b1f9c3e17ec49e312d62491f
+    .agents/skills/go-edit-cobra/helpers/internal/libver/libver.go: sha256:d2b05b0665e3f934d220aa5faa97fb4bd56015464b9bd3587a7e9833a3930704
+    .agents/skills/go-edit-cobra/helpers/internal/loggerfactory/loggerfactory.go: sha256:3c2f96965b17431d4571ee3be2bf4a5989a3d64e0af7490d24a8a827610af9c1
+    .agents/skills/go-edit-cobra/helpers/internal/loggerfactory/loggerfactory_test.go: sha256:ab86fcf79ac087242031c4e5cc34cec9f94ef953dc91910af02c5f559a1cece9
+    .agents/skills/go-edit-cobra/helpers/internal/userdir/userdir.go: sha256:48882fb5524b719707cea5a12a8b5597e4653fcaabfe08399c38bb0d287c5b8b
+    .agents/skills/go-edit-cobra/helpers/internal/userdir/userdir_test.go: sha256:e9038bda383da9d00fd9d95a3b78a067cc160663d1547df7e3cf450b52e39d80
+    .agents/skills/go-edit-cobra/helpers/internal/versioninfo/versioninfo.go: sha256:868466c7405790ded473d8176ee6d9661387decf1ef66a5d1cea35acd8ac4aab
+    .agents/skills/go-edit-cobra/helpers/internal/versioninfo/versioninfo_test.go: sha256:13a97e51882aba0594fc7e0d9702af6c1c1041565fc9e0205777d53924b4546e
+    .agents/skills/go-edit-cobra/reference/command-templates.md: sha256:a960d4e9ce3b155bf0e42950bfa758422494051801b5da89f19681e94b1599cc
+    .agents/skills/go-edit-cobra/reference/config-source.md: sha256:710878746d149e23d457d15dc2bcc811f1d86b1a04280482e0f94707c865dcca
+    .agents/skills/go-edit-cobra/reference/configuration.md: sha256:10f468c03a3b9b32c07e4b64736f580c1afe691e495eb068a8c47464d0ff78d5
+    .agents/skills/go-edit-cobra/reference/layout-and-naming.md: sha256:1203f20bb6cd773ea523f83784e5d6d05463cf8324f5adbdfa7babafef8c1edc
+    .agents/skills/go-edit-cobra/reference/user-dirs.md: sha256:5859a550e0c517d4863e662120681ef363047545a137eb17e229a014209e8ef4
+    .agents/skills/go-edit-cobra/reference/versioning.md: sha256:4133c288ba645b35dc0c3e3c097cdce46a82915ff0de1c2d5ce81d5f7d8aa6ca
+    .agents/skills/go-edit-cobra/reference/workflows.md: sha256:287dc464f1beb202683dfea571db851a0d0a61bcded6e0b7ba112775ce9e8643
+    .claude/skills/go-edit-cobra/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .claude/skills/go-edit-cobra/SKILL.md: sha256:5cebfd13ee8a235d2aabdc9656ac58097b195c68008f1daadc8c44debc3c61c8
+    .claude/skills/go-edit-cobra/copy_helper.sh: sha256:c7454e49b9e3ea66fa61e9f3e11339d0e82889f1598f8bd937fa7aa392ad6735
+    .claude/skills/go-edit-cobra/helpers/internal/cmdsignals/notify.go: sha256:fd8a5407bab6d0ec9c238a2c0302bdb6752255cb775f83cdeca5c47c651dd712
+    .claude/skills/go-edit-cobra/helpers/internal/cmdsignals/notify_test.go: sha256:26b8dc273c79d6d69d19c6665de94aea4ad2a6471b7b15ec374e24eee2eb3509
+    .claude/skills/go-edit-cobra/helpers/internal/cmdsignals/notify_unix_test.go: sha256:761c705310f0ab66b77d997c31f647c3b056e7238f02bb237c4b0437791bdd3c
+    .claude/skills/go-edit-cobra/helpers/internal/cmdsignals/signals.go: sha256:3c0532a5cbbc84332d4bf9ca983a57a3241bb8e4b1f9c3e17ec49e312d62491f
+    .claude/skills/go-edit-cobra/helpers/internal/libver/libver.go: sha256:d2b05b0665e3f934d220aa5faa97fb4bd56015464b9bd3587a7e9833a3930704
+    .claude/skills/go-edit-cobra/helpers/internal/loggerfactory/loggerfactory.go: sha256:3c2f96965b17431d4571ee3be2bf4a5989a3d64e0af7490d24a8a827610af9c1
+    .claude/skills/go-edit-cobra/helpers/internal/loggerfactory/loggerfactory_test.go: sha256:ab86fcf79ac087242031c4e5cc34cec9f94ef953dc91910af02c5f559a1cece9
+    .claude/skills/go-edit-cobra/helpers/internal/userdir/userdir.go: sha256:48882fb5524b719707cea5a12a8b5597e4653fcaabfe08399c38bb0d287c5b8b
+    .claude/skills/go-edit-cobra/helpers/internal/userdir/userdir_test.go: sha256:e9038bda383da9d00fd9d95a3b78a067cc160663d1547df7e3cf450b52e39d80
+    .claude/skills/go-edit-cobra/helpers/internal/versioninfo/versioninfo.go: sha256:868466c7405790ded473d8176ee6d9661387decf1ef66a5d1cea35acd8ac4aab
+    .claude/skills/go-edit-cobra/helpers/internal/versioninfo/versioninfo_test.go: sha256:13a97e51882aba0594fc7e0d9702af6c1c1041565fc9e0205777d53924b4546e
+    .claude/skills/go-edit-cobra/reference/command-templates.md: sha256:a960d4e9ce3b155bf0e42950bfa758422494051801b5da89f19681e94b1599cc
+    .claude/skills/go-edit-cobra/reference/config-source.md: sha256:710878746d149e23d457d15dc2bcc811f1d86b1a04280482e0f94707c865dcca
+    .claude/skills/go-edit-cobra/reference/configuration.md: sha256:10f468c03a3b9b32c07e4b64736f580c1afe691e495eb068a8c47464d0ff78d5
+    .claude/skills/go-edit-cobra/reference/layout-and-naming.md: sha256:1203f20bb6cd773ea523f83784e5d6d05463cf8324f5adbdfa7babafef8c1edc
+    .claude/skills/go-edit-cobra/reference/user-dirs.md: sha256:5859a550e0c517d4863e662120681ef363047545a137eb17e229a014209e8ef4
+    .claude/skills/go-edit-cobra/reference/versioning.md: sha256:4133c288ba645b35dc0c3e3c097cdce46a82915ff0de1c2d5ce81d5f7d8aa6ca
+    .claude/skills/go-edit-cobra/reference/workflows.md: sha256:287dc464f1beb202683dfea571db851a0d0a61bcded6e0b7ba112775ce9e8643
+  content_hash: sha256:b8e1785d36c7382fab4f6b52b9382529eb7032532612f949ecc25ba7b4b3440d
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- repo_url: ngicks/agents-package
+  name: go-review-checklist
+  host: github.com
+  resolved_commit: 281da1d028fbc47588e325bd9d71a2c80baadc4d
+  version: unknown
+  virtual_path: vpkg/skills/go-review-checklist
+  is_virtual: true
+  depth: 2
+  resolved_by: ngicks/agents-package
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/go-review-checklist
+  - .agents/skills/go-review-checklist/LICENSE
+  - .agents/skills/go-review-checklist/SKILL.md
+  - .claude/skills/go-review-checklist
+  - .claude/skills/go-review-checklist/LICENSE
+  - .claude/skills/go-review-checklist/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/go-review-checklist/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .agents/skills/go-review-checklist/SKILL.md: sha256:f24bfd70bd3c268a41cb40eae2430e606c3bacf80248eef88425d8a33f24e90f
+    .claude/skills/go-review-checklist/LICENSE: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+    .claude/skills/go-review-checklist/SKILL.md: sha256:f24bfd70bd3c268a41cb40eae2430e606c3bacf80248eef88425d8a33f24e90f
+  content_hash: sha256:1a3266ddeb182fd84adbe4efc9eb76781a7cd1c2fd9102402a21dec9c98542e4
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+deployments:
+- kind: project-relative
+  target: claude
+  value: .claude/agents/ng-command-invoker.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:2ebc19b040196a2bdcc1e7185897acf83e4392c3ec02747b72de32030d8185d8
+- kind: project-relative
+  target: claude
+  value: .claude/agents/ng-explorer.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:29095f6a95997443a7e0958045272966ee81b3b5c76252a66e2ac8178599f42c
+- kind: project-relative
+  target: claude
+  value: .claude/agents/ng-implementer.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:edbd390d6b95052dce0d7ce8b9065bf275a08d77fa3f97dad8f8225861b03438
+- kind: project-relative
+  target: claude
+  value: .claude/agents/ng-reviewer-bugs.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:1cb824935d9e7b61a4e03f0a452bffff095bc2c91a34953cb2b7931fa806fa76
+- kind: project-relative
+  target: claude
+  value: .claude/agents/ng-reviewer-conventions.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:2e066159357b5cec9d61d93dccf4a52fb4865e9d570539e029906a10c0fadc8f
+- kind: project-relative
+  target: claude
+  value: .claude/agents/ng-reviewer-docs.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:acf00b2a5f703851c0f9ca1f61fb32aae1ca6ee92150f74a5c8f36f606a9c4c4
+- kind: project-relative
+  target: claude
+  value: .claude/agents/ng-reviewer-history.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:734811732cf0f522d260ece778ef81c253c1c47e09752d2de39663311c55c134
+- kind: project-relative
+  target: claude
+  value: .claude/agents/ng-reviewer-tests.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:1bf1141531d8828f029370a74a8394b65df3bb580c68a3ea4ff5911479d63dd0
+- kind: project-relative
+  target: claude
+  value: .claude/agents/ng-reviewer.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:bc508eaeca1dca36271dc8a6f2d5e07f503f47b6abbc8dabe28e85092d4c7aee
+- kind: project-relative
+  target: claude
+  value: .claude/agents/ng-test-runner.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:2b6b1188560b9749dd3910fd4fe3479398ceac59ee5d993f71a2a070167e250c
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-check-outdated-patterns
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-check-outdated-patterns
+  active_owner: ngicks/agents-package/vpkg/skills/go-check-outdated-patterns
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-check-outdated-patterns/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-check-outdated-patterns
+  active_owner: ngicks/agents-package/vpkg/skills/go-check-outdated-patterns
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-check-outdated-patterns/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-check-outdated-patterns
+  active_owner: ngicks/agents-package/vpkg/skills/go-check-outdated-patterns
+  content_hash: sha256:feb7e9f5ec55b6088a8f0d7491c258a721722c6703e6bb383440d90df1f5efd1
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:5cebfd13ee8a235d2aabdc9656ac58097b195c68008f1daadc8c44debc3c61c8
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/copy_helper.sh
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:c7454e49b9e3ea66fa61e9f3e11339d0e82889f1598f8bd937fa7aa392ad6735
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/helpers/internal/cmdsignals/notify.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:fd8a5407bab6d0ec9c238a2c0302bdb6752255cb775f83cdeca5c47c651dd712
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/helpers/internal/cmdsignals/notify_test.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:26b8dc273c79d6d69d19c6665de94aea4ad2a6471b7b15ec374e24eee2eb3509
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/helpers/internal/cmdsignals/notify_unix_test.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:761c705310f0ab66b77d997c31f647c3b056e7238f02bb237c4b0437791bdd3c
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/helpers/internal/cmdsignals/signals.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:3c0532a5cbbc84332d4bf9ca983a57a3241bb8e4b1f9c3e17ec49e312d62491f
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/helpers/internal/libver/libver.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:d2b05b0665e3f934d220aa5faa97fb4bd56015464b9bd3587a7e9833a3930704
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/helpers/internal/loggerfactory/loggerfactory.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:3c2f96965b17431d4571ee3be2bf4a5989a3d64e0af7490d24a8a827610af9c1
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/helpers/internal/loggerfactory/loggerfactory_test.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:ab86fcf79ac087242031c4e5cc34cec9f94ef953dc91910af02c5f559a1cece9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/helpers/internal/userdir/userdir.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:48882fb5524b719707cea5a12a8b5597e4653fcaabfe08399c38bb0d287c5b8b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/helpers/internal/userdir/userdir_test.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:e9038bda383da9d00fd9d95a3b78a067cc160663d1547df7e3cf450b52e39d80
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/helpers/internal/versioninfo/versioninfo.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:868466c7405790ded473d8176ee6d9661387decf1ef66a5d1cea35acd8ac4aab
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/helpers/internal/versioninfo/versioninfo_test.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:13a97e51882aba0594fc7e0d9702af6c1c1041565fc9e0205777d53924b4546e
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/reference/command-templates.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:a960d4e9ce3b155bf0e42950bfa758422494051801b5da89f19681e94b1599cc
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/reference/config-source.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:710878746d149e23d457d15dc2bcc811f1d86b1a04280482e0f94707c865dcca
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/reference/configuration.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:10f468c03a3b9b32c07e4b64736f580c1afe691e495eb068a8c47464d0ff78d5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/reference/layout-and-naming.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:1203f20bb6cd773ea523f83784e5d6d05463cf8324f5adbdfa7babafef8c1edc
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/reference/user-dirs.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:5859a550e0c517d4863e662120681ef363047545a137eb17e229a014209e8ef4
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/reference/versioning.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:4133c288ba645b35dc0c3e3c097cdce46a82915ff0de1c2d5ce81d5f7d8aa6ca
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-edit-cobra/reference/workflows.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:287dc464f1beb202683dfea571db851a0d0a61bcded6e0b7ba112775ce9e8643
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-review-checklist
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-review-checklist
+  active_owner: ngicks/agents-package/vpkg/skills/go-review-checklist
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-review-checklist/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-review-checklist
+  active_owner: ngicks/agents-package/vpkg/skills/go-review-checklist
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/go-review-checklist/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-review-checklist
+  active_owner: ngicks/agents-package/vpkg/skills/go-review-checklist
+  content_hash: sha256:f24bfd70bd3c268a41cb40eae2430e606c3bacf80248eef88425d8a33f24e90f
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-command-invoker
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-command-invoker/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-command-invoker/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:f4048af82a2d5836b9ac77dbcdfd010ced96708476972c122fb55d18f6e16942
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-explorer
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-explorer/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-explorer/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:c9c1de9dbee6bfc8a3111bdffd456357c642434ef32a2276e085098eefdbf93e
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-focused-reviewer
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-focused-reviewer/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-focused-reviewer/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:22b0dea3931b07bfd95e1b94732ace054668e03547c57714fb8e423ec9290f0c
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-implementer
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-implementer/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-implementer/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:375098b1382e3a2ee81cc44a651b9bba74fea555616fe160e178248dc3ecfa94
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-orchestrator
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-orchestrator/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-orchestrator/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:862cceb146bb26c0ff9cc9d369dd19c7f41427f55d326abc4ce5f1fdbfc9aad0
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-reviewer
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-reviewer/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ng-reviewer/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:c2c813783b318c988af325dd1960bfa7ff0af532d25ad4378efa9220d3ed9e11
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-check-outdated-patterns
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-check-outdated-patterns
+  active_owner: ngicks/agents-package/vpkg/skills/go-check-outdated-patterns
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-check-outdated-patterns/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-check-outdated-patterns
+  active_owner: ngicks/agents-package/vpkg/skills/go-check-outdated-patterns
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-check-outdated-patterns/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-check-outdated-patterns
+  active_owner: ngicks/agents-package/vpkg/skills/go-check-outdated-patterns
+  content_hash: sha256:feb7e9f5ec55b6088a8f0d7491c258a721722c6703e6bb383440d90df1f5efd1
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:5cebfd13ee8a235d2aabdc9656ac58097b195c68008f1daadc8c44debc3c61c8
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/copy_helper.sh
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:c7454e49b9e3ea66fa61e9f3e11339d0e82889f1598f8bd937fa7aa392ad6735
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/helpers/internal/cmdsignals/notify.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:fd8a5407bab6d0ec9c238a2c0302bdb6752255cb775f83cdeca5c47c651dd712
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/helpers/internal/cmdsignals/notify_test.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:26b8dc273c79d6d69d19c6665de94aea4ad2a6471b7b15ec374e24eee2eb3509
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/helpers/internal/cmdsignals/notify_unix_test.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:761c705310f0ab66b77d997c31f647c3b056e7238f02bb237c4b0437791bdd3c
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/helpers/internal/cmdsignals/signals.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:3c0532a5cbbc84332d4bf9ca983a57a3241bb8e4b1f9c3e17ec49e312d62491f
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/helpers/internal/libver/libver.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:d2b05b0665e3f934d220aa5faa97fb4bd56015464b9bd3587a7e9833a3930704
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/helpers/internal/loggerfactory/loggerfactory.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:3c2f96965b17431d4571ee3be2bf4a5989a3d64e0af7490d24a8a827610af9c1
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/helpers/internal/loggerfactory/loggerfactory_test.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:ab86fcf79ac087242031c4e5cc34cec9f94ef953dc91910af02c5f559a1cece9
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/helpers/internal/userdir/userdir.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:48882fb5524b719707cea5a12a8b5597e4653fcaabfe08399c38bb0d287c5b8b
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/helpers/internal/userdir/userdir_test.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:e9038bda383da9d00fd9d95a3b78a067cc160663d1547df7e3cf450b52e39d80
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/helpers/internal/versioninfo/versioninfo.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:868466c7405790ded473d8176ee6d9661387decf1ef66a5d1cea35acd8ac4aab
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/helpers/internal/versioninfo/versioninfo_test.go
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:13a97e51882aba0594fc7e0d9702af6c1c1041565fc9e0205777d53924b4546e
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/reference/command-templates.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:a960d4e9ce3b155bf0e42950bfa758422494051801b5da89f19681e94b1599cc
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/reference/config-source.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:710878746d149e23d457d15dc2bcc811f1d86b1a04280482e0f94707c865dcca
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/reference/configuration.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:10f468c03a3b9b32c07e4b64736f580c1afe691e495eb068a8c47464d0ff78d5
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/reference/layout-and-naming.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:1203f20bb6cd773ea523f83784e5d6d05463cf8324f5adbdfa7babafef8c1edc
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/reference/user-dirs.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:5859a550e0c517d4863e662120681ef363047545a137eb17e229a014209e8ef4
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/reference/versioning.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:4133c288ba645b35dc0c3e3c097cdce46a82915ff0de1c2d5ce81d5f7d8aa6ca
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-edit-cobra/reference/workflows.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-edit-cobra
+  active_owner: ngicks/agents-package/vpkg/skills/go-edit-cobra
+  content_hash: sha256:287dc464f1beb202683dfea571db851a0d0a61bcded6e0b7ba112775ce9e8643
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-review-checklist
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-review-checklist
+  active_owner: ngicks/agents-package/vpkg/skills/go-review-checklist
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-review-checklist/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-review-checklist
+  active_owner: ngicks/agents-package/vpkg/skills/go-review-checklist
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: codex
+  value: .agents/skills/go-review-checklist/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/vpkg/skills/go-review-checklist
+  active_owner: ngicks/agents-package/vpkg/skills/go-review-checklist
+  content_hash: sha256:f24bfd70bd3c268a41cb40eae2430e606c3bacf80248eef88425d8a33f24e90f
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-command-invoker
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-command-invoker/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-command-invoker/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:f4048af82a2d5836b9ac77dbcdfd010ced96708476972c122fb55d18f6e16942
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-explorer
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-explorer/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-explorer/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:c9c1de9dbee6bfc8a3111bdffd456357c642434ef32a2276e085098eefdbf93e
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-focused-reviewer
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-focused-reviewer/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-focused-reviewer/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:22b0dea3931b07bfd95e1b94732ace054668e03547c57714fb8e423ec9290f0c
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-implementer
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-implementer/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-implementer/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:375098b1382e3a2ee81cc44a651b9bba74fea555616fe160e178248dc3ecfa94
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-orchestrator
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-orchestrator/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-orchestrator/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:862cceb146bb26c0ff9cc9d369dd19c7f41427f55d326abc4ce5f1fdbfc9aad0
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-reviewer
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-reviewer/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:43b748a7ffd6f89808c4d672d8139926a67586756134d9b0d0aee2e9f8d97ca3
+- kind: project-relative
+  target: codex
+  value: .agents/skills/ng-reviewer/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:c2c813783b318c988af325dd1960bfa7ff0af532d25ad4378efa9220d3ed9e11
+- kind: project-relative
+  target: codex
+  value: .codex/agents/ng-command-invoker.toml
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:77ac2f3916e66e74167b0043a4ec75b12dfee380b4750c24bead10076e71775f
+- kind: project-relative
+  target: codex
+  value: .codex/agents/ng-explorer.toml
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:fe146ed5d3ec320bd45e7c8c2171c1478fb01d08243789810b2fabb328418952
+- kind: project-relative
+  target: codex
+  value: .codex/agents/ng-implementer.toml
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:f4c72b5cd8b5b1d1c804931f39fffef2a0224db9db98082b24c9f274f82e7288
+- kind: project-relative
+  target: codex
+  value: .codex/agents/ng-reviewer-bugs.toml
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:3dbbca28fe3bcbb5bd9c562f17a278ddac6ff25230898690563917866980f32c
+- kind: project-relative
+  target: codex
+  value: .codex/agents/ng-reviewer-conventions.toml
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:47c4ba03117b366f1e9d9d368b6baf77b5b5277fdb0e79d87b82b03ce4a7540b
+- kind: project-relative
+  target: codex
+  value: .codex/agents/ng-reviewer-docs.toml
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:de4efed284b7b0e40461e0f451c07ee72c045b1488e80bbc1c3d019f57708ad3
+- kind: project-relative
+  target: codex
+  value: .codex/agents/ng-reviewer-history.toml
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:568cc1f8b7a49316e8f89c988ed8a27dda5429d420a3eb74424bc43bbc843df3
+- kind: project-relative
+  target: codex
+  value: .codex/agents/ng-reviewer-tests.toml
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:6d3cc133c13215b971bfeb390665465e347e87ff9bc0688627bb83b768022d80
+- kind: project-relative
+  target: codex
+  value: .codex/agents/ng-reviewer.toml
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:7cc402ef023fc3c8a19af765868fa09fb5a57f6310a77812fb03749a13712944
+- kind: project-relative
+  target: codex
+  value: .codex/agents/ng-test-runner.toml
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:e6371dd107dbeb2a7367752793283832a304f89ece82069b457af2a0c005f366
+- kind: project-relative
+  target: opencode
+  value: .opencode/agents/ng-command-invoker.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:2ebc19b040196a2bdcc1e7185897acf83e4392c3ec02747b72de32030d8185d8
+- kind: project-relative
+  target: opencode
+  value: .opencode/agents/ng-explorer.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:29095f6a95997443a7e0958045272966ee81b3b5c76252a66e2ac8178599f42c
+- kind: project-relative
+  target: opencode
+  value: .opencode/agents/ng-implementer.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:edbd390d6b95052dce0d7ce8b9065bf275a08d77fa3f97dad8f8225861b03438
+- kind: project-relative
+  target: opencode
+  value: .opencode/agents/ng-reviewer-bugs.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:1cb824935d9e7b61a4e03f0a452bffff095bc2c91a34953cb2b7931fa806fa76
+- kind: project-relative
+  target: opencode
+  value: .opencode/agents/ng-reviewer-conventions.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:2e066159357b5cec9d61d93dccf4a52fb4865e9d570539e029906a10c0fadc8f
+- kind: project-relative
+  target: opencode
+  value: .opencode/agents/ng-reviewer-docs.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:acf00b2a5f703851c0f9ca1f61fb32aae1ca6ee92150f74a5c8f36f606a9c4c4
+- kind: project-relative
+  target: opencode
+  value: .opencode/agents/ng-reviewer-history.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:734811732cf0f522d260ece778ef81c253c1c47e09752d2de39663311c55c134
+- kind: project-relative
+  target: opencode
+  value: .opencode/agents/ng-reviewer-tests.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:1bf1141531d8828f029370a74a8394b65df3bb580c68a3ea4ff5911479d63dd0
+- kind: project-relative
+  target: opencode
+  value: .opencode/agents/ng-reviewer.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:bc508eaeca1dca36271dc8a6f2d5e07f503f47b6abbc8dabe28e85092d4c7aee
+- kind: project-relative
+  target: opencode
+  value: .opencode/agents/ng-test-runner.md
+  runtime: null
+  scope: project
+  owners:
+  - ngicks/agents-package/pkg/cc-workers
+  active_owner: ngicks/agents-package/pkg/cc-workers
+  content_hash: sha256:2b6b1188560b9749dd3910fd4fe3479398ceac59ee5d993f71a2a070167e250c
