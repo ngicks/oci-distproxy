@@ -387,12 +387,8 @@ func TestSkopeoCopyReport(t *testing.T) {
 			t.Errorf("run %d: argv = %q, want copy with the options", i, argv)
 		}
 
-		if from, ok := strings.CutPrefix(
-			argv[len(argv)-2],
-			"docker://",
-		); ok &&
-			strings.Contains(from, "@") {
-			referrers[ocidigest.Digest(from[strings.Index(from, "@")+1:])] = true
+		if _, d, ok := strings.Cut(argv[len(argv)-2], "@"); ok {
+			referrers[ocidigest.Digest(d)] = true
 		}
 	}
 
