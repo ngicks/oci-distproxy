@@ -21,6 +21,16 @@ var errNoStore = errors.New(
 		"or serve a store with --tar, --url or --s3-bucket",
 )
 
+// storeFlags is the prefix of the store flags that error messages name. The
+// store of serve, prune and podman has the bare flags such as --dir, and a
+// side of skopeo copy has prefixed ones such as --src-dir.
+type storeFlags string
+
+// flag returns the store flag name with the prefix, as --<prefix><name>.
+func (p storeFlags) flag(name string) string {
+	return "--" + string(p) + name
+}
+
 // layouts lists the values of store.layout in the order error messages name
 // them.
 var layouts = []exportlayout.Layout{
@@ -40,14 +50,22 @@ type openedStore struct {
 	// readOnly reports a store that cannot take writes whatever the config
 	// says.
 	readOnly bool
-	close    func() error
+	// flags names the store flags in error messages.
+	flags storeFlags
+	close func() error
 }
 
 // openStore opens the store cfg locates. A store opened with readOnly is not
 // changed on disk, and neither a directory store nor a stage directory is
-// then created. The caller calls close of the result when done.
-func openStore(ctx context.Context, cfg StoreConfig, readOnly bool) (openedStore, error) {
-	layout, err := cfg.validate()
+// then created. Error messages name the store flags with the prefix flags.
+// The caller calls close of the result when done.
+func openStore(
+	ctx context.Context,
+	cfg StoreConfig,
+	readOnly bool,
+	flags storeFlags,
+) (openedStore, error) {
+	layout, err := cfg.validate(flags)
 	if err != nil {
 		return openedStore{}, err
 	}
@@ -58,9 +76,9 @@ func openStore(ctx context.Context, cfg StoreConfig, readOnly bool) (openedStore
 	case cfg.Dir != "":
 		s, err = openDirStore(cfg.Dir, !readOnly, readOnly)
 	case cfg.Tar != "":
-		s, err = openTarStore(cfg.Tar, layout)
+		s, err = openTarStore(cfg.Tar, layout, flags)
 	case cfg.Url != "":
-		s, err = openUrlStore(cfg.Url, layout, cfg.UrlWrite && !readOnly, cfg.StageDir)
+		s, err = openUrlStore(cfg.Url, layout, cfg.UrlWrite && !readOnly, cfg.StageDir, flags)
 	case cfg.S3.Bucket != "":
 		s, err = openS3Store(ctx, cfg.S3)
 	}
@@ -70,6 +88,7 @@ func openStore(ctx context.Context, cfg StoreConfig, readOnly bool) (openedStore
 	}
 
 	s.layout = layout
+	s.flags = flags
 
 	return s, nil
 }
@@ -104,40 +123,45 @@ func (s openedStore) exportDriver(
 // instead of the configured one.
 func (s openedStore) layoutMismatch(detected exportlayout.Layout) error {
 	return fmt.Errorf(
-		"%s holds the layout %q and the configured layout is %q: set --layout %s",
-		s.location, detected, s.layout, detected,
+		"%s holds the layout %q and the configured layout is %q: set %s %s",
+		s.location, detected, s.layout, s.flags.flag("layout"), detected,
 	)
 }
 
 // validate checks that exactly one location is set and that the layout is
-// known, and returns the layout.
-func (c StoreConfig) validate() (exportlayout.Layout, error) {
-	if err := c.validateUrlWrite(); err != nil {
+// known, and returns the layout. Error messages name the store flags with the
+// prefix flags.
+func (c StoreConfig) validate(flags storeFlags) (exportlayout.Layout, error) {
+	if err := c.validateUrlWrite(flags); err != nil {
 		return "", err
 	}
 
-	if err := c.S3.validate(); err != nil {
+	if err := c.S3.validate(flags); err != nil {
 		return "", err
 	}
+
+	dir, tar, url, bucket := flags.flag("dir"), flags.flag("tar"), flags.flag("url"),
+		flags.flag("s3-bucket")
 
 	var set []string
 
-	for _, l := range []struct{ name, value string }{
-		{"dir", c.Dir}, {"tar", c.Tar}, {"url", c.Url}, {"s3-bucket", c.S3.Bucket},
+	for _, l := range []struct{ flag, value string }{
+		{dir, c.Dir}, {tar, c.Tar}, {url, c.Url}, {bucket, c.S3.Bucket},
 	} {
 		if l.value != "" {
-			set = append(set, "--"+l.name)
+			set = append(set, l.flag)
 		}
 	}
 
-	switch len(set) {
-	case 0:
+	switch {
+	case len(set) == 0 && flags == "":
 		return "", errNoStore
-	case 1:
-	default:
+	case len(set) == 0:
+		return "", fmt.Errorf("no store: set %s, %s, %s or %s", dir, tar, url, bucket)
+	case len(set) > 1:
 		return "", fmt.Errorf(
-			"%s are set: set only one of --dir, --tar, --url and --s3-bucket",
-			strings.Join(set, " and "),
+			"%s are set: set only one of %s, %s, %s and %s",
+			strings.Join(set, " and "), dir, tar, url, bucket,
 		)
 	}
 
@@ -153,14 +177,20 @@ func (c StoreConfig) validate() (exportlayout.Layout, error) {
 }
 
 // checkWritable refuses a store that takes no writes whatever the config
-// says: a tar store, and a url store without url write. urlWriteFlag names
-// the flag that turns url write on.
-func (c StoreConfig) checkWritable(urlWriteFlag string) error {
+// says: a tar store, and a url store without url write. The refusal of a tar
+// store ends with need, which says why the store must take writes. The
+// refusal of a url store names the url write flag with the prefix flags and
+// tells to set it to action.
+func (c StoreConfig) checkWritable(flags storeFlags, need, action string) error {
 	switch {
 	case c.Tar != "":
-		return fmt.Errorf("tar store %q is read-only", c.Tar)
+		return fmt.Errorf("tar store %q is read-only: %s", c.Tar, need)
 	case c.Url != "" && !c.UrlWrite:
-		return fmt.Errorf("a url store without %s is read-only", urlWriteFlag)
+		urlWrite := flags.flag("url-write")
+
+		return fmt.Errorf(
+			"a url store without %s is read-only: set %s to %s", urlWrite, urlWrite, action,
+		)
 	}
 
 	return nil
@@ -168,15 +198,19 @@ func (c StoreConfig) checkWritable(urlWriteFlag string) error {
 
 // validateUrlWrite refuses the options of a written url store on any other
 // store. An option that does nothing would hide a mistake in the config.
-func (c StoreConfig) validateUrlWrite() error {
+func (c StoreConfig) validateUrlWrite(flags storeFlags) error {
+	url, urlWrite, stageDir := flags.flag("url"), flags.flag("url-write"), flags.flag("stage-dir")
+
 	switch {
 	case c.UrlWrite && c.Url == "":
-		return errors.New(
-			"--url-write is set without --url: --url-write writes to the file server of --url",
+		return fmt.Errorf(
+			"%s is set without %s: %s writes to the file server of %s",
+			urlWrite, url, urlWrite, url,
 		)
 	case c.StageDir != "" && !c.UrlWrite:
-		return errors.New(
-			"--stage-dir is set without --url-write: the stage directory serves --url-write only",
+		return fmt.Errorf(
+			"%s is set without %s: the stage directory serves %s only",
+			stageDir, urlWrite, urlWrite,
 		)
 	}
 

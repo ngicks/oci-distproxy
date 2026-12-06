@@ -14,14 +14,16 @@ import (
 
 // openTarStore opens an export store packed in a tar file. The archive root
 // is the store root. A tar file takes no writes, so the store is read-only.
-// The store must hold the modified-oci or the flat layout.
-func openTarStore(name string, layout exportlayout.Layout) (openedStore, error) {
+// The store must hold the modified-oci or the flat layout. Error messages
+// name the store flags with the prefix flags.
+func openTarStore(name string, layout exportlayout.Layout, flags storeFlags) (openedStore, error) {
 	location := fmt.Sprintf("store tar file %q", name)
 
 	if layout == exportlayout.Registry {
 		return openedStore{}, fmt.Errorf(
-			"%s: --tar takes the layout %q or %q: pass --layout",
-			location, exportlayout.ModifiedOci, exportlayout.Flat,
+			"%s: %s takes the layout %q or %q: pass %s",
+			location, flags.flag("tar"), exportlayout.ModifiedOci, exportlayout.Flat,
+			flags.flag("layout"),
 		)
 	}
 

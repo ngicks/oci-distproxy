@@ -18,12 +18,14 @@ import (
 // files with PUT, and the uploads in progress stay in the stage directory
 // stageDir until each file is complete. The flat layout writes every file
 // except refset.json piece by piece, and a plain file server cannot append.
-// See openStageDir for the directory rules.
+// See openStageDir for the directory rules. Error messages name the store
+// flags with the prefix flags.
 func openUrlStore(
 	raw string,
 	layout exportlayout.Layout,
 	write bool,
 	stageDir string,
+	flags storeFlags,
 ) (openedStore, error) {
 	// The parse error quotes the input, which may hold a password, so it is
 	// not wrapped.
@@ -53,8 +55,9 @@ func openUrlStore(
 
 	if layout != exportlayout.Flat {
 		return openedStore{}, fmt.Errorf(
-			"%s: --url takes the %q layout only and the configured layout is %q: add --layout %s",
-			location, exportlayout.Flat, layout, exportlayout.Flat,
+			"%s: %s takes the %q layout only and the configured layout is %q: add %s %s",
+			location, flags.flag("url"), exportlayout.Flat, layout,
+			flags.flag("layout"), exportlayout.Flat,
 		)
 	}
 

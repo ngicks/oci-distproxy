@@ -134,14 +134,14 @@ func TestPodmanPushRefused(t *testing.T) {
 		{
 			"tar", "docker.io/x/app:v1",
 			func(c *Config) { c.Store.Dir, c.Store.Tar, c.Store.Layout = "", "/x.tar", "flat" },
-			`tar store "/x.tar" is read-only`,
+			`tar store "/x.tar" is read-only: a push needs a store that takes writes`,
 		},
 		{
 			"url", "docker.io/x/app:v1",
 			func(c *Config) {
 				c.Store.Dir, c.Store.Url, c.Store.Layout = "", "http://127.0.0.1:9/s", "flat"
 			},
-			"--url-write",
+			"a url store without --url-write is read-only: set --url-write to push to it",
 		},
 		{"no store", "docker.io/x/app:v1", func(c *Config) { c.Store.Dir = "" }, "no store"},
 	} {

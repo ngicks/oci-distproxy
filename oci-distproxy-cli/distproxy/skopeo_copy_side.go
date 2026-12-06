@@ -77,7 +77,7 @@ func (s *copySide) start(ctx context.Context, cfg Config, stderr io.Writer) erro
 	sess, err := StartSession(
 		context.WithoutCancel(ctx),
 		sideCfg,
-		SessionOption{ReadOnly: s.readOnly, Stderr: stderr},
+		SessionOption{ReadOnly: s.readOnly, Stderr: stderr, flags: s.storeFlags()},
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", s.name, err)
@@ -122,6 +122,11 @@ func (s copySide) digestAddr(img copyImage, d ocidigest.Digest) string {
 	}
 
 	return "docker://" + s.sess.Addr() + "/" + img.stored + "@" + d.String()
+}
+
+// storeFlags returns the prefix of the store flags of s.
+func (s copySide) storeFlags() storeFlags {
+	return storeFlags(s.flag + "-")
 }
 
 // tlsOption returns the skopeo option that turns TLS verification off for a

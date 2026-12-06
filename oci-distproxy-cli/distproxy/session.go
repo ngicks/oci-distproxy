@@ -35,6 +35,9 @@ type SessionOption struct {
 	// Stderr receives the warnings about the store and the registry's
 	// warnings and errors. Nil discards them.
 	Stderr io.Writer
+	// flags names the store flags in error messages. skopeo copy sets it,
+	// because the flags of its sides carry a prefix.
+	flags storeFlags
 }
 
 // StartSession opens the store of cfg and serves it on a random port of
@@ -53,7 +56,9 @@ func StartSession(ctx context.Context, cfg Config, opt SessionOption) (*Session,
 		stderr = io.Discard
 	}
 
-	s, err := startSession(ctx, cfg, opt.ReadOnly || cfg.Serve.ReadOnly, "127.0.0.1:0", stderr)
+	s, err := startSession(
+		ctx, cfg, opt.ReadOnly || cfg.Serve.ReadOnly, "127.0.0.1:0", opt.flags, stderr,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("start session: %w", err)
 	}
@@ -90,7 +95,8 @@ const (
 
 // startSession is StartSession and the start of Serve. It listens on addr.
 // It writes the warnings about the store to stderr. Its errors name the
-// store and carry no prefix of the caller.
+// store and carry no prefix of the caller. They name the store flags with
+// the prefix flags.
 //
 // server.Start does not expose its handler, and a second server.New on the
 // same driver would keep a second copy of the registry's in-memory state.
@@ -101,9 +107,10 @@ func startSession(
 	cfg Config,
 	readOnly bool,
 	addr string,
+	flags storeFlags,
 	stderr io.Writer,
 ) (_ *Session, err error) {
-	store, err := openStore(ctx, cfg.Store, readOnly)
+	store, err := openStore(ctx, cfg.Store, readOnly, flags)
 	if err != nil {
 		return nil, err
 	}

@@ -101,7 +101,7 @@ func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
 		return openedStore{}, errPruneNeedsDir
 	}
 
-	layout, err := cfg.validate()
+	layout, err := cfg.validate("")
 	if err != nil {
 		return openedStore{}, err
 	}

@@ -66,7 +66,7 @@ var pushCompressionDefaults = []string{
 // checkPush refuses a push that cannot work before anything starts, and
 // returns the parsed image.
 func checkPush(cfg Config, run PodmanPushRun) (imageRef, error) {
-	if _, err := cfg.Store.validate(); err != nil {
+	if _, err := cfg.Store.validate(""); err != nil {
 		return imageRef{}, err
 	}
 
@@ -76,8 +76,10 @@ func checkPush(cfg Config, run PodmanPushRun) (imageRef, error) {
 		)
 	}
 
-	if err := cfg.Store.checkWritable("--url-write"); err != nil {
-		return imageRef{}, fmt.Errorf("%w: a push needs a store that takes writes", err)
+	if err := cfg.Store.checkWritable(
+		"", "a push needs a store that takes writes", "push to it",
+	); err != nil {
+		return imageRef{}, err
 	}
 
 	image, err := parseImageRef(run.Image)

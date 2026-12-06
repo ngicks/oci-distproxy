@@ -58,18 +58,48 @@ func TestSkopeoCopyRefused(t *testing.T) {
 			want: []string{"source store", `unknown store layout "bogus"`},
 		},
 		{
+			name: "two source locations",
+			cfg:  func(c *Config) { c.Copy.Src.Tar = "/x.tar" },
+			run:  SkopeoCopyRun{Refs: good},
+			want: []string{
+				"source store: --src-dir and --src-tar are set: " +
+					"set only one of --src-dir, --src-tar, --src-url and --src-s3-bucket",
+			},
+		},
+		{
+			name: "two destination locations",
+			cfg:  func(c *Config) { c.Copy.Dest.Tar = "/x.tar" },
+			run:  SkopeoCopyRun{Refs: good},
+			want: []string{
+				"destination store: --dest-dir and --dest-tar are set: " +
+					"set only one of --dest-dir, --dest-tar, --dest-url and --dest-s3-bucket",
+			},
+		},
+		{
+			name: "destination url write without url",
+			cfg:  func(c *Config) { c.Copy.Dest.UrlWrite = true },
+			run:  SkopeoCopyRun{Refs: good},
+			want: []string{"destination store: --dest-url-write is set without --dest-url"},
+		},
+		{
 			name: "tar destination",
 			cfg:  func(c *Config) { c.Copy.Dest = StoreConfig{Tar: "/x.tar", Layout: "flat"} },
 			run:  SkopeoCopyRun{Refs: good},
-			want: []string{`tar store "/x.tar" is read-only`, "destination"},
+			want: []string{
+				`destination: tar store "/x.tar" is read-only: ` +
+					"the destination store must take writes",
+			},
 		},
 		{
 			name: "url destination without write",
 			cfg: func(c *Config) {
 				c.Copy.Dest = StoreConfig{Url: "http://127.0.0.1:9/s", Layout: "flat"}
 			},
-			run:  SkopeoCopyRun{Refs: good},
-			want: []string{"--dest-url-write"},
+			run: SkopeoCopyRun{Refs: good},
+			want: []string{
+				"destination: a url store without --dest-url-write is read-only: " +
+					"set --dest-url-write to copy to it",
+			},
 		},
 		{
 			name: "read-only",
@@ -323,17 +353,17 @@ func TestSkopeoCopyRefsFile(t *testing.T) {
 
 	want := []string{"docker.io/library/a:1", "ghcr.io/b/c:2"}
 
-	got, err := readRefsFile(file, nil)
+	got, err := readRefsFile(t.Context(), file, nil)
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("readRefsFile(file) = %q, %v; want %q", got, err, want)
 	}
 
-	got, err = readRefsFile("-", strings.NewReader(text))
+	got, err = readRefsFile(t.Context(), "-", strings.NewReader(text))
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("readRefsFile(-) = %q, %v; want %q", got, err, want)
 	}
 
-	if _, err := readRefsFile("-", nil); err == nil {
+	if _, err := readRefsFile(t.Context(), "-", nil); err == nil {
 		t.Error("readRefsFile(-) without stdin: no error")
 	}
 }
@@ -459,23 +489,7 @@ func TestSkopeoCopyCancel(t *testing.T) {
 	cfg.Copy.SrcRemote = true
 	cfg.Skopeo.Bin = bin
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	go func() {
-		for {
-			if _, err := os.Stat(out + ".started"); err == nil {
-				cancel()
-				return
-			}
-
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(10 * time.Millisecond):
-			}
-		}
-	}()
+	ctx := cancelWhenStarted(t, out)
 
 	stderr := &lockedBuffer{}
 	start := time.Now()
@@ -506,15 +520,422 @@ func TestSkopeoCopyCancel(t *testing.T) {
 	}
 }
 
+// TestSkopeoCopySameStoreSymlink refuses a destination that reaches the
+// source directory through a symlink.
+func TestSkopeoCopySameStoreSymlink(t *testing.T) {
+	bin, out := fakeSkopeo(t)
+
+	tmp := t.TempDir()
+	srcDir := filepath.Join(tmp, "src")
+
+	if err := os.Mkdir(srcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	link := filepath.Join(tmp, "link")
+	if err := os.Symlink(srcDir, link); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := skopeoTestConfig(
+		StoreConfig{Dir: srcDir, Layout: "registry"},
+		StoreConfig{Dir: link, Layout: "registry"},
+	)
+	cfg.Skopeo.Bin = bin
+
+	code, err := SkopeoCopy(t.Context(), cfg, SkopeoCopyRun{Refs: []string{testRepo + ":v1"}})
+	if err == nil || code != 0 || !strings.Contains(err.Error(), "the same store") {
+		t.Errorf("SkopeoCopy = %d, %v; want the refusal of the same store", code, err)
+	}
+
+	if n := fakeCalls(t, out); n != 0 {
+		t.Errorf("skopeo ran %d times", n)
+	}
+}
+
+// TestSkopeoCopyStartFails lets one side fail to start on a store that holds
+// another layout than the default one, and checks the flag the error names
+// and what the failure leaves behind.
+func TestSkopeoCopyStartFails(t *testing.T) {
+	refs := []string{testRepo + ":v1"}
+
+	t.Run("source", func(t *testing.T) {
+		bin, out := fakeSkopeo(t)
+
+		destDir := filepath.Join(t.TempDir(), "dest")
+		cfg := skopeoTestConfig(
+			StoreConfig{Dir: pushedStore(t, "flat"), Layout: "registry"},
+			StoreConfig{Dir: destDir, Layout: "flat"},
+		)
+		cfg.Skopeo.Bin = bin
+
+		code, err := SkopeoCopy(t.Context(), cfg, SkopeoCopyRun{Refs: refs})
+		if err == nil || code != 0 {
+			t.Fatalf("SkopeoCopy = %d, %v; want the layout refusal", code, err)
+		}
+
+		for _, want := range []string{"source: ", "set --src-layout flat"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("err = %v, want %q in it", err, want)
+			}
+		}
+
+		if _, err := os.Stat(destDir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("destination directory after a failed source: %v, want it absent", err)
+		}
+
+		if n := fakeCalls(t, out); n != 0 {
+			t.Errorf("skopeo ran %d times", n)
+		}
+	})
+
+	t.Run("destination", func(t *testing.T) {
+		if _, err := os.Stat("/proc/self/fd"); err != nil {
+			t.Skip("no /proc/self/fd to count open files")
+		}
+
+		bin, out := fakeSkopeo(t)
+
+		archive := tarStore(t, pushedStore(t, "flat"), "./")
+		cfg := skopeoTestConfig(
+			StoreConfig{Tar: archive, Layout: "flat"},
+			StoreConfig{Dir: pushedStore(t, "flat"), Layout: "registry"},
+		)
+		cfg.Skopeo.Bin = bin
+
+		code, err := SkopeoCopy(t.Context(), cfg, SkopeoCopyRun{Refs: refs})
+		if err == nil || code != 0 {
+			t.Fatalf("SkopeoCopy = %d, %v; want the layout refusal", code, err)
+		}
+
+		for _, want := range []string{"destination: ", "set --dest-layout flat"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("err = %v, want %q in it", err, want)
+			}
+		}
+
+		// The source starts first, so the session of the tar source was open
+		// when the destination failed.
+		if n := openCount(t, archive); n != 0 {
+			t.Errorf("open handles of the source tar file: %d, want 0", n)
+		}
+
+		if n := fakeCalls(t, out); n != 0 {
+			t.Errorf("skopeo ran %d times", n)
+		}
+	})
+}
+
+// TestSkopeoCopyCancelBeforeStart ends ctx before the first copy and checks
+// that no server starts.
+func TestSkopeoCopyCancelBeforeStart(t *testing.T) {
+	setup := func(t *testing.T) (cfg Config, destDir, out string) {
+		bin, out := fakeSkopeo(t)
+
+		destDir = filepath.Join(t.TempDir(), "dest")
+		cfg = skopeoTestConfig(StoreConfig{}, StoreConfig{Dir: destDir, Layout: "flat"})
+		cfg.Copy.SrcRemote = true
+		cfg.Skopeo.Bin = bin
+
+		return cfg, destDir, out
+	}
+
+	assertNothingRan := func(t *testing.T, code int, err error, destDir, out string) {
+		t.Helper()
+
+		if !errors.Is(err, context.Canceled) || code != 0 {
+			t.Errorf("skopeoCopy = %d, %v; want context.Canceled", code, err)
+		}
+
+		if _, err := os.Stat(destDir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("destination directory: %v, want it absent", err)
+		}
+
+		if n := fakeCalls(t, out); n != 0 {
+			t.Errorf("skopeo ran %d times", n)
+		}
+	}
+
+	t.Run("stdin that never ends", func(t *testing.T) {
+		cfg, destDir, out := setup(t)
+
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Closing the write end lets the left reader of the refs end.
+		t.Cleanup(func() {
+			_ = w.Close()
+			_ = r.Close()
+		})
+
+		if _, err := w.WriteString("docker.io/library/a:1\n"); err != nil {
+			t.Fatal(err)
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(100*time.Millisecond, cancel)
+
+		done := make(chan struct{})
+
+		var (
+			code   int
+			runErr error
+		)
+
+		go func() {
+			defer close(done)
+
+			code, runErr = SkopeoCopy(ctx, cfg, SkopeoCopyRun{RefsFile: "-", Stdin: r})
+		}()
+
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("SkopeoCopy still reads stdin 10s after ctx ended")
+		}
+
+		assertNothingRan(t, code, runErr, destDir, out)
+	})
+
+	t.Run("after the refs", func(t *testing.T) {
+		cfg, destDir, out := setup(t)
+
+		file := filepath.Join(t.TempDir(), "refs.txt")
+		if err := os.WriteFile(file, []byte("docker.io/library/a:1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		code, err := SkopeoCopy(ctx, cfg, SkopeoCopyRun{RefsFile: file})
+		assertNothingRan(t, code, err, destDir, out)
+	})
+}
+
+// TestSkopeoCopyWrapperFailure lets skopeo vanish after the first of three
+// refs, and checks that the report of the run precedes the error.
+func TestSkopeoCopyWrapperFailure(t *testing.T) {
+	bin, out := fakeSkopeo(t)
+	t.Setenv("FAKE_SKOPEO_REMOVE", "1")
+
+	cfg := skopeoTestConfig(
+		StoreConfig{},
+		StoreConfig{Dir: filepath.Join(t.TempDir(), "dest"), Layout: "flat"},
+	)
+	cfg.Copy.SrcRemote = true
+	cfg.Skopeo.Bin = bin
+
+	stderr := &lockedBuffer{}
+
+	code, err := SkopeoCopy(t.Context(), cfg, SkopeoCopyRun{
+		Refs:   []string{"docker.io/library/a:1", "docker.io/library/b:1", "docker.io/library/c:1"},
+		Stderr: stderr,
+	})
+	if err == nil || code != 0 || !strings.Contains(err.Error(), "skopeo: start ") {
+		t.Fatalf("SkopeoCopy = %d, %v; want the failed start of skopeo", code, err)
+	}
+
+	for _, want := range []string{
+		"skopeo copy: failed: docker.io/library/b:1: " + err.Error() + "\n",
+		"skopeo copy: 1 of 3 images copied, 1 failed, 1 not started\n",
+	} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr:\n%s\nwant %q", stderr, want)
+		}
+	}
+
+	if n := fakeCalls(t, out); n != 1 {
+		t.Errorf("skopeo ran %d times, want 1", n)
+	}
+}
+
+// TestSkopeoCopyReferrerFails fails the copy of the first referrer of an
+// image, and checks that the image fails, that its other referrers are
+// skipped and that the next image still runs.
+func TestSkopeoCopyReferrerFails(t *testing.T) {
+	bin, out := fakeSkopeo(t)
+
+	tmp := t.TempDir()
+	src := StoreConfig{Dir: filepath.Join(tmp, "src"), Layout: "registry"}
+	seedSkopeoImage(t, src, testRepo, "multi")
+
+	sess := startTestSession(t, storeOnly(src), SessionOption{})
+	if resp, body := pushImage(
+		t,
+		"http://"+sess.Addr(),
+		testRepo,
+		"v1",
+	); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("PUT manifest: status %d, body %s", resp.StatusCode, body)
+	}
+
+	referrers, err := storeReferrers(t.Context(), sess.Handler(), testRepo, "multi")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := sess.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(referrers) != 3 {
+		t.Fatalf("referrers of the image: %v, want 3", referrers)
+	}
+
+	t.Setenv("FAKE_SKOPEO_FAIL", "@"+referrers[0].String())
+
+	cfg := skopeoTestConfig(src, StoreConfig{Dir: filepath.Join(tmp, "dest"), Layout: "flat"})
+	cfg.Skopeo.Bin = bin
+
+	stderr := runSkopeoCopy(t, cfg, SkopeoCopyRun{
+		Refs: []string{testRepo + ":multi", testRepo + ":v1"},
+	}, 1)
+
+	for _, want := range []string{
+		"  referrer 1/3 " + referrers[0].String() + "\n",
+		"copy 2/2 " + testRepo + ":v1\n",
+		"skopeo copy: failed: " + testRepo + ":multi: referrer " + referrers[0].String() +
+			": skopeo exited with 3\n",
+		"skopeo copy: 1 of 2 images copied, 1 failed\n",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr:\n%s\nwant %q", stderr, want)
+		}
+	}
+
+	if strings.Contains(stderr, "  referrer 2/3 ") {
+		t.Errorf("stderr:\n%s\nwant no referrer after the failed one", stderr)
+	}
+
+	// The image, its first referrer and the next image.
+	if n := fakeCalls(t, out); n != 3 {
+		t.Fatalf("skopeo ran %d times, want 3", n)
+	}
+
+	if argv := fakeArgvOf(t, out, "argv.3"); !strings.HasSuffix(argv[len(argv)-2], ":v1") {
+		t.Errorf("run 3: argv = %q, want the copy of %s:v1", argv, testRepo)
+	}
+}
+
+// TestSkopeoCopyReferrerListFails lets the fake skopeo report the copy of an
+// image the source store does not hold, so that the referrer listing fails.
+func TestSkopeoCopyReferrerListFails(t *testing.T) {
+	bin, _ := fakeSkopeo(t)
+
+	tmp := t.TempDir()
+	srcDir := filepath.Join(tmp, "src")
+
+	if err := os.Mkdir(srcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := skopeoTestConfig(
+		StoreConfig{Dir: srcDir, Layout: "registry"},
+		StoreConfig{Dir: filepath.Join(tmp, "dest"), Layout: "flat"},
+	)
+	cfg.Skopeo.Bin = bin
+
+	stderr := runSkopeoCopy(t, cfg, SkopeoCopyRun{Refs: []string{"docker.io/library/absent:v1"}}, 1)
+
+	for _, want := range []string{
+		"skopeo copy: failed: docker.io/library/absent:v1: list the referrers: ",
+		"skopeo copy: 0 of 1 images copied, 1 failed\n",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr:\n%s\nwant %q", stderr, want)
+		}
+	}
+}
+
+// TestSkopeoCopyAllEmpty copies every tag of a store that holds none. The
+// run succeeds, runs no skopeo and says that there is nothing to copy.
+func TestSkopeoCopyAllEmpty(t *testing.T) {
+	bin, out := fakeSkopeo(t)
+
+	tmp := t.TempDir()
+	srcDir := filepath.Join(tmp, "src")
+
+	if err := os.Mkdir(srcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := skopeoTestConfig(
+		StoreConfig{Dir: srcDir, Layout: "flat"},
+		StoreConfig{Dir: filepath.Join(tmp, "dest"), Layout: "flat"},
+	)
+	cfg.Skopeo.Bin = bin
+
+	stderr := runSkopeoCopy(t, cfg, SkopeoCopyRun{All: true}, 0)
+
+	want := "skopeo copy: no image to copy: store directory " + strconv.Quote(srcDir) +
+		" holds no tag\n"
+	if stderr != want {
+		t.Errorf("stderr:\n%s\nwant\n%s", stderr, want)
+	}
+
+	if n := fakeCalls(t, out); n != 0 {
+		t.Errorf("skopeo ran %d times", n)
+	}
+}
+
+// TestSkopeoCopyCancelStoreSource ends ctx while the first of two images of
+// a source store copies, and checks that neither its referrers nor the
+// second image start.
+func TestSkopeoCopyCancelStoreSource(t *testing.T) {
+	bin, out := fakeSkopeo(t)
+	t.Setenv("FAKE_SKOPEO_SLEEP", "30")
+
+	tmp := t.TempDir()
+	src := StoreConfig{Dir: filepath.Join(tmp, "src"), Layout: "registry"}
+	seedSkopeoImage(t, src, testRepo, "multi")
+
+	cfg := skopeoTestConfig(src, StoreConfig{Dir: filepath.Join(tmp, "dest"), Layout: "flat"})
+	cfg.Skopeo.Bin = bin
+
+	stderr := &lockedBuffer{}
+
+	code, err := skopeoCopy(cancelWhenStarted(t, out), cfg, SkopeoCopyRun{
+		Refs:   []string{testRepo + ":multi", testRepo + ":v1"},
+		Stderr: stderr,
+	}, skopeoPlan{termGrace: 50 * time.Millisecond, killGrace: time.Second})
+
+	if !errors.Is(err, context.Canceled) || code != 0 {
+		t.Errorf("skopeoCopy = %d, %v; want context.Canceled", code, err)
+	}
+
+	if n := fakeCalls(t, out); n != 1 {
+		t.Errorf("skopeo ran %d times, want 1", n)
+	}
+
+	for _, want := range []string{
+		"failed: " + testRepo + ":multi: skopeo exited with 143", "1 not started",
+	} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr:\n%s\nwant %q", stderr, want)
+		}
+	}
+
+	if strings.Contains(stderr.String(), "  referrer ") {
+		t.Errorf("stderr:\n%s\nwant no referrer copy", stderr)
+	}
+}
+
 // fakeSkopeoScript counts its calls in $FAKE_SKOPEO_OUT.count and keeps the
-// arguments of call n in $FAKE_SKOPEO_OUT.argv.<n>. It exits 3 when an
-// argument contains $FAKE_SKOPEO_FAIL. With $FAKE_SKOPEO_SLEEP it creates
+// arguments of call n in $FAKE_SKOPEO_OUT.argv.<n>. With $FAKE_SKOPEO_REMOVE
+// it deletes itself, so that the next call does not start. It exits 3 when
+// an argument contains $FAKE_SKOPEO_FAIL. With $FAKE_SKOPEO_SLEEP it creates
 // $FAKE_SKOPEO_OUT.started and the sleep replaces it.
 const fakeSkopeoScript = `#!/bin/sh
 out="$FAKE_SKOPEO_OUT"
 n=$(( $(cat "$out.count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$out.count"
 printf '%s\0' "$@" > "$out.argv.$n"
+if [ -n "$FAKE_SKOPEO_REMOVE" ]; then
+  rm -f "$0"
+fi
 if [ -n "$FAKE_SKOPEO_FAIL" ]; then
   for a in "$@"; do
     case "$a" in *"$FAKE_SKOPEO_FAIL"*) exit 3 ;; esac
@@ -547,4 +968,30 @@ func fakeSkopeo(t *testing.T) (bin, out string) {
 	t.Setenv("FAKE_SKOPEO_OUT", out)
 
 	return bin, out
+}
+
+// cancelWhenStarted returns a context that ends once the fake skopeo that
+// records to out has started its sleep.
+func cancelWhenStarted(t *testing.T, out string) context.Context {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	go func() {
+		for {
+			if _, err := os.Stat(out + ".started"); err == nil {
+				cancel()
+				return
+			}
+
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}()
+
+	return ctx
 }

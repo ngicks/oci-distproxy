@@ -2,9 +2,11 @@ package distproxy
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -45,10 +47,10 @@ func copySides(cfg Config) (src, dest copySide, err error) {
 			)
 		}
 
-		if err := dest.store.checkWritable("--dest-url-write"); err != nil {
-			return copySide{}, copySide{}, fmt.Errorf(
-				"destination: %w: the destination store must take writes", err,
-			)
+		if err := dest.store.checkWritable(
+			dest.storeFlags(), "the destination store must take writes", "copy to it",
+		); err != nil {
+			return copySide{}, copySide{}, fmt.Errorf("destination: %w", err)
 		}
 	}
 
@@ -84,7 +86,7 @@ func (s copySide) check() error {
 		)
 	}
 
-	if _, err := s.store.validate(); err != nil {
+	if _, err := s.store.validate(s.storeFlags()); err != nil {
 		return fmt.Errorf("%s store: %w", s.name, err)
 	}
 
@@ -126,42 +128,89 @@ func sameStore(a, b StoreConfig) bool {
 	return false
 }
 
-// samePath compares the cleaned absolute forms of a and b.
+// samePath compares the resolved forms of a and b, so that two paths to one
+// directory through a symlink compare equal.
 func samePath(a, b string) bool {
-	absA, errA := filepath.Abs(a)
-	absB, errB := filepath.Abs(b)
+	resolvedA, errA := resolvePath(a)
+	resolvedB, errB := resolvePath(b)
 
-	return errA == nil && errB == nil && absA == absB
+	return errA == nil && errB == nil && resolvedA == resolvedB
+}
+
+// resolvePath returns the absolute form of p with every symlink resolved. A
+// path that does not exist yet, such as a destination store created on
+// start, has no symlink to resolve and gives its cleaned absolute form.
+func resolvePath(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+
+	resolved, err := filepath.EvalSymlinks(abs)
+	if errors.Is(err, fs.ErrNotExist) {
+		return abs, nil
+	}
+
+	return resolved, err
 }
 
 // readRefsFile reads one image ref per line from the file name, or from
 // stdin when name is "-". Blank lines and lines that start with # are
-// skipped.
-func readRefsFile(name string, stdin io.Reader) ([]string, error) {
-	var r io.Reader
-
+// skipped. The read of stdin ends with an error when ctx ends.
+func readRefsFile(ctx context.Context, name string, stdin io.Reader) ([]string, error) {
 	if name == "-" {
 		if stdin == nil {
 			return nil, errors.New("--refs-file -: no standard input")
 		}
 
-		r = stdin
-	} else {
-		f, err := os.Open(name)
+		refs, err := readRefsStdin(ctx, stdin)
 		if err != nil {
-			return nil, fmt.Errorf("--refs-file: %w", err)
+			return nil, fmt.Errorf("--refs-file -: %w", err)
 		}
-		defer f.Close()
 
-		r = f
+		return refs, nil
 	}
 
-	refs, err := parseRefsList(r)
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("--refs-file: %w", err)
+	}
+	defer f.Close()
+
+	refs, err := parseRefsList(f)
 	if err != nil {
 		return nil, fmt.Errorf("--refs-file %s: %w", name, err)
 	}
 
 	return refs, nil
+}
+
+// readRefsStdin parses stdin until EOF or until ctx ends.
+//
+// A blocked read of stdin cannot be cancelled, so the read runs in its own
+// goroutine, which an ended ctx leaves behind until the read returns. The
+// caller then fails and passes stdin on to nothing, so the goroutine is the
+// last reader of stdin. errgroup does not fit, because its Wait would block
+// on that read too.
+func readRefsStdin(ctx context.Context, stdin io.Reader) ([]string, error) {
+	type result struct {
+		refs []string
+		err  error
+	}
+
+	done := make(chan result, 1)
+
+	go func() {
+		refs, err := parseRefsList(stdin)
+		done <- result{refs: refs, err: err}
+	}()
+
+	select {
+	case r := <-done:
+		return r.refs, r.err
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	}
 }
 
 func parseRefsList(r io.Reader) ([]string, error) {

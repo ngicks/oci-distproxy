@@ -2,6 +2,7 @@ package distproxy
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -68,6 +69,22 @@ func TestSkopeoCopyWithSkopeo(t *testing.T) {
 		}
 	})
 
+	t.Run("by digest", func(t *testing.T) {
+		destDir := filepath.Join(tmp, "by-digest")
+		ref := testRepo + "@" + digest(img.index)
+
+		stderr := runSkopeoCopy(t, skopeoTestConfig(
+			StoreConfig{Dir: registryDir, Layout: "registry"},
+			StoreConfig{Dir: destDir, Layout: "flat"},
+		), SkopeoCopyRun{Refs: []string{ref}}, 0)
+
+		if !strings.Contains(stderr, "copy 1/1 "+ref) {
+			t.Errorf("stderr:\n%s\nwant the progress line", stderr)
+		}
+
+		img.assertCopied(t, StoreConfig{Dir: destDir, Layout: "flat"}, testRepo)
+	})
+
 	t.Run("all from flat to modified-oci", func(t *testing.T) {
 		modDir := filepath.Join(tmp, "modified-oci")
 		allCfg := skopeoTestConfig(
@@ -108,6 +125,71 @@ func TestSkopeoCopyWithSkopeo(t *testing.T) {
 		img.assertCopied(t, StoreConfig{Dir: destDir, Layout: "flat"}, testRepo)
 		assertManifest(t, StoreConfig{Dir: destDir, Layout: "flat"}, testRepo, "v1", testManifest())
 	})
+}
+
+// TestSkopeoCopyIndexReferrerWithSkopeo copies an image whose referrer is an
+// image index of two manifests that nothing else references.
+func TestSkopeoCopyIndexReferrerWithSkopeo(t *testing.T) {
+	requireSkopeo(t)
+
+	tmp := t.TempDir()
+	srcDir := filepath.Join(tmp, "src")
+	destDir := filepath.Join(tmp, "dest")
+
+	children := [][]byte{artifactManifest("part one"), artifactManifest("part two")}
+	indexReferrer := indexReferrerOf(testManifest(), children)
+
+	sess := startTestSession(t, storeOnly(StoreConfig{Dir: srcDir}), SessionOption{})
+	baseUrl := "http://" + sess.Addr()
+
+	if resp, body := pushImage(t, baseUrl, testRepo, "v1"); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("PUT manifest: status %d, body %s", resp.StatusCode, body)
+	}
+
+	for _, c := range children {
+		putRepoManifest(t, baseUrl, testRepo, digest(c), mediaTypeImageManifest, c)
+	}
+
+	putRepoManifest(
+		t, baseUrl, testRepo, digest(indexReferrer), ocispec.MediaTypeImageIndex, indexReferrer,
+	)
+
+	if err := sess.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	stderr := runSkopeoCopy(t, skopeoTestConfig(
+		StoreConfig{Dir: srcDir, Layout: "registry"},
+		StoreConfig{Dir: destDir, Layout: "flat"},
+	), SkopeoCopyRun{Refs: []string{testRepo + ":v1"}}, 0)
+
+	if !strings.Contains(stderr, "  referrer 1/1 "+digest(indexReferrer)) {
+		t.Errorf("stderr:\n%s\nwant the copy of the index referrer", stderr)
+	}
+
+	dest := startTestSession(
+		t, storeOnly(StoreConfig{Dir: destDir, Layout: "flat"}), SessionOption{ReadOnly: true},
+	)
+
+	for _, m := range slices.Concat([][]byte{indexReferrer}, children) {
+		if got := readManifest(t, dest.Handler(), testRepo, digest(m)); !bytes.Equal(got, m) {
+			t.Errorf("manifest %s@%s:\n%s\nwant\n%s", testRepo, digest(m), got, m)
+		}
+	}
+
+	got, err := storeReferrers(t.Context(), dest.Handler(), testRepo, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []ocidigest.Digest{
+		ocidigest.Digest(digest(indexReferrer)),
+	}; !slices.Equal(
+		got,
+		want,
+	) {
+		t.Errorf("referrers of %s:v1 = %v, want %v", testRepo, got, want)
+	}
 }
 
 // TestSkopeoCopyRemoteWithSkopeo copies from and to a session on localhost
@@ -213,6 +295,37 @@ func seedSkopeoImage(t *testing.T, store StoreConfig, repo, tag string) skopeoIm
 	}
 
 	return img
+}
+
+// artifactManifest returns an artifact manifest without subject. The
+// artifact type tells the manifests apart.
+func artifactManifest(artifactType string) []byte {
+	return fmt.Appendf(nil,
+		`{"schemaVersion":2,"mediaType":%q,"artifactType":"application/%s",`+
+			`"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":%q,"size":%d},`+
+			`"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar","digest":%q,"size":%d}]}`,
+		mediaTypeImageManifest, strings.ReplaceAll(artifactType, " ", "-"),
+		digest(testConfig), len(testConfig),
+		digest(testLayer), len(testLayer),
+	)
+}
+
+// indexReferrerOf returns an image index of the manifests children whose
+// subject is the image manifest subject.
+func indexReferrerOf(subject []byte, children [][]byte) []byte {
+	descriptors := make([]string, 0, len(children))
+	for _, c := range children {
+		descriptors = append(descriptors, fmt.Sprintf(
+			`{"mediaType":%q,"digest":%q,"size":%d}`, mediaTypeImageManifest, digest(c), len(c),
+		))
+	}
+
+	return fmt.Appendf(nil,
+		`{"schemaVersion":2,"mediaType":%q,"artifactType":"application/index-referrer",`+
+			`"manifests":[%s],"subject":{"mediaType":%q,"digest":%q,"size":%d}}`,
+		ocispec.MediaTypeImageIndex, strings.Join(descriptors, ","),
+		mediaTypeImageManifest, digest(subject), len(subject),
+	)
 }
 
 // assertCopied checks every manifest of img in repo of store by digest, and

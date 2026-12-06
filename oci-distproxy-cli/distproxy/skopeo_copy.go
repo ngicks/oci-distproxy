@@ -59,11 +59,20 @@ type SkopeoCopyRun struct {
 // only.
 //
 // A ref that fails does not stop the run. SkopeoCopy reports each failed
-// ref on run.Stderr and returns 1 when a ref failed and 0 otherwise. When
-// ctx ends while skopeo runs, skopeo gets the grace handling of RunPodman,
-// no further ref starts, and the error wraps the cause of ctx. Any other
-// error reports a failure of the wrapper, such as a refused command or a
-// skopeo executable that is not found. A refused command starts nothing.
+// ref on run.Stderr and returns 1 when a ref failed and 0 otherwise.
+//
+// When ctx ends while skopeo runs, SkopeoCopy keeps serving and waits for
+// skopeo: the interrupt of a terminal reaches skopeo as well, and skopeo
+// handles it by itself. skopeo gets SIGTERM if it still runs
+// skopeoTermGrace later, and SIGKILL skopeoKillGrace after that. No further
+// ref starts, and the error wraps the cause of ctx. When ctx ends before the
+// servers start, SkopeoCopy starts none. The end of ctx also ends a read
+// of a RefsFile of "-".
+//
+// Any other error reports a failure of the wrapper, such as a refused
+// command or a skopeo executable that is not found. A refused command starts
+// nothing. A failure of the wrapper after the first copy started still
+// reports the refs that ran on run.Stderr.
 func SkopeoCopy(ctx context.Context, cfg Config, run SkopeoCopyRun) (exitCode int, err error) {
 	return skopeoCopy(ctx, cfg, run, skopeoPlan{})
 }
@@ -103,7 +112,7 @@ func skopeoCopy(
 
 	refs := run.Refs
 	if run.RefsFile != "" {
-		fileRefs, err := readRefsFile(run.RefsFile, run.Stdin)
+		fileRefs, err := readRefsFile(ctx, run.RefsFile, run.Stdin)
 		if err != nil {
 			return 0, fmt.Errorf("skopeo copy: %w", err)
 		}
@@ -119,6 +128,12 @@ func skopeoCopy(
 	bin, err := lookSkopeo(cfg.Skopeo.Bin)
 	if err != nil {
 		return 0, err
+	}
+
+	// An interrupt that came while the refs were read must not start servers
+	// that the run closes at once.
+	if ctx.Err() != nil {
+		return 0, fmt.Errorf("skopeo copy: %w", context.Cause(ctx))
 	}
 
 	// The source starts first: a writable directory store is created on
@@ -247,6 +262,9 @@ func (c skopeoCopier) copyAll(ctx context.Context, images []copyImage) (int, err
 
 		cause, err := c.copyOne(ctx, img)
 		if err != nil {
+			failures = append(failures, copyFailure{ref: img.given, cause: err.Error()})
+			writeCopyReport(c.stderr, len(images), started, failures)
+
 			return 0, err
 		}
 

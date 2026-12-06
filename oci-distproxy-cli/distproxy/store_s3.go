@@ -40,25 +40,28 @@ func s3Location(cfg S3Config) string {
 }
 
 // validate refuses the options of an s3 store without a bucket. An option
-// that does nothing would hide a mistake in the config.
-func (c S3Config) validate() error {
+// that does nothing would hide a mistake in the config. Error messages name
+// the store flags with the prefix flags.
+func (c S3Config) validate(flags storeFlags) error {
 	if c.Bucket != "" {
 		return nil
 	}
 
 	for _, o := range []struct {
-		flag string
+		name string
 		set  bool
 	}{
-		{"--s3-prefix", c.Prefix != ""},
-		{"--s3-region", c.Region != ""},
-		{"--s3-endpoint", c.Endpoint != ""},
-		{"--s3-path-style", c.PathStyle},
+		{"s3-prefix", c.Prefix != ""},
+		{"s3-region", c.Region != ""},
+		{"s3-endpoint", c.Endpoint != ""},
+		{"s3-path-style", c.PathStyle},
 	} {
 		if o.set {
+			bucket := flags.flag("s3-bucket")
+
 			return fmt.Errorf(
-				"%s is set without --s3-bucket: set --s3-bucket to use an s3 store",
-				o.flag,
+				"%s is set without %s: set %s to use an s3 store",
+				flags.flag(o.name), bucket, bucket,
 			)
 		}
 	}

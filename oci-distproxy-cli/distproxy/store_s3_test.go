@@ -58,7 +58,7 @@ func TestStoreConfigValidateS3(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			layout, err := tc.cfg.validate()
+			layout, err := tc.cfg.validate("")
 
 			if tc.wantErr == nil {
 				if err != nil || string(layout) != tc.cfg.Layout {
