@@ -1,0 +1,288 @@
+package distproxy
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	ocidigest "github.com/opencontainers/go-digest"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+)
+
+// storeReferrers returns the digests of the referrer manifests of ref in the
+// stored repository repo that h serves, in the order to copy them, each
+// once. ref is a tag or a digest.
+//
+// The walk visits the manifest of ref, every child manifest of an index and
+// every referrer found, recursively, so that referrers of referrers and
+// referrers of each platform manifest are found too. The children of an index
+// are not in the result: a copy of the index copies them. A referrer comes
+// before its own referrers, so the subject of each referrer is copied first.
+//
+// The server of a session always implements the referrers API, so a 404
+// from it is an error like any other status but 200.
+func storeReferrers(
+	ctx context.Context,
+	h http.Handler,
+	repo, ref string,
+) ([]ocidigest.Digest, error) {
+	w := &referrerWalk{
+		h:       h,
+		repo:    repo,
+		visited: map[ocidigest.Digest]bool{},
+	}
+
+	d, body, err := w.manifest(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := w.visit(ctx, d, body); err != nil {
+		return nil, err
+	}
+
+	return w.found, nil
+}
+
+// The manifest media types of docker image manifest v2 schema 2. A copy by
+// skopeo keeps them, so a stored image may use them.
+const (
+	mediaTypeDockerManifest     = "application/vnd.docker.distribution.manifest.v2+json"
+	mediaTypeDockerManifestList = "application/vnd.docker.distribution.manifest.list.v2+json"
+)
+
+// manifestAccept accepts every manifest media type, because the registry
+// answers 404 for a manifest whose media type the client does not accept.
+var manifestAccept = strings.Join([]string{
+	ocispec.MediaTypeImageIndex,
+	ocispec.MediaTypeImageManifest,
+	mediaTypeDockerManifestList,
+	mediaTypeDockerManifest,
+}, ", ")
+
+type referrerWalk struct {
+	h    http.Handler
+	repo string
+	// visited holds every manifest the walk has visited or is visiting.
+	visited map[ocidigest.Digest]bool
+	found   []ocidigest.Digest
+}
+
+func (w *referrerWalk) visit(ctx context.Context, d ocidigest.Digest, body []byte) error {
+	if w.visited[d] {
+		return nil
+	}
+
+	w.visited[d] = true
+
+	children, err := indexChildren(body)
+	if err != nil {
+		return fmt.Errorf("manifest %s@%s: %w", w.repo, d, err)
+	}
+
+	for _, child := range children {
+		if w.visited[child] {
+			continue
+		}
+
+		_, childBody, err := w.manifest(ctx, child.String())
+		if err != nil {
+			return err
+		}
+
+		if err := w.visit(ctx, child, childBody); err != nil {
+			return err
+		}
+	}
+
+	referrers, err := w.referrers(ctx, d)
+	if err != nil {
+		return err
+	}
+
+	for _, r := range referrers {
+		if w.visited[r] {
+			continue
+		}
+
+		w.found = append(w.found, r)
+
+		_, rBody, err := w.manifest(ctx, r.String())
+		if err != nil {
+			return err
+		}
+
+		if err := w.visit(ctx, r, rBody); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// manifest reads the manifest of ref and returns its digest and its body.
+func (w *referrerWalk) manifest(ctx context.Context, ref string) (ocidigest.Digest, []byte, error) {
+	resp, err := w.get(ctx, "/v2/"+w.repo+"/manifests/"+ref, manifestAccept)
+	if err != nil {
+		return "", nil, fmt.Errorf("manifest %s of %s: %w", ref, w.repo, err)
+	}
+
+	body := resp.body.Bytes()
+
+	header := resp.Header().Get("Docker-Content-Digest")
+	if header == "" {
+		return ocidigest.FromBytes(body), body, nil
+	}
+
+	d, err := ocidigest.Parse(header)
+	if err != nil {
+		return "", nil, fmt.Errorf("manifest %s of %s: Docker-Content-Digest: %w", ref, w.repo, err)
+	}
+
+	return d, body, nil
+}
+
+// referrers lists the referrers of d, following the pages of the referrers
+// API.
+func (w *referrerWalk) referrers(
+	ctx context.Context,
+	d ocidigest.Digest,
+) ([]ocidigest.Digest, error) {
+	var out []ocidigest.Digest
+
+	target := "/v2/" + w.repo + "/referrers/" + d.String()
+
+	for target != "" {
+		resp, err := w.get(ctx, target, ocispec.MediaTypeImageIndex)
+		if err != nil {
+			return nil, fmt.Errorf("referrers of %s@%s: %w", w.repo, d, err)
+		}
+
+		var index ocispec.Index
+		if err := json.Unmarshal(resp.body.Bytes(), &index); err != nil {
+			return nil, fmt.Errorf("referrers of %s@%s: %w", w.repo, d, err)
+		}
+
+		for _, desc := range index.Manifests {
+			if err := desc.Digest.Validate(); err != nil {
+				return nil, fmt.Errorf("referrers of %s@%s: %w", w.repo, d, err)
+			}
+
+			out = append(out, desc.Digest)
+		}
+
+		next, err := nextLink(resp.Header())
+		if err != nil {
+			return nil, fmt.Errorf("referrers of %s@%s: %w", w.repo, d, err)
+		}
+
+		// A next page that names the page just read would repeat forever.
+		if next == target {
+			return nil, fmt.Errorf("referrers of %s@%s: page %s links to itself", w.repo, d, next)
+		}
+
+		target = next
+	}
+
+	return out, nil
+}
+
+// get sends GET target to h in process. A status but 200 is an error.
+func (w *referrerWalk) get(ctx context.Context, target, accept string) (*memoryResponse, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Accept", accept)
+
+	resp := serveInMemory(w.h, req)
+
+	if status := resp.statusCode(); status != http.StatusOK {
+		return nil, fmt.Errorf(
+			"GET %s: status %d: %s", target, status, strings.TrimSpace(resp.body.String()),
+		)
+	}
+
+	return resp, nil
+}
+
+// indexChildren returns the digests of the child manifests of body when body
+// is an image index or a docker manifest list, and nothing otherwise. An
+// OCI index may omit its media type; the manifests member tells it then.
+func indexChildren(body []byte) ([]ocidigest.Digest, error) {
+	var index ocispec.Index
+	if err := json.Unmarshal(body, &index); err != nil {
+		return nil, err
+	}
+
+	switch index.MediaType {
+	case ocispec.MediaTypeImageIndex, mediaTypeDockerManifestList:
+	case "":
+		if index.Manifests == nil {
+			return nil, nil
+		}
+	default:
+		return nil, nil
+	}
+
+	children := make([]ocidigest.Digest, 0, len(index.Manifests))
+
+	for _, desc := range index.Manifests {
+		if err := desc.Digest.Validate(); err != nil {
+			return nil, err
+		}
+
+		children = append(children, desc.Digest)
+	}
+
+	return children, nil
+}
+
+// nextLink returns the request target of the Link header with rel="next",
+// or "" when header has none.
+func nextLink(header http.Header) (string, error) {
+	for _, value := range header.Values("Link") {
+		for link := range strings.SplitSeq(value, ",") {
+			target, params, ok := strings.Cut(link, ";")
+			if !ok || !isNextRel(params) {
+				continue
+			}
+
+			target = strings.TrimSpace(target)
+			if !strings.HasPrefix(target, "<") || !strings.HasSuffix(target, ">") {
+				return "", fmt.Errorf("malformed link header %q", value)
+			}
+
+			u, err := url.Parse(target[1 : len(target)-1])
+			if err != nil {
+				return "", fmt.Errorf("link header %q: %w", value, err)
+			}
+
+			// h is served in process, so only the path and the query of an
+			// absolute link matter.
+			if u.Path == "" {
+				return "", fmt.Errorf("link header without a path: %q", value)
+			}
+
+			return u.RequestURI(), nil
+		}
+	}
+
+	return "", nil
+}
+
+func isNextRel(params string) bool {
+	for param := range strings.SplitSeq(params, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(param), "=")
+		if ok && strings.EqualFold(strings.TrimSpace(k), "rel") &&
+			strings.Trim(strings.TrimSpace(v), `"`) == "next" {
+			return true
+		}
+	}
+
+	return false
+}

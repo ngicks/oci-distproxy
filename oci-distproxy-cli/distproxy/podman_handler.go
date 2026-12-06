@@ -32,9 +32,7 @@ func getJson(
 		return 0, nil, err
 	}
 
-	var resp memoryResponse
-
-	h.ServeHTTP(&resp, req)
+	resp := serveInMemory(h, req)
 
 	status := resp.statusCode()
 
@@ -53,6 +51,15 @@ func getJson(
 	}
 
 	return status, resp.Header(), nil
+}
+
+// serveInMemory sends req to h in process and returns the response.
+func serveInMemory(h http.Handler, req *http.Request) *memoryResponse {
+	var resp memoryResponse
+
+	h.ServeHTTP(&resp, req)
+
+	return &resp
 }
 
 // memoryResponse is an http.ResponseWriter that keeps the response in memory.
