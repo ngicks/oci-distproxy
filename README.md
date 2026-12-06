@@ -374,28 +374,33 @@ oci-distproxy podman push --dir ./store docker.io/example/app:v1
 
 ## Skopeo copy
 
-`oci-distproxy skopeo copy` copies images from or to a store without a staged oci directory or containers-storage.
+`oci-distproxy skopeo copy` copies images from or to a store.
+The command needs no staged oci directory and no containers-storage.
 Each side is a store or a real remote registry.
-The wrapper serves each store side on a random port of `127.0.0.1` and runs skopeo copy once per image ref.
+The wrapper serves each store side on a random port of `127.0.0.1`.
+The wrapper runs skopeo copy once per image ref.
 
 ```sh
 oci-distproxy skopeo copy --src-dir ./durable --dest-dir ./export --dest-layout flat docker.io/library/busybox:latest
 ```
 
-The `--src-*` flags describe the source store and the `--dest-*` flags describe the destination store.
-They mirror every store flag, such as `--src-dir`, `--src-layout`, `--dest-s3-bucket` and `--dest-url-write`.
-`--src-remote` marks the source as a real remote registry, and `--dest-remote` marks the destination the same way.
+The `--src-*` flags describe the source store.
+The `--dest-*` flags describe the destination store.
+These flags mirror every store flag. `--src-dir`, `--src-layout`, `--dest-s3-bucket` and `--dest-url-write` are examples.
+`--src-remote` marks the source as a real remote registry.
+`--dest-remote` marks the destination as a real remote registry.
 
-- The wrapper serves the source store read-only and the destination store writable.
+- The wrapper serves the source store read-only.
+- The wrapper serves the destination store writable.
 - `serve.write_once` applies to the destination.
 - A remote side takes no store flag. skopeo reaches it by the ref. skopeo uses its own credentials and TLS settings for it.
-- The wrapper refuses both sides remote, a side that is neither a store nor remote, and the same store on both sides.
-- The wrapper refuses a destination that takes no writes: a tar store, a url store without `--dest-url-write`, and `serve.read_only`.
-- The command ignores the top-level `store` section. It defines no bare store flag such as `--dir`.
+- The wrapper refuses two remote sides. The wrapper refuses a side that is neither a store nor remote. The wrapper refuses the same store on both sides.
+- The wrapper refuses a destination that takes no writes. A tar store takes no writes. A url store without `--dest-url-write` takes no writes. `serve.read_only` makes the destination take no writes.
+- The command ignores the top-level `store` section. The command defines no bare store flag. `--dir` is a bare store flag.
 - `--skopeo-bin` names the skopeo executable. The default is `skopeo` from `PATH`.
 
 Refs come as arguments and from `--refs-file`. The file holds one ref per line.
-`--refs-file -` reads standard input. Blank lines and lines that start with `#` are skipped.
+`--refs-file -` reads standard input. The wrapper skips blank lines. The wrapper skips lines that start with `#`.
 
 ```sh
 oci-distproxy skopeo copy --src-dir ./durable --dest-dir ./export --dest-layout flat --refs-file refs.txt
@@ -403,37 +408,41 @@ oci-distproxy skopeo copy --src-dir ./durable --dest-dir ./export --dest-layout 
 
 - Each ref needs its full name with a registry host. `busybox` and `library/busybox` fail before anything starts.
 - A ref takes a tag or a digest. A ref without a tag and a digest copies `:latest`.
-- A registry host with a port uses its alias on a store side, as in the podman wrapper. `registry.corp:5000/team/app:v1` lives at `registry.corp_5000/team/app:v1` in a store.
+- A registry host with a port uses its alias on a store side. The podman wrapper uses the same alias. `registry.corp:5000/team/app:v1` lives at `registry.corp_5000/team/app:v1` in a store.
 
-`--all` copies every tag of the source store and takes no ref.
-It needs a source store of the layout `flat` or `modified-oci`. A remote source and a `registry` source refuse it.
-A repository whose name starts with no registry host is skipped with a warning.
+`--all` copies every tag of the source store. `--all` takes no ref.
+`--all` needs a source store of the layout `flat` or `modified-oci`. A remote source refuses it. A `registry` source refuses it.
+The wrapper skips a repository whose name starts with no registry host. The wrapper prints a warning for each skipped repository.
 
 ```sh
 oci-distproxy skopeo copy --src-dir ./export --src-layout flat --dest-dir ./mirror --dest-layout modified-oci --all
 ```
 
 Each image runs `skopeo copy --all --preserve-digests`.
-The copy keeps every platform and every digest. skopeo therefore never recompresses a layer.
-A store side speaks plain HTTP. The wrapper therefore adds `--src-tls-verify=false` for a source store and `--dest-tls-verify=false` for a destination store.
+The copy keeps every platform and every digest. skopeo never recompresses a layer under these options.
+A store side speaks plain HTTP. The wrapper adds `--src-tls-verify=false` for a source store. The wrapper adds `--dest-tls-verify=false` for a destination store.
 
 When the source is a store, the referrers of each image travel with it.
-The wrapper asks the source server for the referrers of the image, of each platform manifest and of each referrer, and copies each referrer by digest with `skopeo copy --all --preserve-digests`.
+The wrapper asks the source server for the referrers of the image.
+The wrapper asks for the referrers of every manifest reachable from the image. The walk includes nested indexes.
+The wrapper also asks for the referrers of every referrer.
+The wrapper copies each referrer by digest with `skopeo copy --all --preserve-digests`.
 A referrer lands in the same repository of the destination. A destination store lists it through its referrers API.
 A failed referrer copy fails its image.
 
-Every argument after `--` goes to every skopeo copy run. The referrer copies get them too.
-Credentials for a remote side therefore reach all of them.
+Every argument after `--` goes to every skopeo copy run. The referrer copies get the same arguments.
+Credentials for a remote side reach every run.
 
 ```sh
 oci-distproxy skopeo copy --src-remote --dest-dir ./durable --refs-file refs.txt -- --src-creds user:pass
 oci-distproxy skopeo copy --src-dir ./durable --dest-remote registry.corp:5000/team/app:v1
 ```
 
-A `--src-tls-verify` or `--dest-tls-verify` option after `--` replaces the TLS option of the wrapper for that side.
+A `--src-tls-verify` option after `--` replaces the TLS option of the wrapper for the source.
+A `--dest-tls-verify` option after `--` replaces the TLS option of the wrapper for the destination.
 
-The wrapper prints `copy <i>/<n> <ref>` before each image and continues after a failed ref.
-At the end it prints one line per failed ref and a count. Each line names the ref and the cause.
+The wrapper prints `copy <i>/<n> <ref>` before each image. The wrapper continues after a failed ref.
+At the end the wrapper prints one line per failed ref and a count. Each line names the ref and the cause.
 
 ```
 skopeo copy: failed: docker.io/library/none:1: skopeo exited with 2
@@ -442,8 +451,9 @@ skopeo copy: 1 of 2 images copied, 1 failed
 
 - Exit code 0 means every ref was copied.
 - Exit code 1 means at least one ref failed.
-- Exit code 125 means a failure of the wrapper, such as a refused command or a skopeo executable that is not found.
-- An interrupted copy can run again. skopeo sends no blob that the destination already holds, and write-once accepts the identical manifests.
+- Exit code 125 means a failure of the wrapper. A refused command is a failure of the wrapper. A skopeo executable that the wrapper does not find is a failure of the wrapper.
+- An interrupted copy exits with 125.
+- An interrupted copy can run again. skopeo sends no blob that the destination already holds. Write-once accepts identical manifests.
 
 The config file holds one store section per side:
 
@@ -464,9 +474,9 @@ oci-distproxy --config ./copy.yaml skopeo copy docker.io/library/busybox:latest
 
 Limits:
 
-- A remote source yields images only. The wrapper prints one warning that referrers are not copied from a remote source.
-- A remote destination without the referrers API receives the referrer manifests and does not list them. skopeo does not maintain the referrers tag that such a registry needs.
-- An option that converts a manifest, such as `--format` or a compression option, fails on a referrer. The error of skopeo passes through.
+- The wrapper copies no referrer from a remote source. The wrapper prints one warning about it.
+- A remote destination without the referrers API receives the referrer manifests. That destination does not list them. skopeo does not maintain the referrers tag that such a registry needs.
+- An option that converts a manifest fails on a referrer. `--format` and the compression options convert a manifest. The error of skopeo passes through.
 - Every ref needs a registry host.
 
 ## GPG sign and verify
@@ -481,8 +491,8 @@ oci-distproxy gpg sign --dir ./store --key 46EF57E05B2FC6E609FD3344572A8144D1424
 oci-distproxy gpg verify --dir ./store --key-file ./trusted.asc docker.io/library/busybox:latest
 ```
 
-The wrapper opens the store in process and listens on no port.
-`skopeo standalone-sign` creates each signature, and `skopeo standalone-verify` checks it.
+The wrapper opens the store in process. The wrapper listens on no port.
+`skopeo standalone-sign` creates each signature. `skopeo standalone-verify` checks each signature.
 skopeo works on copies of the manifests and the signatures in a private temporary directory.
 Both commands need skopeo and GnuPG.
 
@@ -490,11 +500,13 @@ Both commands need skopeo and GnuPG.
 
 - `--key` takes the full fingerprint of the signing key. A short key id fails.
 - The private key stays in your keyring. The wrapper never writes to the GnuPG home. `GNUPGHOME` selects another keyring.
-- The gpg agent supplies the passphrase and may ask for it on the terminal.
-- `--passphrase-file` names a file that holds the passphrase. The wrapper passes the path to skopeo and never reads the file.
-- For a multi-platform image the wrapper signs the index and every manifest reachable from it. Nested indexes count, and a manifest listed twice gets one signature.
+- The gpg agent supplies the passphrase. The agent may ask for it on the terminal.
+- `--passphrase-file` names a file that holds the passphrase. The wrapper passes the path to skopeo. The wrapper never reads the file.
+- For a multi-platform image the wrapper signs the index and every manifest reachable from it. The walk includes nested indexes. A manifest that the image lists twice gets one signature.
 - The wrapper skips a manifest that already has a signature of the same key for the same ref. A repeated sign adds nothing.
-- The store must take writes. A tar store, a url store without `--url-write` and `serve.read_only` refuse a sign.
+- The wrapper checks the present signatures of a manifest before it signs. A signal may end skopeo during that check. The manifest then fails. The wrapper does not sign it. A second signature would otherwise duplicate an accepted one.
+- A manifest may hold 64 signature artifacts without an accepted signature of the key for the ref. The wrapper adds no 65th artifact to it. The manifest fails.
+- The store must take writes. A tar store refuses a sign. A url store without `--url-write` refuses a sign. `serve.read_only` refuses a sign.
 
 The report goes to standard error:
 
@@ -506,14 +518,16 @@ gpg sign: 2 of 2 refs signed, 0 failed
 
 ### Verifying
 
-Trust comes from the flags, the environment and the config file only. The store never supplies a trusted key.
+The flags, the environment and the config file name the trusted keys. The store never supplies a trusted key.
 
 - `--key-file` names a file of trusted public keys. The file holds binary or armored keys.
 - `--fingerprint` narrows the keys of `--key-file` to the given fingerprints.
-- When no layer of the configuration names fingerprints, every key of the key file is trusted.
+- Verify trusts every key of the key file when no layer of the configuration names fingerprints.
 - Without `--key-file`, `--fingerprint` names trusted keys of your GnuPG keyring.
-- `--fingerprint` takes full fingerprints. The flag repeats and takes a comma-separated list.
-- An empty `--fingerprint` value fails. An empty or comma-only `OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS` fails as well. Such a value would erase the fingerprints of the config file and trust every key of the key file. Leave the flag out and unset the variable to keep the fingerprints of the config file.
+- `--fingerprint` takes full fingerprints. The flag repeats. The flag takes a comma-separated list.
+- The wrapper refuses an empty `--fingerprint` value. The wrapper also refuses an empty or comma-only `OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS`. An empty list would erase the fingerprints of the config file. Verify would then trust every key of the key file. Leave the flag out and unset the variable to keep the fingerprints of the config file.
+- Every subcommand loads the config. An empty or comma-only `OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS` makes every subcommand fail. `oci-distproxy config` and `oci-distproxy serve` fail with it.
+- Verify refuses an empty fingerprint in the config file.
 - A verify with neither a key file nor fingerprints fails.
 
 ```sh
@@ -521,11 +535,12 @@ oci-distproxy gpg verify --dir ./store --fingerprint 21CA89509E2B82A36A377FF10BA
 ```
 
 A manifest passes when skopeo accepts one of its signatures.
-A ref passes when its manifest passes. For a multi-platform image the index and every manifest reachable from it must pass. Nested indexes count.
-A missing signature, a signature for another ref, a signature of an untrusted key and a changed manifest fail the ref.
-A signature artifact that the store does not serve intact also fails its manifest. The wrapper reads at most 1 MiB of a signature.
-A manifest or a page of the referrers API above 4 MiB fails the ref. An image that reaches more than 256 manifests fails the ref as well. Both limits apply to sign too.
-Verify opens the store read-only. It works on a tar store.
+A ref passes when its manifest passes. For a multi-platform image the index and every manifest reachable from it must pass. The walk includes nested indexes.
+A missing signature fails the ref. A signature for another ref fails the ref. A signature of an untrusted key fails the ref. A changed manifest fails the ref.
+A signature artifact that the store does not serve intact fails its manifest. The wrapper reads at most 1 MiB of a signature.
+A check that a signal or an interrupt cuts short fails its manifest. An accepted signature of the same manifest does not change that.
+A manifest above 4 MiB fails the ref. A referrers page above 4 MiB fails the ref. An image with more than 256 reachable manifests fails the ref. A manifest with more than 64 signature artifacts fails the ref. Sign applies the same limits.
+Verify opens the store read-only. Verify works on a tar store.
 
 The report names each failed manifest and the reason from skopeo:
 
@@ -539,13 +554,13 @@ gpg verify: 0 of 1 refs verified, 1 failed
 
 ### Identity
 
-A signature names the ref it was made for. skopeo normalises that name and compares it exactly.
+A signature names the ref it was made for. skopeo normalises that name. skopeo compares it exactly.
 
 - Each ref needs its full name with a registry host. `busybox` and `library/busybox` fail before anything starts.
 - A ref without a tag and a digest names `:latest`. `docker.io/busybox` names `docker.io/library/busybox:latest`.
-- A tag ref and a digest ref of one image are different identities. Verify needs the ref that was signed. Sign the digest ref as well to verify by digest.
+- A tag ref and a digest ref of one image are different identities. Verify needs the ref that was signed. Sign the digest ref to verify by digest.
 - A digest ref signs the index and every manifest reachable from it under that digest ref.
-- A signature for a registry host with a port names the real host, such as `registry.corp:5000/team/app:v1`. The store keeps the image under the alias `registry.corp_5000`. The alias form `registry.corp_5000/team/app:v1` fails as a ref.
+- A signature names the real registry host with its port. The signature of `registry.corp:5000/team/app:v1` names `registry.corp:5000`. The store keeps the image under the alias `registry.corp_5000`. The ref `registry.corp_5000/team/app:v1` fails.
 
 ### Signature artifact
 
@@ -558,7 +573,7 @@ Each signature is an OCI image manifest with these parts:
 - The annotations `io.github.ngicks.oci-distproxy.signature.reference` and `io.github.ngicks.oci-distproxy.signature.fingerprint` name the ref and the key.
 
 `oci-distproxy skopeo copy` copies the referrers of an image from a source store.
-Signatures travel with their image, and the destination verifies the same way.
+Signatures travel with their image. The destination verifies the same way.
 
 ```sh
 oci-distproxy skopeo copy --src-dir ./store --dest-dir ./export --dest-layout flat docker.io/library/busybox:latest
@@ -569,12 +584,13 @@ oci-distproxy gpg verify --dir ./export --layout flat --key-file ./trusted.asc d
 
 - Exit code 0 means every ref passed.
 - Exit code 1 means at least one ref failed.
-- Exit code 125 means a failure of the wrapper, such as a refused command or a skopeo executable that is not found.
+- Exit code 125 means a failure of the wrapper. A refused command is a failure of the wrapper. A skopeo executable that the wrapper does not find is a failure of the wrapper.
+- An interrupted run exits with 125.
 
-Both commands read the top-level `store` section and take the store flags such as `--dir`, `--layout` and `--s3-bucket`.
+Both commands read the top-level `store` section. Both commands take the store flags. `--dir`, `--layout` and `--s3-bucket` are store flags.
 `--skopeo-bin` names the skopeo executable.
-`sign` reads the `gpg.sign` section and takes `--key` and `--passphrase-file`.
-`verify` reads the `gpg.verify` section and takes `--key-file` and `--fingerprint`.
+`sign` reads the `gpg.sign` section. `sign` takes `--key` and `--passphrase-file`.
+`verify` reads the `gpg.verify` section. `verify` takes `--key-file` and `--fingerprint`.
 
 ```yaml
 store:
@@ -596,7 +612,8 @@ oci-distproxy --config ./gpg.yaml gpg verify registry.corp:5000/team/app:v1
 
 Limits:
 
-- `podman pull` does not check these signatures. podman and skopeo with a `signedBy` policy read simple signing signatures from a lookaside store only.
+- `podman pull` does not check these signatures.
+- podman and skopeo read simple signing signatures for a `signedBy` policy from a lookaside store. They do not read the signatures that the store keeps as referrers.
 - The annotations of the artifact are informational. Verify never reads them.
 
 ## Configuration
