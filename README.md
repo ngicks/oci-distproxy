@@ -18,12 +18,11 @@ Available today:
 - `oci-distproxy prune` cleans up what an interrupted push left in an export store in a directory or a bucket.
 - `oci-distproxy podman -- <podman command>` runs podman against a store through an in-process server on a random port.
 - `oci-distproxy podman pull` loads images of a store into podman, and `oci-distproxy podman push` stores a podman image.
+- `oci-distproxy skopeo copy` copies images and their referrers from or to a store with skopeo.
 - The OCI distribution-spec conformance suite v1.1.1 passes all four categories on every store kind and layout pair.
 
 Planned and not available yet:
 
-- A `skopeo` wrapper command.
-- A helper that copies images from one store to another.
 - A GPG sign and verify helper.
 
 ## Quick start
@@ -376,6 +375,102 @@ oci-distproxy podman push --dir ./store docker.io/example/app:v1
 - Recompression changes the layer digests and the manifest digest. Under write-once, a second push of the same tag with other compression fails.
 - `serve.read_only`, a tar store and a url store without `--url-write` refuse a push.
 
+## Skopeo copy
+
+`oci-distproxy skopeo copy` copies images from or to a store without a staged oci directory or containers-storage.
+Each side is a store or a real remote registry.
+The wrapper serves each store side on a random port of `127.0.0.1` and runs skopeo copy once per image ref.
+
+```sh
+oci-distproxy skopeo copy --src-dir ./durable --dest-dir ./export --dest-layout flat docker.io/library/busybox:latest
+```
+
+The `--src-*` flags describe the source store and the `--dest-*` flags describe the destination store.
+They mirror every store flag, such as `--src-dir`, `--src-layout`, `--dest-s3-bucket` and `--dest-url-write`.
+`--src-remote` marks the source as a real remote registry, and `--dest-remote` marks the destination the same way.
+
+- The wrapper serves the source store read-only and the destination store writable. `serve.write_once` applies to the destination.
+- A remote side takes no store flag. skopeo reaches it by the ref, with its own credentials and TLS settings.
+- The wrapper refuses both sides remote, a side that is neither a store nor remote, and the same store on both sides.
+- The wrapper refuses a destination that takes no writes: a tar store, a url store without `--dest-url-write`, and `serve.read_only`.
+- The command ignores the top-level `store` section and the bare store flags.
+- `--skopeo-bin` names the skopeo executable. The default is `skopeo` from `PATH`.
+
+Refs come as arguments and from `--refs-file`, a file with one ref per line.
+`--refs-file -` reads standard input. Blank lines and lines that start with `#` are skipped.
+
+```sh
+oci-distproxy skopeo copy --src-dir ./durable --dest-dir ./export --dest-layout flat --refs-file refs.txt
+```
+
+- Each ref needs its full name with a registry host. `busybox` and `library/busybox` fail before anything starts.
+- A ref takes a tag or a digest. A ref without a tag and a digest copies `:latest`.
+- A registry host with a port uses its alias on a store side, as in the podman wrapper. `registry.corp:5000/team/app:v1` lives at `registry.corp_5000/team/app:v1` in a store.
+
+`--all` copies every tag of the source store and takes no ref.
+It needs a source store of the layout `flat` or `modified-oci`. A remote source and a `registry` source refuse it.
+A repository whose name starts with no registry host is skipped with a warning.
+
+```sh
+oci-distproxy skopeo copy --src-dir ./export --src-layout flat --dest-dir ./mirror --dest-layout modified-oci --all
+```
+
+Each image runs `skopeo copy --all --preserve-digests`.
+The copy keeps every platform and every digest, so skopeo never recompresses a layer.
+The wrapper adds `--src-tls-verify=false` for a source store and `--dest-tls-verify=false` for a destination store, because a store side speaks plain HTTP.
+
+When the source is a store, the referrers of each image travel with it.
+The wrapper asks the source server for the referrers of the image, of each platform manifest and of each referrer, and copies each referrer by digest with `skopeo copy --preserve-digests`.
+A referrer lands in the same repository of the destination. A destination store lists it through its referrers API.
+A failed referrer copy fails its image.
+
+Every argument after `--` goes to every skopeo copy run, the referrer copies included.
+Credentials for a remote side therefore reach all of them.
+
+```sh
+oci-distproxy skopeo copy --src-remote --dest-dir ./durable --refs-file refs.txt -- --src-creds user:pass
+oci-distproxy skopeo copy --src-dir ./durable --dest-remote registry.corp:5000/team/app:v1
+```
+
+An option of the user wins over the TLS option of the wrapper, such as `--src-tls-verify=true` after `--`.
+
+The wrapper prints `copy <i>/<n> <ref>` before each image and continues after a failed ref.
+At the end it prints one line per failed ref with the cause and a count:
+
+```
+skopeo copy: failed: docker.io/library/none:1: skopeo exited with 2
+skopeo copy: 1 of 2 images copied, 1 failed
+```
+
+- Exit code 0 means every ref was copied.
+- Exit code 1 means at least one ref failed.
+- Exit code 125 means a failure of the wrapper, such as a refused command or a skopeo executable that is not found.
+- An interrupted copy can run again. skopeo sends no blob that the destination already holds, and write-once accepts the identical manifests.
+
+The config file holds one store section per side:
+
+```yaml
+copy:
+  src:
+    dir: ./durable
+  dest:
+    dir: ./export
+    layout: flat
+skopeo:
+  bin: skopeo
+```
+
+```sh
+oci-distproxy --config ./copy.yaml skopeo copy docker.io/library/busybox:latest
+```
+
+Limits:
+
+- A remote source yields images only. The wrapper prints one warning that referrers are not copied from a remote source.
+- A remote destination without the referrers API receives the referrer manifests and does not list them. skopeo does not maintain the referrers tag that such a registry needs.
+- An option that converts a manifest, such as `--format` or a compression option, fails on a referrer. The error of skopeo passes through.
+- Every ref needs a registry host.
+
 ## Configuration
 
 Each layer overrides the one before it:
@@ -419,8 +514,14 @@ serve:
 | `serve.read_only` | `OCI_DISTPROXY_SERVE_READ_ONLY` | `--read-only` |
 | `serve.write_once` | `OCI_DISTPROXY_SERVE_WRITE_ONCE` | `--write-once` |
 | `podman.bin` | `OCI_DISTPROXY_PODMAN_BIN` | `--podman-bin` |
+| `copy.src.<store key>` | `OCI_DISTPROXY_COPY_SRC_<store variable>` | `--src-<store flag>` |
+| `copy.dest.<store key>` | `OCI_DISTPROXY_COPY_DEST_<store variable>` | `--dest-<store flag>` |
+| `copy.src_remote` | `OCI_DISTPROXY_COPY_SRC_REMOTE` | `--src-remote` |
+| `copy.dest_remote` | `OCI_DISTPROXY_COPY_DEST_REMOTE` | `--dest-remote` |
+| `skopeo.bin` | `OCI_DISTPROXY_SKOPEO_BIN` | `--skopeo-bin` |
 
 `serve`, `prune` and `podman` share the `store` section. `prune` takes the `--dir`, `--layout` and S3 flags.
+`skopeo copy` reads `copy.src` and `copy.dest` with the keys of the `store` section. For example, `copy.dest.s3.bucket` is `OCI_DISTPROXY_COPY_DEST_S3_BUCKET` and `--dest-s3-bucket`.
 The AWS SDK reads its own variables, for example `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE` and `AWS_SHARED_CREDENTIALS_FILE`. oci-distproxy neither reads nor prints them.
 
 `oci-distproxy config` merges the defaults, the file and the environment and prints the result as JSON. `--format` renders a Go template instead.
