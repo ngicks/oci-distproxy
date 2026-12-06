@@ -127,34 +127,79 @@ func TestGpgIndexChildNotServed(t *testing.T) {
 }
 
 func TestGpgManifestsOfBounded(t *testing.T) {
+	// The index and its children are maxGpgManifests manifests, then one more.
+	for _, tc := range []struct {
+		children int
+		wantErr  bool
+	}{
+		{maxGpgManifests - 1, false},
+		{maxGpgManifests, true},
+	} {
+		stub := stubRegistry{}
+		index := ocispec.Index{SchemaVersion: 2, MediaType: ocispec.MediaTypeImageIndex}
+
+		for i := range tc.children {
+			m := fmt.Appendf(nil, `{"schemaVersion":2,"mediaType":%q,"annotations":{"n":"%d"}}`,
+				mediaTypeImageManifest, i)
+			stub.manifest(digest(m), m)
+
+			index.Manifests = append(index.Manifests, ocispec.Descriptor{
+				MediaType: mediaTypeImageManifest,
+				Digest:    ocidigest.Digest(digest(m)),
+				Size:      int64(len(m)),
+			})
+		}
+
+		body, err := json.Marshal(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		stub.manifest("big", body)
+		stub.manifest(digest(body), body)
+
+		got, err := storeClient{h: stub, repo: "repo"}.manifestsOf(t.Context(), "big")
+
+		switch {
+		case tc.wantErr && (err == nil || !strings.Contains(err.Error(), "more than 256 manifests")):
+			t.Errorf("%d children: manifestsOf = %v, want the bound", tc.children, err)
+		case !tc.wantErr && (err != nil || len(got) != tc.children+1):
+			t.Errorf("%d children: manifestsOf = %d manifests, %v; want %d", tc.children,
+				len(got), err, tc.children+1)
+		}
+	}
+}
+
+// TestGpgManifestsOfVisited lets a nested index list an index that the walk
+// has visited, and checks that the walk returns each manifest once. A true
+// cycle cannot be served, because a manifest is read by the digest of its
+// bytes and cannot list its own digest.
+func TestGpgManifestsOfVisited(t *testing.T) {
+	img := newMultiPlatform()
+
 	stub := stubRegistry{}
-	index := ocispec.Index{SchemaVersion: 2, MediaType: ocispec.MediaTypeImageIndex}
-
-	for i := range maxGpgManifests {
-		m := fmt.Appendf(nil, `{"schemaVersion":2,"mediaType":%q,"annotations":{"n":"%d"}}`,
-			mediaTypeImageManifest, i)
+	for _, m := range [][]byte{img.index, testManifest(), img.platform} {
 		stub.manifest(digest(m), m)
-
-		index.Manifests = append(index.Manifests, ocispec.Descriptor{
-			MediaType: mediaTypeImageManifest,
-			Digest:    ocidigest.Digest(digest(m)),
-			Size:      int64(len(m)),
-		})
 	}
 
-	body, err := json.Marshal(index)
+	inner := indexOf(t, ocispec.MediaTypeImageIndex, img.index, img.platform)
+	root := indexOf(t, ocispec.MediaTypeImageIndex, img.index, inner)
+
+	stub.manifest(digest(inner), inner)
+	stub.manifest(digest(root), root)
+	stub.manifest("root", root)
+
+	got, err := storeClient{h: stub, repo: "repo"}.manifestsOf(t.Context(), "root")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	stub.manifest("big", body)
-	stub.manifest(digest(body), body)
-
-	// The index and its children are one more than the bound.
-	_, err = storeClient{h: stub, repo: "repo"}.manifestsOf(t.Context(), "big")
-	if err == nil || !strings.Contains(err.Error(), "more than 256 manifests") {
-		t.Errorf("manifestsOf = %v, want the bound", err)
+	gotDigests := make([]ocidigest.Digest, 0, len(got))
+	for _, m := range got {
+		gotDigests = append(gotDigests, m.desc.Digest)
 	}
+
+	assertDigests(t, gotDigests, [][]byte{root, img.index, testManifest(), img.platform, inner})
 }
 
 func TestGpgReadsCapped(t *testing.T) {
@@ -179,10 +224,72 @@ func TestGpgReadsCapped(t *testing.T) {
 		t.Errorf("signatures = %v, want the cap", err)
 	}
 
+	// Exactly maxManifestSize bytes pass.
+	limitManifest := padJson(t, fmt.Appendf(nil, `{"schemaVersion":2,"mediaType":%q}`,
+		mediaTypeImageManifest))
+	limitPage := padJson(t, fmt.Appendf(nil, `{"schemaVersion":2,"mediaType":%q,"manifests":[]}`,
+		ocispec.MediaTypeImageIndex))
+	ld := ocidigest.FromBytes(limitManifest)
+
+	stub.manifest(ld.String(), limitManifest)
+	stub["/v2/repo/referrers/"+ld.String()+"?"+url.Values{
+		"artifactType": {SignatureArtifactType},
+	}.Encode()] = stubResponse{body: limitPage}
+
+	if m, err := c.manifest(
+		t.Context(),
+		ld.String(),
+	); err != nil ||
+		m.desc.Size != maxManifestSize {
+		t.Errorf("manifest of exactly the limit = %d bytes, %v", m.desc.Size, err)
+	}
+
+	if _, err := c.signatures(t.Context(), ld); err != nil {
+		t.Errorf("signatures of a page of exactly the limit = %v", err)
+	}
+
 	// The referrer walk of skopeo copy reads without a cap.
 	if _, err := getInProcess(
 		t.Context(), stub, "/v2/repo/manifests/"+d.String(), manifestAccept, 0,
 	); err != nil {
 		t.Errorf("getInProcess without a limit = %v", err)
 	}
+}
+
+// padJson pads the JSON document b with spaces to maxManifestSize bytes.
+func padJson(t *testing.T, b []byte) []byte {
+	t.Helper()
+
+	return append(b, bytes.Repeat([]byte(" "), maxManifestSize-len(b))...)
+}
+
+// indexOf returns an index of the media type mediaType that lists the
+// manifests children.
+func indexOf(t *testing.T, mediaType string, children ...[]byte) []byte {
+	t.Helper()
+
+	index := ocispec.Index{SchemaVersion: 2, MediaType: mediaType}
+
+	for _, c := range children {
+		var probe struct {
+			MediaType string `json:"mediaType"`
+		}
+
+		if err := json.Unmarshal(c, &probe); err != nil {
+			t.Fatal(err)
+		}
+
+		index.Manifests = append(index.Manifests, ocispec.Descriptor{
+			MediaType: probe.MediaType,
+			Digest:    ocidigest.Digest(digest(c)),
+			Size:      int64(len(c)),
+		})
+	}
+
+	body, err := json.Marshal(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return body
 }

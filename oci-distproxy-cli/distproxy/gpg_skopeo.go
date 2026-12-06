@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // gpgSkopeo runs skopeo standalone-sign and skopeo standalone-verify on
@@ -77,9 +78,9 @@ func (s *gpgSkopeo) sign(
 		args = append(args, "--passphrase-file", passphraseFile)
 	}
 
-	reason, err = s.run(ctx, args, s.stdin)
-	if err != nil || reason != "" {
-		return nil, reason, err
+	end, err := s.run(ctx, args, s.stdin)
+	if err != nil || end.reason != "" {
+		return nil, end.reason, err
 	}
 
 	sig, err = readCapped(out, maxSignatureSize)
@@ -91,19 +92,19 @@ func (s *gpgSkopeo) sign(
 }
 
 // verify runs skopeo standalone-verify on the manifest file manifest and sig.
-// It returns "" when skopeo accepts sig and else the reason skopeo gives.
-// The error reports a failure of the wrapper.
+// skopeo accepts sig when the reason of the result is empty. The error
+// reports a failure of the wrapper.
 func (s *gpgSkopeo) verify(
 	ctx context.Context,
 	manifest, identity string,
 	trust gpgTrust,
 	sig []byte,
-) (reason string, err error) {
+) (skopeoEnd, error) {
 	file := s.nextSignature()
 	defer os.Remove(file)
 
 	if err := os.WriteFile(file, sig, 0o600); err != nil {
-		return "", err
+		return skopeoEnd{}, err
 	}
 
 	args := []string{"standalone-verify"}
@@ -121,9 +122,19 @@ func (s *gpgSkopeo) nextSignature() string {
 	return filepath.Join(s.dir, "signature-"+strconv.Itoa(s.n))
 }
 
-// run runs skopeo with args and captures its output. It returns "" when
-// skopeo exits with 0 and else the reason of the failure.
-func (s *gpgSkopeo) run(ctx context.Context, args []string, stdin io.Reader) (string, error) {
+// skopeoEnd is how one skopeo run ended.
+type skopeoEnd struct {
+	// reason is empty when skopeo exited with 0 and else tells why it
+	// failed.
+	reason string
+	// killed reports that a signal ended skopeo, such as Ctrl-C of the
+	// terminal or the OOM killer. skopeo then gave no verdict, so a failed
+	// verify does not tell that a signature is bad.
+	killed bool
+}
+
+// run runs skopeo with args and captures its output.
+func (s *gpgSkopeo) run(ctx context.Context, args []string, stdin io.Reader) (skopeoEnd, error) {
 	var output bytes.Buffer
 
 	child := s.child
@@ -131,16 +142,26 @@ func (s *gpgSkopeo) run(ctx context.Context, args []string, stdin io.Reader) (st
 	child.stdin = stdin
 	child.stdout, child.stderr = &output, &output
 
-	code, err := runChild(ctx, child)
+	end, err := runChildEnd(ctx, child)
 	if err != nil {
-		return "", err
+		return skopeoEnd{}, err
 	}
 
-	if code == 0 {
-		return "", nil
+	switch {
+	case end.signal != 0:
+		// An Error line that skopeo printed before the signal is not why
+		// it ended.
+		return skopeoEnd{reason: skopeoKilledReason(end.signal), killed: true}, nil
+	case end.code != 0:
+		return skopeoEnd{reason: skopeoReason(output.String(), end.code)}, nil
+	default:
+		return skopeoEnd{}, nil
 	}
+}
 
-	return skopeoReason(output.String(), code), nil
+// skopeoKilledReason tells that the signal sig ended skopeo.
+func skopeoKilledReason(sig syscall.Signal) string {
+	return fmt.Sprintf("skopeo was killed by signal %d (%s)", int(sig), sig)
 }
 
 // skopeoReason returns the message of the last "Error: " line of output, or

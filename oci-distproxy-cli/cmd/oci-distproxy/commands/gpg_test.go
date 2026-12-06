@@ -163,6 +163,13 @@ func TestGpgCommandEmptyFingerprintEnv(t *testing.T) {
 			!strings.Contains(err.Error(), "OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS") {
 			t.Errorf("env %q: gpg verify = %v, want exit code 125 naming the variable", v, err)
 		}
+
+		// Every subcommand loads the config, so the variable fails the
+		// subcommands that do not verify.
+		if err := executePodman(t, "config"); err == nil ||
+			!strings.Contains(err.Error(), "OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS") {
+			t.Errorf("env %q: config = %v, want the variable refused", v, err)
+		}
 	}
 
 	if _, err := os.Stat(argv); err == nil {

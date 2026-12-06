@@ -29,7 +29,9 @@ type gpgManifest struct {
 }
 
 // The limits of the reads of gpg sign and gpg verify. A store that exceeds
-// one fails the image instead of being read on.
+// one fails the image. A limit bounds the bytes that the wrapper keeps and
+// hands on. The in-process handler of the store may build a larger response
+// before the limit applies.
 const (
 	// maxManifestSize bounds a manifest and a page of the referrers API. It
 	// is the manifest limit of the registry, so that the registry stores no
@@ -39,6 +41,11 @@ const (
 	// manifests stay in memory while the ref is handled, so the bound also
 	// bounds that memory at maxGpgManifests times maxManifestSize.
 	maxGpgManifests = 256
+	// maxGpgSignatures bounds the signature artifacts of one manifest. Each
+	// artifact costs a skopeo run, so a store that lists many could keep a
+	// run starting skopeo for hours. Signatures of a few keys for a few refs
+	// stay far below it.
+	maxGpgSignatures = 64
 )
 
 // manifestsOf returns the manifest that ref names and every manifest
@@ -160,7 +167,8 @@ func (c storeClient) manifest(ctx context.Context, ref string) (gpgManifest, err
 
 // signatures lists the signature artifacts among the referrers of d. The
 // server filters by artifact type, and signatures filters again, because a
-// server may ignore the filter. A page above maxManifestSize fails.
+// server may ignore the filter. A page above maxManifestSize fails, and so do
+// more than maxGpgSignatures artifacts.
 func (c storeClient) signatures(
 	ctx context.Context,
 	d ocidigest.Digest,
@@ -176,6 +184,11 @@ func (c storeClient) signatures(
 		if desc.ArtifactType == SignatureArtifactType {
 			out = append(out, desc)
 		}
+	}
+
+	if len(out) > maxGpgSignatures {
+		return nil, fmt.Errorf("referrers of %s@%s: more than %d signature artifacts",
+			c.repo, d, maxGpgSignatures)
 	}
 
 	return out, nil

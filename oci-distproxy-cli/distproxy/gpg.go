@@ -43,7 +43,10 @@ type GpgRun struct {
 // GpgSign opens no listener. It reads and writes the store in process, and
 // skopeo works on files of a private temporary directory. A manifest or a
 // page of the referrers API above 4 MiB, or an image that reaches more than
-// 256 manifests, fails the ref.
+// 256 manifests, fails the ref. A manifest with more than 64 signature
+// artifacts fails, and GpgSign adds no artifact to a manifest that holds 64.
+// A skopeo run that a signal ended gives no verdict and fails its manifest,
+// so that a skip check cut short never leads to a second signature.
 //
 // GpgSign writes one line per ref and a summary to run.Stderr. A ref that
 // fails does not stop the run. GpgSign returns 1 when a ref failed and 0
@@ -147,9 +150,10 @@ func runGpg(
 		return 0, fmt.Errorf("%s: %w", command, context.Cause(ctx))
 	}
 
-	// skopeo reads and writes only files of the private directory, and the
-	// wrapper reads the store in process. A listener would expose the store
-	// to every local process and user for nothing. The session keeps the
+	// skopeo reads the manifests and writes the signatures in the private
+	// directory and needs no address, and the wrapper reads the store in
+	// process. A listener would expose the store to every local process and
+	// user for nothing. The session keeps the
 	// store open until runGpg returns, also after ctx ended, so that the
 	// image in work finishes its report.
 	sess, err := StartSession(

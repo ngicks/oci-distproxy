@@ -974,9 +974,10 @@ func TestSkopeoCopyCancelStoreSource(t *testing.T) {
 // fakeSkopeoScript counts its calls in $FAKE_SKOPEO_OUT.count and keeps the
 // arguments of call n in $FAKE_SKOPEO_OUT.argv.<n>. With $FAKE_SKOPEO_REMOVE
 // it deletes itself, so that the next call does not start. It exits 3 when
-// an argument contains $FAKE_SKOPEO_FAIL, and prints an Error line then. With
+// an argument contains $FAKE_SKOPEO_FAIL, and prints an Error line then. A
+// call whose subcommand is $FAKE_SKOPEO_KILL ends itself with SIGTERM. With
 // $FAKE_SKOPEO_SLEEP it creates $FAKE_SKOPEO_OUT.started and the sleep
-// replaces it.
+// replaces it; $FAKE_SKOPEO_SLEEP_CALL limits that to call n.
 //
 // standalone-sign writes "fakesig|<identity>|<key>|" and the manifest to the
 // file of -o. standalone-verify accepts such a signature when it names the
@@ -995,7 +996,13 @@ if [ -n "$FAKE_SKOPEO_FAIL" ]; then
     case "$a" in *"$FAKE_SKOPEO_FAIL"*) echo "Error: fake failure" >&2; exit 3 ;; esac
   done
 fi
-if [ -n "$FAKE_SKOPEO_SLEEP" ]; then
+if [ -n "$FAKE_SKOPEO_KILL" ] && [ "$1" = "$FAKE_SKOPEO_KILL" ]; then
+  kill -TERM $$
+  sleep 5
+  exit 9
+fi
+sleep_call="${FAKE_SKOPEO_SLEEP_CALL:-$n}"
+if [ -n "$FAKE_SKOPEO_SLEEP" ] && [ "$n" = "$sleep_call" ]; then
   : > "$out.started"
   exec sleep "$FAKE_SKOPEO_SLEEP"
 fi

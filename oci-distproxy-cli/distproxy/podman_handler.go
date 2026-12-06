@@ -100,8 +100,10 @@ func (r *memoryResponse) statusCode() int {
 }
 
 // cappedResponse keeps at most limit bytes of the body. A longer body fails
-// the write, so that a store that serves more than a reader takes is not
-// read into memory.
+// the write and sets over. The cap bounds the bytes this writer holds and
+// hands to the reader. It does not bound what the handler builds before it
+// writes, and the in-process registry builds a whole manifest or referrers
+// page in memory first.
 type cappedResponse struct {
 	memoryResponse
 	limit int64

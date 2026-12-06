@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -241,7 +243,8 @@ func TestGpgSignCancel(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"failed " + testRepo + ":multi: " + digest(img.index) + ": skopeo exited with 143",
+		"failed " + testRepo + ":multi: " + digest(img.index) +
+			": skopeo was killed by signal 15 (terminated)",
 		"gpg sign: 0 of 2 refs signed, 1 failed, 1 not started",
 	} {
 		if !strings.Contains(stderr.String(), want) {
@@ -290,36 +293,210 @@ func TestGpgSignCancelInSkipCheck(t *testing.T) {
 	}
 }
 
+// TestGpgSkopeoKilled lets skopeo standalone-verify end by a signal while
+// ctx is live, and checks that the run gives the manifest no verdict.
+func TestGpgSkopeoKilled(t *testing.T) {
+	bin, out := fakeSkopeo(t)
+	store, img := gpgStore(t)
+	cfg := gpgTestConfig(store, bin)
+	ref := testRepo + ":multi"
+	killed := digest(img.index) + ": skopeo was killed by signal 15 (terminated)"
+
+	runGpgTest(t, GpgSign, cfg, []string{ref}, 0)
+
+	t.Setenv("FAKE_SKOPEO_KILL", "standalone-verify")
+
+	calls := fakeCalls(t, out)
+
+	report := runGpgTest(t, GpgSign, cfg, []string{ref}, 1)
+
+	want := "failed " + ref + ": " + digest(img.index) +
+		": check the present signatures: skopeo was killed by signal 15 (terminated)\n"
+	if !strings.Contains(report, want) {
+		t.Errorf("report:\n%s\nwant %q", report, want)
+	}
+
+	if argvs := fakeArgvs(t, out)[calls:]; len(argvs) != 1 || argvs[0][0] != "standalone-verify" {
+		t.Errorf("skopeo calls of the sign = %q, want one standalone-verify", argvs)
+	}
+
+	if n := len(gpgSignatures(t, store, testRepo, img.index)); n != 1 {
+		t.Errorf("index has %d signature artifacts, want 1", n)
+	}
+
+	cfg.Gpg.Verify.Fingerprints = []string{gpgTestKey}
+
+	report = runGpgTest(t, GpgVerify, cfg, []string{ref}, 1)
+	if want := "failed " + ref + ":\n  " + killed + "\n"; !strings.Contains(report, want) {
+		t.Errorf("report:\n%s\nwant %q", report, want)
+	}
+}
+
+// TestGpgVerifyCancel ends ctx while gpg verify checks the second of two
+// accepted signatures of a manifest, and checks that the first one does not
+// make the ref pass and that the second ref does not start.
+func TestGpgVerifyCancel(t *testing.T) {
+	bin, out := fakeSkopeo(t)
+	store, _ := gpgStore(t)
+	cfg := gpgTestConfig(store, bin)
+	ref := testRepo + "@" + digest(testManifest())
+
+	runGpgTest(t, GpgSign, cfg, []string{ref}, 0)
+
+	cfg.Gpg.Sign.Key = gpgOtherKey
+	runGpgTest(t, GpgSign, cfg, []string{ref}, 0)
+
+	cfg.Gpg.Verify.Fingerprints = []string{gpgTestKey, gpgOtherKey}
+
+	v, err := newGpgVerifier(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("FAKE_SKOPEO_SLEEP", "30")
+	t.Setenv("FAKE_SKOPEO_SLEEP_CALL", strconv.Itoa(fakeCalls(t, out)+2))
+
+	stderr := &lockedBuffer{}
+
+	code, err := runGpg(
+		cancelWhenStarted(t, out), cfg,
+		GpgRun{Refs: []string{ref, gpgPortRef}, Stderr: stderr},
+		gpgVerifyCommand, true, v,
+		gpgPlan{skopeo: skopeoPlan{termGrace: 50 * time.Millisecond, killGrace: time.Second}},
+	)
+	if !errors.Is(err, context.Canceled) || code != 0 {
+		t.Errorf("runGpg = %d, %v; want context.Canceled", code, err)
+	}
+
+	for _, want := range []string{
+		"failed " + ref + ":\n  " + digest(testManifest()) + ": interrupted\n",
+		"gpg verify: 0 of 2 refs verified, 1 failed, 1 not started",
+	} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr:\n%s\nwant %q", stderr, want)
+		}
+	}
+}
+
+// TestGpgSignatureBound checks that a manifest with maxGpgSignatures
+// signature artifacts gets no more and that one with more fails.
+func TestGpgSignatureBound(t *testing.T) {
+	bin, out := fakeSkopeo(t)
+	store, img := gpgStore(t)
+	cfg := gpgTestConfig(store, bin)
+	cfg.Gpg.Verify.Fingerprints = []string{gpgTestKey}
+	ref := testRepo + ":multi"
+
+	// The fake verify rejects every forged signature.
+	gpgPushForged(t, store, img.index, 0, maxGpgSignatures)
+
+	calls := fakeCalls(t, out)
+
+	report := runGpgTest(t, GpgSign, cfg, []string{ref}, 1)
+
+	want := "failed " + ref + ": " + digest(img.index) +
+		": the manifest holds the limit of 64 signature artifacts and takes no more\n"
+	if !strings.Contains(report, want) {
+		t.Errorf("report:\n%s\nwant %q", report, want)
+	}
+
+	for _, argv := range fakeArgvs(t, out)[calls:] {
+		if argv[0] != "standalone-verify" {
+			t.Errorf("skopeo call %q, want only standalone-verify", argv)
+		}
+	}
+
+	if n := len(gpgSignatures(t, store, testRepo, img.index)); n != maxGpgSignatures {
+		t.Errorf("index has %d signature artifacts, want %d", n, maxGpgSignatures)
+	}
+
+	gpgPushForged(t, store, img.index, maxGpgSignatures, 1)
+
+	over := digest(img.index) + ": referrers of " + testRepo + "@" + digest(img.index) +
+		": more than 64 signature artifacts\n"
+
+	for _, tc := range []struct {
+		f    gpgFunc
+		want string
+	}{
+		{GpgVerify, "failed " + ref + ":\n  " + over},
+		{GpgSign, "failed " + ref + ": " + over},
+	} {
+		calls := fakeCalls(t, out)
+
+		report := runGpgTest(t, tc.f, cfg, []string{ref}, 1)
+		if !strings.Contains(report, tc.want) {
+			t.Errorf("report:\n%s\nwant %q", report, tc.want)
+		}
+
+		if n := fakeCalls(t, out) - calls; n != 0 {
+			t.Errorf("skopeo ran %d times on a manifest above the bound", n)
+		}
+	}
+}
+
+func TestGpgDockerManifestList(t *testing.T) {
+	bin, _ := fakeSkopeo(t)
+	store, img := gpgStore(t)
+	cfg := gpgTestConfig(store, bin)
+	ref := testRepo + ":list"
+
+	list := gpgPushList(t, store, testRepo, "list", mediaTypeDockerManifestList,
+		testManifest(), img.platform)
+
+	report := runGpgTest(t, GpgSign, cfg, []string{ref}, 0)
+	if !strings.Contains(report, "signed "+ref+": 3 manifests signed, 0 already signed") {
+		t.Errorf("report:\n%s\nwant 3 manifests signed", report)
+	}
+
+	descs := gpgSignatures(t, store, testRepo, list)
+	if len(descs) != 1 {
+		t.Fatalf("list has %d signature artifacts, want 1", len(descs))
+	}
+
+	var artifact ocispec.Manifest
+	if err := json.Unmarshal(
+		readArtifact(t, store, testRepo, descs[0].Digest),
+		&artifact,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if artifact.Subject == nil || artifact.Subject.MediaType != mediaTypeDockerManifestList {
+		t.Errorf("subject = %+v, want the media type %s", artifact.Subject,
+			mediaTypeDockerManifestList)
+	}
+
+	cfg.Gpg.Verify.Fingerprints = []string{gpgTestKey}
+
+	report = runGpgTest(t, GpgVerify, cfg, []string{ref}, 0)
+	if !strings.Contains(report, "verified "+ref+": 3 manifests\n") {
+		t.Errorf("report:\n%s\nwant 3 manifests verified", report)
+	}
+}
+
 // gpgPushIndex stores an OCI index of the manifests children in repo of
 // store under tag and returns it.
 func gpgPushIndex(t *testing.T, store StoreConfig, repo, tag string, children ...[]byte) []byte {
 	t.Helper()
 
-	index := ocispec.Index{SchemaVersion: 2, MediaType: ocispec.MediaTypeImageIndex}
+	return gpgPushList(t, store, repo, tag, ocispec.MediaTypeImageIndex, children...)
+}
 
-	for _, c := range children {
-		var probe struct {
-			MediaType string `json:"mediaType"`
-		}
+// gpgPushList stores an index of the media type mediaType that lists the
+// manifests children in repo of store under tag and returns it.
+func gpgPushList(
+	t *testing.T,
+	store StoreConfig,
+	repo, tag, mediaType string,
+	children ...[]byte,
+) []byte {
+	t.Helper()
 
-		if err := json.Unmarshal(c, &probe); err != nil {
-			t.Fatal(err)
-		}
-
-		index.Manifests = append(index.Manifests, ocispec.Descriptor{
-			MediaType: probe.MediaType,
-			Digest:    ocidigest.Digest(digest(c)),
-			Size:      int64(len(c)),
-		})
-	}
-
-	body, err := json.Marshal(index)
-	if err != nil {
-		t.Fatal(err)
-	}
+	body := indexOf(t, mediaType, children...)
 
 	sess := startTestSession(t, storeOnly(store), SessionOption{})
-	putRepoManifest(t, "http://"+sess.Addr(), repo, tag, ocispec.MediaTypeImageIndex, body)
+	putRepoManifest(t, "http://"+sess.Addr(), repo, tag, mediaType, body)
 
 	if err := sess.Close(); err != nil {
 		t.Fatal(err)
@@ -392,6 +569,35 @@ func gpgPushArtifact(t *testing.T, store StoreConfig, repo string, artifact, blo
 	pushBlob(t, baseUrl, repo, ocispec.DescriptorEmptyJSON.Data)
 	pushBlob(t, baseUrl, repo, blob)
 	putRepoManifest(t, baseUrl, repo, digest(artifact), ocispec.MediaTypeImageManifest, artifact)
+
+	if err := sess.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// gpgPushForged stores n forged signatures of the index subject, numbered
+// from first, in one session.
+func gpgPushForged(t *testing.T, store StoreConfig, subject []byte, first, n int) {
+	t.Helper()
+
+	sess := startTestSession(t, storeOnly(store), SessionOption{})
+	baseUrl := "http://" + sess.Addr()
+
+	pushBlob(t, baseUrl, testRepo, ocispec.DescriptorEmptyJSON.Data)
+
+	for i := first; i < first+n; i++ {
+		sig := fmt.Appendf(nil, "forged-%d", i)
+
+		artifact, err := signatureArtifact(gpgIndexDescriptor(subject), sig, testRepo+":multi",
+			gpgTestKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		pushBlob(t, baseUrl, testRepo, sig)
+		putRepoManifest(t, baseUrl, testRepo, digest(artifact), ocispec.MediaTypeImageManifest,
+			artifact)
+	}
 
 	if err := sess.Close(); err != nil {
 		t.Fatal(err)

@@ -54,18 +54,37 @@ const childWaitDelay = 5 * time.Second
 // runChild runs c and returns its exit code. The error reports a child that
 // does not start or whose end is unknown.
 func runChild(ctx context.Context, c childProcess) (int, error) {
+	end, err := runChildEnd(ctx, c)
+
+	return end.code, err
+}
+
+// childEnd is how a child ended.
+type childEnd struct {
+	// code is the exit status, or 128 plus the number of the signal that
+	// ended the child, as a shell reports it.
+	code int
+	// signal is the signal that ended the child, 0 when the child exited.
+	// A caller that must tell a verdict of the child from its death reads
+	// it, because an exit status of 128 or more may be the child's own.
+	signal syscall.Signal
+}
+
+// runChildEnd runs c and returns how it ended. The error reports a child
+// that does not start or whose end is unknown.
+func runChildEnd(ctx context.Context, c childProcess) (childEnd, error) {
 	cmd := exec.Command(c.bin, c.args...)
 	cmd.Env = c.env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.stdin, c.stdout, c.stderr
 	cmd.WaitDelay = childWaitDelay
 
 	if err := cmd.Start(); err != nil {
-		return 0, fmt.Errorf("%s: start %s: %w", c.name, c.bin, err)
+		return childEnd{}, fmt.Errorf("%s: start %s: %w", c.name, c.bin, err)
 	}
 
 	waitErr := waitChild(ctx, cmd, c.termGrace, c.killGrace)
 
-	return childExitCode(c.name, c.bin, cmd.ProcessState, waitErr)
+	return endOfChild(c.name, c.bin, cmd.ProcessState, waitErr)
 }
 
 // waitChild waits for the started cmd. After ctx ends it waits termGrace
@@ -111,23 +130,22 @@ func waitChild(ctx context.Context, cmd *exec.Cmd, termGrace, killGrace time.Dur
 	return <-done
 }
 
-// childExitCode turns the end of the child into its exit code. A signal that
-// ended the child gives 128 plus the signal number, as a shell reports it.
-func childExitCode(name, bin string, state *os.ProcessState, waitErr error) (int, error) {
+// endOfChild turns the state of the exited child into its childEnd.
+func endOfChild(name, bin string, state *os.ProcessState, waitErr error) (childEnd, error) {
 	// An exit status other than 0 arrives as *exec.ExitError. ErrWaitDelay
 	// reports a standard stream that stayed open after the child exited, and
 	// the child has an exit status then too.
 	_, exited := errors.AsType[*exec.ExitError](waitErr)
 	if state == nil || waitErr != nil && !exited && !errors.Is(waitErr, exec.ErrWaitDelay) {
-		return 0, fmt.Errorf("%s: wait for %s: %w", name, bin, waitErr)
+		return childEnd{}, fmt.Errorf("%s: wait for %s: %w", name, bin, waitErr)
 	}
 
 	if status, ok := state.Sys().(interface {
 		Signaled() bool
 		Signal() syscall.Signal
 	}); ok && status.Signaled() {
-		return 128 + int(status.Signal()), nil
+		return childEnd{code: 128 + int(status.Signal()), signal: status.Signal()}, nil
 	}
 
-	return state.ExitCode(), nil
+	return childEnd{code: state.ExitCode()}, nil
 }

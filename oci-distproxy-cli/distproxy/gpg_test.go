@@ -162,6 +162,32 @@ func TestGpgRefused(t *testing.T) {
 	}
 }
 
+// TestGpgVerifyEmptyFingerprintInConfigFile checks that an empty fingerprint
+// of the config file does not widen the trust to every key of the key file.
+func TestGpgVerifyEmptyFingerprintInConfigFile(t *testing.T) {
+	bin, out := fakeSkopeo(t)
+	store, _ := gpgStore(t)
+	keyFile := writeFile(t, "trusted.gpg", "keys")
+	path := writeFile(t, "config.yaml",
+		"gpg:\n  verify:\n    key_file: "+keyFile+"\n    fingerprints: [\"\"]\n")
+
+	cfg, _, err := LoadConfig(LoadConfigOption{Path: path, LookupEnv: lookupIn(nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.Store, cfg.Skopeo.Bin = store, bin
+
+	code, err := GpgVerify(t.Context(), cfg, GpgRun{Refs: []string{testRepo + ":multi"}})
+	if err == nil || code != 0 || !strings.Contains(err.Error(), `"" is no full key fingerprint`) {
+		t.Errorf("GpgVerify = %d, %v; want the empty fingerprint refused", code, err)
+	}
+
+	if n := fakeCalls(t, out); n != 0 {
+		t.Errorf("skopeo ran %d times", n)
+	}
+}
+
 func TestGpgImage(t *testing.T) {
 	const d = "sha256:0000000000000000000000000000000000000000000000000000000000000001"
 

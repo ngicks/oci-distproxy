@@ -136,15 +136,23 @@ func (v gpgVerifier) verify(
 			continue
 		}
 
-		reason, err := sk.verify(ctx, file, identity, v.trust, sig)
+		end, err := sk.verify(ctx, file, identity, v.trust, sig)
 		if err != nil {
 			return nil, err
 		}
 
-		if reason == "" {
+		// A check that ctx cut short or a signal ended gives no verdict. It
+		// fails m even beside an accepted signature, so that an interrupted
+		// run never reports m verified on a check that did not finish.
+		switch {
+		case end.reason == "":
 			accepted = true
-		} else if !slices.Contains(rejected, reason) {
-			rejected = append(rejected, reason)
+		case ctx.Err() != nil:
+			return []string{"interrupted"}, nil
+		case end.killed:
+			return []string{end.reason}, nil
+		case !slices.Contains(rejected, end.reason):
+			rejected = append(rejected, end.reason)
 		}
 	}
 

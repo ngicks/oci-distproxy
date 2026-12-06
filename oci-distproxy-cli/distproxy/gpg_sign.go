@@ -87,7 +87,7 @@ func (s gpgSigner) do(
 			return failAt(res, m.desc, err.Error()), nil
 		}
 
-		signed, err := s.signed(ctx, c, sk, m, descs, file, img.identity)
+		signed, reason, err := s.signed(ctx, c, sk, m, descs, file, img.identity)
 		if err != nil {
 			return gpgResult{}, err
 		}
@@ -101,6 +101,19 @@ func (s gpgSigner) do(
 		// starts after ctx ended.
 		if ctx.Err() != nil {
 			return failAt(res, m.desc, "interrupted"), nil
+		}
+
+		// A skip check without a verdict may have missed an accepted
+		// signature, and a sign would add a duplicate.
+		if reason != "" {
+			return failAt(res, m.desc, reason), nil
+		}
+
+		// A new artifact would fail every later verify and sign of m.
+		if len(descs) >= maxGpgSignatures {
+			return failAt(res, m.desc, fmt.Sprintf(
+				"the manifest holds the limit of %d signature artifacts and takes no more",
+				maxGpgSignatures)), nil
 		}
 
 		sig, reason, err := sk.sign(ctx, file, img.identity, s.key, s.passphraseFile)
@@ -124,7 +137,8 @@ func (s gpgSigner) do(
 
 // signed reports whether one of the signatures descs of m is accepted for
 // identity and the key. A signature that cannot be read counts as not
-// accepted: a new one is added beside it.
+// accepted: a new one is added beside it. A reason that is not empty tells
+// why the check has no verdict.
 func (s gpgSigner) signed(
 	ctx context.Context,
 	c storeClient,
@@ -132,10 +146,10 @@ func (s gpgSigner) signed(
 	m gpgManifest,
 	descs []ocispec.Descriptor,
 	file, identity string,
-) (bool, error) {
+) (signed bool, reason string, err error) {
 	for _, desc := range descs {
 		if ctx.Err() != nil {
-			return false, nil
+			return false, "", nil
 		}
 
 		sig, err := c.signature(ctx, desc, m.desc.Digest)
@@ -143,17 +157,20 @@ func (s gpgSigner) signed(
 			continue
 		}
 
-		reason, err := sk.verify(ctx, file, identity, gpgTrust{fingerprints: s.key}, sig)
+		end, err := sk.verify(ctx, file, identity, gpgTrust{fingerprints: s.key}, sig)
 		if err != nil {
-			return false, err
+			return false, "", err
 		}
 
-		if reason == "" {
-			return true, nil
+		switch {
+		case end.reason == "":
+			return true, "", nil
+		case end.killed:
+			return false, "check the present signatures: " + end.reason, nil
 		}
 	}
 
-	return false, nil
+	return false, "", nil
 }
 
 // push stores sig as a referrer of subject: the empty config blob, the

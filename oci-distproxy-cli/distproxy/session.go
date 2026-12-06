@@ -49,10 +49,11 @@ type SessionOption struct {
 // 127.0.0.1 until Close is called or ctx ends. With opt.NoListen it serves
 // the store through Handler only.
 //
-// A session is private to one run of a wrapper that hands its address to a
-// child process, so it ignores cfg.Serve.Addr: a fixed address could collide
-// with a running serve or with a second wrapper run, and any address but
-// loopback would expose the store to the network. The write-once setting
+// A session is private to one run of a wrapper. A listening session hands
+// its address to a child process, and a session of SessionOption.NoListen
+// serves the wrapper in process. StartSession ignores cfg.Serve.Addr: a fixed
+// address could collide with a running serve or with a second wrapper run,
+// and any address but loopback would expose the store to the network. The write-once setting
 // comes from cfg.Serve.WriteOnce.
 //
 // The caller calls Close to release the store, also after ctx ended.
