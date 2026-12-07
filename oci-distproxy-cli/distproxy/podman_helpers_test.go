@@ -4,10 +4,13 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -25,13 +28,17 @@ var deadProxyEnv = []string{
 	"no_proxy=127.0.0.1",
 }
 
-// requirePodman skips the test unless podman runs on this machine.
-func requirePodman(t *testing.T) {
+// requirePodman skips the test unless podman runs on this machine. It gives
+// the test a private podman storage pool with isolatePodmanStorage before
+// the first podman call, and returns the directory of the pool.
+func requirePodman(t *testing.T) string {
 	t.Helper()
 
 	if _, err := exec.LookPath("podman"); err != nil {
 		t.Skip("podman is not on PATH")
 	}
+
+	pool := isolatePodmanStorage(t)
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -39,10 +46,93 @@ func requirePodman(t *testing.T) {
 	if out, err := exec.CommandContext(ctx, "podman", "info").CombinedOutput(); err != nil {
 		t.Skipf("podman info fails: %v\n%s", err, out)
 	}
+
+	return pool
 }
 
-// testImageRef returns a reference below docker.io that no other test and no
-// image of the user shares.
+// isolatePodmanStorage points every podman of the test at a new storage pool
+// in a temporary directory, and returns the directory. The test process
+// carries the setting in its environment, so the podman that the wrapper
+// starts inherits it without any change to the arguments of the wrapper.
+//
+// The pool uses the vfs driver, which needs neither fuse nor overlay, and no
+// additional image store. A test can therefore neither read nor change the
+// images of the user, including a read-only image store of the host.
+//
+// podman reads only the storage.conf that CONTAINERS_STORAGE_CONF names, in
+// place of the files of the user and of the system. STORAGE_DRIVER and
+// STORAGE_OPTS still apply on top of that file, and STORAGE_OPTS can add an
+// additional image store, so both are unset.
+//
+// The pool lives below a short path from os.MkdirTemp. podman keeps lock
+// files and container sockets in the run root, and a socket path is limited
+// to about 100 bytes, which a t.TempDir path may exceed.
+//
+// The cleanup removes the directory itself. podman system reset would also
+// remove directories of the engine configuration, such as its tmp_dir, which
+// the pool shares with the podman of the user.
+func isolatePodmanStorage(t *testing.T) string {
+	t.Helper()
+
+	dir, err := os.MkdirTemp("", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := removePodmanPool(dir); err != nil {
+			t.Errorf("remove the podman storage pool: %v", err)
+		}
+	})
+
+	conf := filepath.Join(dir, "storage.conf")
+	if err := os.WriteFile(conf, fmt.Appendf(nil,
+		"[storage]\ndriver = \"vfs\"\ngraphroot = %q\nrunroot = %q\n",
+		filepath.Join(dir, "root"), filepath.Join(dir, "run"),
+	), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("CONTAINERS_STORAGE_CONF", conf)
+
+	for _, name := range []string{"STORAGE_DRIVER", "STORAGE_OPTS"} {
+		// t.Setenv records the old value for the restore; it cannot unset.
+		t.Setenv(name, "")
+
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return dir
+}
+
+// removePodmanPool removes the pool directory of isolatePodmanStorage. A
+// layer of the vfs driver keeps the modes of its tar entries, so a directory
+// may lack the permission to list or to remove its entries. The test layers
+// hold files of the user only, which a rootless podman maps to the user, so
+// no entry needs podman unshare.
+func removePodmanPool(dir string) error {
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() {
+			return os.Chmod(path, 0o700)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	return os.RemoveAll(dir)
+}
+
+// testImageRef returns a reference below docker.io that no other test
+// shares.
 func testImageRef(t *testing.T, name string) string {
 	t.Helper()
 
@@ -52,24 +142,6 @@ func testImageRef(t *testing.T, name string) string {
 		os.Getpid(),
 		time.Now().UnixNano(),
 	)
-}
-
-// removePodmanImage removes ref from the podman storage when the test ends.
-func removePodmanImage(t *testing.T, ref string) {
-	t.Helper()
-
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-
-		if exec.CommandContext(ctx, "podman", "image", "exists", ref).Run() != nil {
-			return
-		}
-
-		if out, err := exec.CommandContext(ctx, "podman", "rmi", ref).CombinedOutput(); err != nil {
-			t.Errorf("podman rmi %s: %v\n%s", ref, err, out)
-		}
-	})
 }
 
 // podmanImageExists reports whether ref is in the podman storage.
@@ -118,7 +190,10 @@ func pushPodmanImage(t *testing.T, baseUrl, ref string) {
 	}
 }
 
-// tarLayer is an uncompressed layer with one file holding content.
+// tarLayer is an uncompressed layer with one file holding content and one
+// file of random text. The random file makes the layer and every image built
+// on it unique, so that no image of a test shares its ID with an image the
+// podman storage already holds.
 func tarLayer(t *testing.T, content string) []byte {
 	t.Helper()
 
@@ -126,22 +201,24 @@ func tarLayer(t *testing.T, content string) []byte {
 
 	tw := tar.NewWriter(&buf)
 
-	err := tw.WriteHeader(&tar.Header{
-		Name:     "ref",
-		Mode:     0o644,
-		Size:     int64(len(content)),
-		Typeflag: tar.TypeReg,
-		ModTime:  time.Unix(0, 0),
-	})
-	if err == nil {
-		_, err = tw.Write([]byte(content))
+	for _, f := range [][2]string{{"ref", content}, {"nonce", rand.Text()}} {
+		err := tw.WriteHeader(&tar.Header{
+			Name:     f[0],
+			Mode:     0o644,
+			Size:     int64(len(f[1])),
+			Typeflag: tar.TypeReg,
+			ModTime:  time.Unix(0, 0),
+		})
+		if err == nil {
+			_, err = tw.Write([]byte(f[1]))
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	if err == nil {
-		err = tw.Close()
-	}
-
-	if err != nil {
+	if err := tw.Close(); err != nil {
 		t.Fatal(err)
 	}
 

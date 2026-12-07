@@ -23,7 +23,7 @@ func TestSkopeoCopyRefused(t *testing.T) {
 	dir := func(name string) StoreConfig {
 		return StoreConfig{Dir: filepath.Join(t.TempDir(), name), Layout: "registry"}
 	}
-	good := []string{"docker.io/library/busybox:latest"}
+	good := []string{"docker.io/library/busybox:1.37.0"}
 
 	for _, tc := range []struct {
 		name string
@@ -279,7 +279,9 @@ func TestSkopeoCopyArgs(t *testing.T) {
 			},
 		},
 		{
-			name:    "remote to store",
+			// The reference grammar gives a ref without tag and digest the
+			// default tag latest, and both sides name it.
+			name:    "remote to store by a ref without tag and digest",
 			src:     remote(sourceSide),
 			dest:    store(destinationSide, "127.0.0.1:1002"),
 			ref:     "docker.io/ubuntu",

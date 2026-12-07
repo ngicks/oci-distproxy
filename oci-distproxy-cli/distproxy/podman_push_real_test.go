@@ -32,8 +32,6 @@ func TestPodmanPushWithPodman(t *testing.T) {
 	gzipRef := ref + "-gzip"
 	repo, tag, _ := strings.Cut(ref, ":")
 
-	removePodmanImage(t, ref)
-	removePodmanImage(t, gzipRef)
 	importPodmanImage(t, ref, "first image")
 
 	push := func(image string, options ...string) (int, string) {

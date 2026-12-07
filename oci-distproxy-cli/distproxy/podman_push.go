@@ -41,6 +41,10 @@ type PodmanPushRun struct {
 // own default for the other one. Recompressed layers change the digests of
 // the layers and of the manifest.
 //
+// PodmanPush adds --remove-signatures to every push. A --remove-signatures
+// option in run.Args, with or without a boolean value, turns the default
+// off.
+//
 // A store that takes no write is refused before anything starts: a config
 // with serve.read_only, a tar store, and a url store without url_write.
 func PodmanPush(ctx context.Context, cfg Config, run PodmanPushRun) (exitCode int, err error) {
@@ -50,7 +54,7 @@ func PodmanPush(ctx context.Context, cfg Config, run PodmanPushRun) (exitCode in
 	}
 
 	return runPodman(ctx, cfg, PodmanRun{Stdout: run.Stdout, Stderr: run.Stderr}, podmanPlan{
-		args: func(addr string, _ *Session) ([][]string, error) {
+		args: func(addr string, _ podmanFiles, _ *Session) ([][]string, error) {
 			return [][]string{pushArgs(addr, image, run.Args)}, nil
 		},
 	})
@@ -105,12 +109,27 @@ func pushArgs(addr string, image imageRef, options []string) []string {
 		defaults = pushCompressionDefaults
 	}
 
+	// podman keeps the signatures of an image that it pulled with a
+	// signature check. podman refuses a push that changes the compression of
+	// a layer of such an image. The change would invalidate the signatures.
+	// The store keeps its own signatures as referrers of the stored
+	// manifests. The copies in podman are not needed.
+	if !slices.ContainsFunc(options, isRemoveSignaturesOption) {
+		defaults = slices.Concat([]string{"--remove-signatures"}, defaults)
+	}
+
 	return slices.Concat(
 		[]string{"push"},
 		defaults,
 		options,
 		[]string{image.given, "docker://" + addr + "/" + image.storedString()},
 	)
+}
+
+// isRemoveSignaturesOption reports whether option is --remove-signatures,
+// with or without a boolean value.
+func isRemoveSignaturesOption(option string) bool {
+	return option == "--remove-signatures" || strings.HasPrefix(option, "--remove-signatures=")
 }
 
 // isCompressionOption reports whether option sets the compression format or

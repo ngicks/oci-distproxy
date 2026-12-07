@@ -50,6 +50,18 @@ func revisionLinkPath(repo string, dgst digest.Digest) (string, error) {
 	}.String(), nil
 }
 
+func layerLinkPath(repo string, dgst digest.Digest) (string, error) {
+	if err := validate(repo, dgst); err != nil {
+		return "", err
+	}
+
+	return registrypath.Path{
+		Kind:   registrypath.KindLayerLink,
+		Name:   repo,
+		Digest: dgst,
+	}.String(), nil
+}
+
 func tagCurrentLinkPath(repo, tag string) (string, error) {
 	if _, err := reference.WithName(repo); err != nil {
 		return "", fmt.Errorf("repository name: %w", err)

@@ -195,6 +195,8 @@ func TestGpgImage(t *testing.T) {
 		ref, identity, stored, read string
 	}{
 		{
+			// The reference grammar gives a ref without tag and digest the
+			// default tag latest. The identity and the stored tag name it.
 			"docker.io/library/busybox", "docker.io/library/busybox:latest",
 			"docker.io/library/busybox", "latest",
 		},

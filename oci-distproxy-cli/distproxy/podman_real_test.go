@@ -39,8 +39,6 @@ func TestRunPodmanWithPodman(t *testing.T) {
 
 	before := containersConfigSnapshot(t)
 
-	removePodmanImage(t, ref)
-
 	var stderr strings.Builder
 
 	code, err := RunPodman(t.Context(), cfg, PodmanRun{

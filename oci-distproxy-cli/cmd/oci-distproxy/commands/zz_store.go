@@ -54,22 +54,34 @@ func registerPodmanFlags(cmd *cobra.Command) {
 // podmanConfig loads the config of a podman command with the flags of
 // registerPodmanFlags on top, and writes the warnings to the stderr of cmd.
 func podmanConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, error) {
-	store, err := storeFlags(cmd)
-	if err != nil {
-		return distproxy.Config{}, err
-	}
-
 	var podman distproxy.PodmanConfigPartial
 	if err := podman.FromFlagSet(cmd.Flags()); err != nil {
 		return distproxy.Config{}, err
 	}
 
+	return loadPodmanConfig(cmd, flagConfig, podman, distproxy.ConfigPartial{})
+}
+
+// loadPodmanConfig loads the config of a podman command with the store flags
+// of cmd, podman and the other sections of flags on top, and writes the
+// warnings to the stderr of cmd.
+func loadPodmanConfig(
+	cmd *cobra.Command,
+	flagConfig string,
+	podman distproxy.PodmanConfigPartial,
+	flags distproxy.ConfigPartial,
+) (distproxy.Config, error) {
+	store, err := storeFlags(cmd)
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	flags.Store = und.Defined(store)
+	flags.Podman = und.Defined(podman)
+
 	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
-		Path: flagConfig,
-		Flags: distproxy.ConfigPartial{
-			Store:  und.Defined(store),
-			Podman: und.Defined(podman),
-		},
+		Path:  flagConfig,
+		Flags: flags,
 	})
 	if err != nil {
 		return distproxy.Config{}, err

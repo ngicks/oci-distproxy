@@ -12,6 +12,8 @@ import (
 
 	ocidigest "github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/simplesigning"
 )
 
 // storeClient reads and writes one stored repository through the handler of
@@ -36,16 +38,15 @@ const (
 	// maxManifestSize bounds a manifest and a page of the referrers API. It
 	// is the manifest limit of the registry, so that the registry stores no
 	// manifest above it.
-	maxManifestSize = 4 << 20
+	maxManifestSize = simplesigning.MaxManifestSize
 	// maxGpgManifests bounds the manifests reachable from one ref. The
 	// manifests stay in memory while the ref is handled, so the bound also
 	// bounds that memory at maxGpgManifests times maxManifestSize.
 	maxGpgManifests = 256
 	// maxGpgSignatures bounds the signature artifacts of one manifest. Each
 	// artifact costs a skopeo run, so a store that lists many could keep a
-	// run starting skopeo for hours. Signatures of a few keys for a few refs
-	// stay far below it.
-	maxGpgSignatures = 64
+	// run starting skopeo for hours.
+	maxGpgSignatures = simplesigning.MaxSignatures
 )
 
 // manifestsOf returns the manifest that ref names and every manifest
@@ -207,7 +208,7 @@ func (c storeClient) signature(
 		return nil, err
 	}
 
-	layer, err := signatureLayer(m.body, subject)
+	layer, err := simplesigning.SignatureLayer(m.body, subject)
 	if err != nil {
 		return nil, fmt.Errorf("signature %s: %w", desc.Digest, err)
 	}

@@ -240,7 +240,7 @@ func TestRunPodmanSignal(t *testing.T) {
 			start := time.Now()
 
 			code, err := runPodman(ctx, cfg, PodmanRun{}, podmanPlan{
-				args: func(string, *Session) ([][]string, error) {
+				args: func(string, podmanFiles, *Session) ([][]string, error) {
 					return [][]string{{"run"}}, nil
 				},
 				termGrace: termGrace,

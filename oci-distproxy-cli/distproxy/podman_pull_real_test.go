@@ -30,7 +30,6 @@ func TestPodmanPullWithPodman(t *testing.T) {
 
 	for _, ref := range append([]string{byDigest}, tagged...) {
 		pushPodmanImage(t, base, ref)
-		removePodmanImage(t, ref)
 	}
 
 	repo, tag, _ := strings.Cut(byDigest, ":")
@@ -41,9 +40,6 @@ func TestPodmanPullWithPodman(t *testing.T) {
 	if err := sess.Close(); err != nil {
 		t.Fatal(err)
 	}
-
-	// The cleanup of the digest ref runs after the cleanup of the tags.
-	removePodmanImage(t, digestRef)
 
 	pull := func(run PodmanPullRun) (int, string) {
 		t.Helper()

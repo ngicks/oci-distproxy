@@ -43,7 +43,7 @@ func TestPodmanUsageErrors(t *testing.T) {
 func TestPodmanPassesThroughExitCode(t *testing.T) {
 	bin, argv := recordingPodman(t, 3)
 
-	args := []string{"pull", "--tls-verify=true", "--", "docker.io/library/busybox:latest"}
+	args := []string{"pull", "--tls-verify=true", "--", "docker.io/library/busybox:1.37.0"}
 
 	err := executePodman(t, append([]string{
 		"podman", "--dir", t.TempDir(), "--podman-bin", bin, "--read-only", "--",
@@ -78,7 +78,7 @@ func TestPodmanRefusesRemote(t *testing.T) {
 	}{
 		{"true", []string{"podman"}, []string{"--", "version"}},
 		{"false", []string{"podman"}, []string{"--", "--remote", "version"}},
-		{"true", []string{"podman", "pull"}, []string{"docker.io/library/busybox:latest"}},
+		{"true", []string{"podman", "pull"}, []string{"docker.io/library/busybox:1.37.0"}},
 		{"true", []string{"podman", "push"}, []string{"docker.io/example/app:v1"}},
 	} {
 		bin, argv := recordingPodman(t, 0)

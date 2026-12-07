@@ -38,7 +38,7 @@ only. The options after -- pass to every skopeo copy run.
 The exit code is 0 when every ref was copied and 1 when a ref failed. A
 failure of the wrapper itself exits with 125.`,
 		Example: `  oci-distproxy skopeo copy --src-dir ./durable --dest-dir ./export \
-    --dest-layout flat docker.io/library/busybox:latest
+    --dest-layout flat docker.io/library/busybox:1.37.0
   oci-distproxy skopeo copy --src-dir ./export --src-layout flat \
     --dest-s3-bucket images --all
   oci-distproxy skopeo copy --src-remote --dest-dir ./durable \

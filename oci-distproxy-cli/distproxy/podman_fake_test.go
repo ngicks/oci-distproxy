@@ -21,8 +21,12 @@ import (
 // ignores SIGTERM with $FAKE_PODMAN_IGNORE_TERM. With $FAKE_PODMAN_EXEC_SLEEP
 // the sleep replaces the script, so SIGTERM ends the process.
 //
-// Each call also counts itself in $out.count and keeps its arguments and
-// registries.conf in $out.argv.<n> and $out.conf.<n>. Call
+// It records $CONTAINERS_POLICY_JSON, or <unset>, in $out.policyenv, and a
+// copy and the mode of the file it names in $out.policy and $out.policymode.
+//
+// Each call also counts itself in $out.count and keeps its arguments,
+// registries.conf and $CONTAINERS_POLICY_JSON in $out.argv.<n>, $out.conf.<n>
+// and $out.policyenv.<n>. Call
 // $FAKE_PODMAN_FAIL_CALL exits 9. With $FAKE_PODMAN_WAIT the script creates
 // $out.started and waits until $out.release exists.
 //
@@ -45,6 +49,12 @@ echo "$n" > "$out.count"
 printf '%s\0' "$@" > "$out.argv"
 printf '%s\0' "$@" > "$out.argv.$n"
 cp "$CONTAINERS_REGISTRIES_CONF" "$out.conf.$n"
+echo "${CONTAINERS_POLICY_JSON-<unset>}" > "$out.policyenv"
+echo "${CONTAINERS_POLICY_JSON-<unset>}" > "$out.policyenv.$n"
+if [ -f "${CONTAINERS_POLICY_JSON-}" ]; then
+  cp "$CONTAINERS_POLICY_JSON" "$out.policy"
+  ls -l "$CONTAINERS_POLICY_JSON" | cut -c1-10 > "$out.policymode"
+fi
 {
   echo "conf=$CONTAINERS_REGISTRIES_CONF"
   echo "override=${CONTAINERS_REGISTRIES_CONF_OVERRIDE-<unset>}"

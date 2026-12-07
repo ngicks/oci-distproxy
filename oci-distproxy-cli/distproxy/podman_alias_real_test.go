@@ -29,7 +29,6 @@ func TestPodmanAliasWithPodman(t *testing.T) {
 
 	ref := fmt.Sprintf("%s:p%d-%d", repo, os.Getpid(), time.Now().UnixNano())
 
-	removePodmanImage(t, ref)
 	importPodmanImage(t, ref, "alias image")
 
 	var stderr strings.Builder

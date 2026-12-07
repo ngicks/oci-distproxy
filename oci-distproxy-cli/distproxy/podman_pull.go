@@ -49,6 +49,21 @@ type PodmanPullRun struct {
 // replaces each ref, a repository without tag and digest, by its tags in the
 // store. Any other option passes through.
 //
+// With cfg.Podman.Verify, podman checks the signatures of every image it
+// pulls. PodmanPull writes a policy.json beside the registries.conf. Every
+// podman pull of the run gets the file by --signature-policy and by
+// CONTAINERS_POLICY_JSON. The file replaces the policy of the user. The
+// policy rejects every image without a signature of a key of
+// cfg.Gpg.Verify.KeyFile. The session serves the signatures that gpg sign
+// stored through the registry signatures extension. podman checks the
+// manifest it pulls for its platform. The signature must name the ref given
+// to podman. A pull by digest accepts a signature of any tag of the same
+// repository. PodmanPull refuses verify without a key file. A policy cannot
+// pin fingerprints. PodmanPull therefore refuses verify with configured
+// fingerprints. PodmanPull also refuses verify with --signature-policy in
+// run.Args. Without verify, podman keeps its own policy and the session does
+// not announce the extension.
+//
 // Many refs run podman several times, each time with at most 500 refs and
 // 64 KiB of arguments, so the command line stays below the limit of the
 // system. The first run that fails
@@ -84,6 +99,18 @@ func podmanPull(
 		return 0, fmt.Errorf("podman pull: %w", err)
 	}
 
+	var policy func() ([]byte, error)
+	if cfg.Podman.Verify {
+		policy = func() ([]byte, error) {
+			p, err := pullPolicy(cfg, options)
+			if err != nil {
+				return nil, fmt.Errorf("podman pull: %w", err)
+			}
+
+			return p, nil
+		}
+	}
+
 	hosts := make([]string, 0, len(refs))
 	for _, r := range refs {
 		hosts = append(hosts, r.host())
@@ -92,7 +119,8 @@ func podmanPull(
 	return runPodman(ctx, cfg, PodmanRun{Stdout: run.Stdout, Stderr: run.Stderr}, podmanPlan{
 		readOnly:   true,
 		extraHosts: hosts,
-		args: func(_ string, sess *Session) ([][]string, error) {
+		policy:     policy,
+		args: func(_ string, files podmanFiles, sess *Session) ([][]string, error) {
 			names, err := pullNames(ctx, sess, run.All, allTags, refs)
 			if err != nil {
 				return nil, fmt.Errorf("pull: %s: %w", sess.store.location, err)
@@ -107,9 +135,25 @@ func podmanPull(
 				return nil, nil
 			}
 
-			return pullBatches(options, names, limit), nil
+			return pullBatches(pullOptions(options, files), names, limit), nil
 		},
 	})
+}
+
+// pullOptions returns options with --signature-policy naming the policy of
+// files in front, when files has one.
+//
+// containers/image versions before CONTAINERS_POLICY_JSON ignore the
+// variable and load the policy of the user, which may accept every image.
+// podman pull ranks --signature-policy above every other source of the
+// policy. The variable stays as well, so the policy holds when podman
+// ignores either source.
+func pullOptions(options []string, files podmanFiles) []string {
+	if files.policy == "" {
+		return options
+	}
+
+	return slices.Concat([]string{"--signature-policy", files.policy}, options)
 }
 
 // checkPull refuses a pull that cannot work before anything starts, and

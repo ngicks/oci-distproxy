@@ -24,13 +24,22 @@ func TestPodmanPushCommand(t *testing.T) {
 	}
 
 	got := readArgv(t, argv)
-	if len(got) != 5 ||
+	if len(got) != 6 ||
 		!slices.Equal(
-			got[:4],
-			[]string{"push", "--compression-level", "5", "docker.io/example/app:v1"},
+			got[:5],
+			[]string{
+				"push",
+				"--remove-signatures",
+				"--compression-level",
+				"5",
+				"docker.io/example/app:v1",
+			},
 		) ||
-		!strings.HasSuffix(got[4], "/docker.io/example/app:v1") {
-		t.Errorf("argv = %q, want push, the option, the image and the store destination", got)
+		!strings.HasSuffix(got[5], "/docker.io/example/app:v1") {
+		t.Errorf(
+			"argv = %q, want push, --remove-signatures, the option, the image and the store destination",
+			got,
+		)
 	}
 }
 

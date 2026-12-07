@@ -61,6 +61,10 @@
 // | GetContent | referrer link | registrylayout Referrers | referrers GET |
 // | Stat | revision link | registrylayout ReadManifest | referrers GET, DELETE |
 // | GetContent | blob data | registrylayout ReadManifest | referrers GET, DELETE |
+// | Stat | revision link | registrylayout ReadManifestLimited | signatures GET |
+// | Stat, Reader | blob data | registrylayout ReadManifestLimited | signatures GET |
+// | Stat | layer link | registrylayout ReadBlob | signatures GET |
+// | Stat, Reader | blob data | registrylayout ReadBlob | signatures GET |
 // | GetContent | tag current link | registrylayout ResolveTag | manifest PUT, write-once |
 // | GetContent, Stat | every write target | writeonce driver | every write, write-once |
 //

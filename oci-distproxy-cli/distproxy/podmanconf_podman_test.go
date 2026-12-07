@@ -34,8 +34,6 @@ func TestPodmanconfWithPodman(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	removePodmanImage(t, ref)
-
 	out, _, err := runPodmanWithConf(t, conf, 2*time.Minute, "pull", "--quiet", ref)
 	if err != nil {
 		t.Fatalf("podman pull %s: %v\n%s", ref, err, out)
@@ -75,8 +73,6 @@ func TestPodmanconfWithPodman(t *testing.T) {
 		// host without a dot, so podman tries it through the dead proxy.
 		// Either pull must fail without a hang and without an image.
 		for _, missing := range []string{"localhost:5000/x:y", "localhost:5001/x:y"} {
-			removePodmanImage(t, missing)
-
 			out, _, err := runPodmanWithConf(t, conf, time.Minute, "pull", "--retry", "0", missing)
 			if err == nil {
 				t.Errorf("podman pull %s succeeded:\n%s", missing, out)

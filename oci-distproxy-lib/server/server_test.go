@@ -30,14 +30,14 @@ func testServerPushPull(t *testing.T, st testStore) {
 	img := registrytest.NewImage(t, "server-test")
 
 	for _, repo := range repos {
-		pushed := registrytest.Push(t, baseUrl, repo, "latest", img)
+		pushed := registrytest.Push(t, baseUrl, repo, "v1", img)
 		if pushed != img.ManifestDigest {
 			t.Errorf("push %s: Docker-Content-Digest %q, want %q", repo, pushed, img.ManifestDigest)
 		}
 	}
 
 	for _, repo := range repos {
-		for _, ref := range []string{"latest", img.ManifestDigest} {
+		for _, ref := range []string{"v1", img.ManifestDigest} {
 			resp, body := registrytest.GetManifest(t, baseUrl, repo, ref)
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("GET manifest %s@%s: status %d, body %s", repo, ref, resp.StatusCode, body)
@@ -90,14 +90,14 @@ func TestServerNotFound(t *testing.T) {
 		t,
 		baseUrl,
 		"docker.io/library/ubuntu",
-		"latest",
+		"v1",
 		registrytest.NewImage(t, "not-found"),
 	)
 
 	for _, c := range []struct {
 		repo, ref string
 	}{
-		{"docker.io/library/missing", "latest"},
+		{"docker.io/library/missing", "v1"},
 		{"docker.io/library/ubuntu", "missing"},
 		{"docker.io/library/ubuntu", registrytest.Digest([]byte("missing"))},
 	} {
@@ -122,7 +122,7 @@ func testServerDelete(t *testing.T, st testStore) {
 	const repo = "docker.io/library/ubuntu"
 
 	img := registrytest.NewImage(t, "delete")
-	registrytest.Push(t, baseUrl, repo, "latest", img)
+	registrytest.Push(t, baseUrl, repo, "v1", img)
 
 	for _, p := range []string{
 		"/v2/" + repo + "/manifests/" + img.ManifestDigest,

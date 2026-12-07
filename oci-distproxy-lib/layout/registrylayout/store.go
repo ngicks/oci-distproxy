@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"regexp"
@@ -17,9 +18,11 @@ import (
 	"github.com/opencontainers/go-digest"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/mediatype"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/simplesigning"
 )
 
-// Store implements referrers.Index, referrers.ManifestReader and
+// Store implements referrers.Index, referrers.ManifestReader,
+// simplesigning.ManifestReader, simplesigning.BlobReader and
 // writeonce.TagResolver on a registry layout.
 //
 // The referrers index keeps one link file per subject and referrer at
@@ -191,6 +194,61 @@ func (s *Store) ReadManifest(
 	return mediaType, body, nil
 }
 
+// ReadManifestLimited reads the manifest dgst of repo as ReadManifest does,
+// and refuses a manifest larger than maxSize bytes with an error matching
+// simplesigning.ErrManifestTooLarge. It returns an error matching
+// fs.ErrNotExist when repo does not hold the manifest.
+//
+// The body is not parsed. The caller parses it into the type it expects.
+func (s *Store) ReadManifestLimited(
+	ctx context.Context,
+	repo string,
+	dgst digest.Digest,
+	maxSize int64,
+) ([]byte, error) {
+	revision, err := revisionLinkPath(repo, dgst)
+	if err != nil {
+		return nil, fmt.Errorf("registrylayout: read manifest %s@%s: %w", repo, dgst, err)
+	}
+
+	body, err := s.readLinked(ctx, revision, "revision link", dgst, maxSize)
+	if _, ok := errors.AsType[sizeLimitError](err); ok {
+		err = fmt.Errorf("%w: %w", simplesigning.ErrManifestTooLarge, err)
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("registrylayout: read manifest %s@%s: %w", repo, dgst, err)
+	}
+
+	return body, nil
+}
+
+// ReadBlob reads the blob dgst of repo the way the registry resolves it: the
+// repository must link the layer, and the content comes from the shared blob
+// store. It refuses a blob larger than maxSize bytes before reading it, and
+// returns an error matching fs.ErrNotExist when repo does not hold the blob.
+//
+// The content is not checked against dgst. The caller knows which algorithm
+// and size it expects.
+func (s *Store) ReadBlob(
+	ctx context.Context,
+	repo string,
+	dgst digest.Digest,
+	maxSize int64,
+) ([]byte, error) {
+	link, err := layerLinkPath(repo, dgst)
+	if err != nil {
+		return nil, fmt.Errorf("registrylayout: read blob %s@%s: %w", repo, dgst, err)
+	}
+
+	content, err := s.readLinked(ctx, link, "layer link", dgst, maxSize)
+	if err != nil {
+		return nil, fmt.Errorf("registrylayout: read blob %s@%s: %w", repo, dgst, err)
+	}
+
+	return content, nil
+}
+
 // ResolveTag returns the digest the tag of repo points at, read from
 // repositories/<name>/_manifests/tags/<tag>/current/link. found is false when
 // the tag does not exist.
@@ -209,6 +267,64 @@ func (s *Store) ResolveTag(ctx context.Context, repo, tag string) (digest.Digest
 }
 
 var anchoredTagRegexp = regexp.MustCompile(`^(?:` + reference.TagRegexp.String() + `)$`)
+
+// sizeLimitError is the error of readLinked for data larger than its limit.
+// size is -1 when the read found the excess.
+type sizeLimitError struct {
+	size, limit int64
+}
+
+func (e sizeLimitError) Error() string {
+	if e.size < 0 {
+		return fmt.Sprintf("more than %d bytes", e.limit)
+	}
+
+	return fmt.Sprintf("size %d is above %d bytes", e.size, e.limit)
+}
+
+// readLinked reads the blob data of dgst once link exists. linkName names
+// the link in errors. It refuses data larger than maxSize bytes before and
+// while reading it.
+func (s *Store) readLinked(
+	ctx context.Context,
+	link, linkName string,
+	dgst digest.Digest,
+	maxSize int64,
+) ([]byte, error) {
+	if _, err := s.driver.Stat(ctx, link); err != nil {
+		return nil, fmt.Errorf("%s: %w", linkName, notFound(err))
+	}
+
+	data := blobDataPath(dgst)
+
+	info, err := s.driver.Stat(ctx, data)
+	if err != nil {
+		return nil, fmt.Errorf("blob data: %w", notFound(err))
+	}
+
+	if info.Size() > maxSize {
+		return nil, sizeLimitError{size: info.Size(), limit: maxSize}
+	}
+
+	r, err := s.driver.Reader(ctx, data, 0)
+	if err != nil {
+		return nil, fmt.Errorf("blob data: %w", notFound(err))
+	}
+	defer r.Close()
+
+	// The data may grow between Stat and the read on a store that another
+	// process writes to.
+	content, err := io.ReadAll(io.LimitReader(r, maxSize+1))
+	if err != nil {
+		return nil, err
+	}
+
+	if int64(len(content)) > maxSize {
+		return nil, sizeLimitError{size: -1, limit: maxSize}
+	}
+
+	return content, nil
+}
 
 // list returns the child paths of dir, or none when dir does not exist.
 func (s *Store) list(ctx context.Context, dir string) ([]string, error) {

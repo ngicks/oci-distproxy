@@ -21,7 +21,7 @@ the key for the same ref is not signed again. The store must take writes.
 The wrapper opens the store in process and listens on no port.
 
 Each ref needs its full name with a registry host, such as
-docker.io/library/busybox:latest. The signature names the ref in that form
+docker.io/library/busybox:1.37.0. The signature names the ref in that form
 with the real registry host. A ref without tag and digest names :latest. A
 tag ref and a digest ref of one image are different identities, and verify
 needs the ref that was signed.
@@ -35,7 +35,7 @@ The report goes to standard error. The exit code is 0 when every ref was
 signed and 1 when a ref failed. A failure of the wrapper itself exits with
 125.`,
 		Example: `  oci-distproxy gpg sign --dir ./store \
-    --key 0123456789ABCDEF0123456789ABCDEF01234567 docker.io/library/busybox:latest
+    --key 0123456789ABCDEF0123456789ABCDEF01234567 docker.io/library/busybox:1.37.0
   oci-distproxy gpg sign --dir ./store --key <fingerprint> \
     --passphrase-file ./pass registry.corp:5000/team/app:v1`,
 		DisableFlagsInUseLine: true,

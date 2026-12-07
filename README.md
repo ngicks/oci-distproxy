@@ -20,6 +20,7 @@ Available today:
 - `oci-distproxy podman pull` loads images of a store into podman, and `oci-distproxy podman push` stores a podman image.
 - `oci-distproxy skopeo copy` copies images and their referrers from or to a store with skopeo.
 - `oci-distproxy gpg sign` signs images of a store with a GnuPG key, and `oci-distproxy gpg verify` checks their signatures.
+- `oci-distproxy podman pull --verify` makes podman check those signatures during a pull.
 - The OCI distribution-spec conformance suite v1.1.1 passes all four categories on every store kind and layout pair.
 
 ## Quick start
@@ -39,11 +40,11 @@ The server speaks plain HTTP. Push a multi-arch image with skopeo, and pull it b
 oci-distproxy serve --dir ./store --addr 127.0.0.1:5000
 # listening on 127.0.0.1:5000
 skopeo copy --all --preserve-digests --dest-tls-verify=false \
-  docker://docker.io/library/busybox:latest \
-  docker://127.0.0.1:5000/docker.io/library/busybox:latest
+  docker://docker.io/library/busybox:1.37.0 \
+  docker://127.0.0.1:5000/docker.io/library/busybox:1.37.0
 skopeo copy --all --preserve-digests --src-tls-verify=false \
-  docker://127.0.0.1:5000/docker.io/library/busybox:latest oci:./out:latest
-podman pull --tls-verify=false 127.0.0.1:5000/docker.io/library/busybox:latest
+  docker://127.0.0.1:5000/docker.io/library/busybox:1.37.0 oci:./out:1.37.0
+podman pull --tls-verify=false 127.0.0.1:5000/docker.io/library/busybox:1.37.0
 ```
 
 A copy between two running servers takes both `--src-tls-verify=false` and `--dest-tls-verify=false`.
@@ -122,7 +123,7 @@ skopeo reads a ref directory directly with its `oci:` transport, and no server i
 
 ```sh
 skopeo copy --src-shared-blob-dir ./store/blobs \
-  oci:./store/refs/docker.io/library/busybox/_tag/latest dir:./out
+  oci:./store/refs/docker.io/library/busybox/_tag/1.38.0 dir:./out
 ```
 
 ### flat
@@ -134,7 +135,7 @@ It maps a repository name and a subject digest to the referrer digests under `re
 
 ```json
 {
-  "refs": { "docker.io/library/busybox:latest": { "oci-layout": { "imageLayoutVersion": "1.0.0" }, "index.json": { "schemaVersion": 2, "manifests": ["..."] } } },
+  "refs": { "docker.io/library/busybox:1.38.0": { "oci-layout": { "imageLayoutVersion": "1.0.0" }, "index.json": { "schemaVersion": 2, "manifests": ["..."] } } },
   "referrers": { "docker.io/library/busybox": { "sha256:a462...": ["sha256:0a75..."] } }
 }
 ```
@@ -237,8 +238,8 @@ The `modified-oci` and `registry` layouts do not run on a file server, because t
 ```sh
 oci-distproxy serve --url http://127.0.0.1:8080/ --layout flat --url-write --addr 127.0.0.1:5000
 skopeo copy --all --preserve-digests --dest-tls-verify=false \
-  docker://docker.io/library/busybox:latest \
-  docker://127.0.0.1:5000/docker.io/library/busybox:latest
+  docker://docker.io/library/busybox:1.37.0 \
+  docker://127.0.0.1:5000/docker.io/library/busybox:1.37.0
 oci-distproxy serve --url http://127.0.0.1:8080/ --layout flat --addr 127.0.0.1:5000
 ```
 
@@ -284,7 +285,7 @@ Write-once is on by default. Turn it off with `--write-once=false`.
 - The check applies per repository. The same tag name in another repository is independent.
 - Deletes stay allowed. Deleting a manifest by digest also removes the tags that point at it, and those tags then accept new content.
 
-The error message reads `write-once: tag latest points at sha256:a462..., refusing sha256:73aa...` with full digests.
+The error message reads `write-once: tag 1.38.0 points at sha256:a462..., refusing sha256:73aa...` with full digests.
 skopeo 1.25 with `--all --preserve-digests` hides the 409 of an index push. It reports `Manifest list was edited, but we cannot modify it: "Instructed to preserve digests"`. Run skopeo with `--debug` to see the `denied: write-once: ...` message.
 
 `--read-only` rejects every write with HTTP 405. The server also wraps a store directory in a read-only filesystem. It creates no store directory, so a missing one is an error.
@@ -330,7 +331,7 @@ Earlier versions left the first kind of store, and pushing the image again with 
 `oci-distproxy podman` serves the store on a random port of `127.0.0.1` and runs podman with every argument after `--`.
 
 ```sh
-oci-distproxy podman --dir ./store --layout flat -- run --rm docker.io/library/busybox:latest true
+oci-distproxy podman --dir ./store --layout flat -- run --rm docker.io/library/busybox:1.37.0 true
 ```
 
 The wrapper writes a `registries.conf` for the run into a temporary directory and points `CONTAINERS_REGISTRIES_CONF` at it.
@@ -360,6 +361,27 @@ oci-distproxy podman pull --dir ./store --layout flat docker.io/library/ubuntu:2
 - A ref names a registry host with a port as it is, such as `registry.corp:5000/team/app:v1`. The wrapper translates it to the alias `registry.corp_5000` of the store, and podman keeps the real name.
 - The wrapper refuses a registry host given as an IPv6 address.
 
+`--verify` makes podman check the GPG signatures that `oci-distproxy gpg sign` stored. See [GPG sign and verify](#gpg-sign-and-verify).
+
+```sh
+oci-distproxy podman pull --verify --key-file ./trusted.gpg --dir ./store docker.io/library/busybox:1.37.0
+```
+
+- podman checks the signatures. The wrapper checks no signature itself. The wrapper checks that the key file is a readable regular file. The wrapper refuses fingerprints and `--signature-policy` as described below.
+- podman trusts every key of the key file. `--key-file` or `gpg.verify.key_file` names the file. The file holds binary or armored public keys.
+- A podman policy cannot pin fingerprints. The wrapper refuses `--verify` when `--fingerprint`, `gpg.verify.fingerprints` or `OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS` names fingerprints. Give a key file that holds only the trusted keys.
+- The wrapper refuses `--verify` without a key file. The wrapper also refuses a `--signature-policy` option after `--`.
+- The wrapper writes a policy into the temporary directory of the run. The wrapper passes the policy to every podman pull of the run by `--signature-policy` and by `CONTAINERS_POLICY_JSON`. The policy replaces your policy for the run. Your policy file stays unchanged.
+- The policy rejects every unsigned image of every registry.
+- podman checks the manifest it pulls for its platform. podman never checks the signature of an index.
+- The signature must name the ref you asked for. A pull by digest accepts a signature of any tag of the same repository.
+- An unsigned image fails the pull. A signature of another key fails the pull. A signature for another ref fails the pull. The exit code is the exit code of podman.
+- podman reports an unsigned image as `Source image rejected: A signature was required, but no signature exists`. podman reports a signature of another key as `Source image rejected: Key not found for key ID … in signature`. podman reports a signature for another ref as `Source image rejected: Signature for identity "…" is not accepted`.
+- `--verify` works with `--all` and with `--all-tags`. Each pulled tag needs its own signature.
+- `podman.verify: true` in the config file turns `--verify` on for every `oci-distproxy podman pull`. `OCI_DISTPROXY_PODMAN_VERIFY=true` does the same. `--verify=false` turns it off for one pull.
+- The pass-through form `oci-distproxy podman -- pull …` ignores `podman.verify` and checks no signature. The wrapper prints a warning line to standard error for it.
+- The server of a `--verify` run announces the registry signatures extension. podman reads the signatures through it. `serve`, `skopeo copy`, `podman push` and `oci-distproxy podman -- …` never announce it.
+
 `oci-distproxy podman push` pushes one local image into the store and takes the podman push options after `--`.
 
 ```sh
@@ -371,6 +393,9 @@ oci-distproxy podman push --dir ./store docker.io/example/app:v1
 - The wrapper adds `--compression-format zstd:chunked --compression-level 20` when neither option follows `--`. Either option turns both defaults off.
 - Recompression changes the layer digests and the manifest digest. Under write-once, a second push of the same tag with other compression fails.
 - `serve.read_only`, a tar store and a url store without `--url-write` refuse a push.
+- The wrapper adds `--remove-signatures` to every push. The default applies to every image. An image that `--verify` checked gets it too.
+- podman keeps the signatures of an image that it pulled with a signature check. podman refuses a push that recompresses a compressed layer of such an image. The new layer digests would invalidate the signatures. The store keeps its own signatures as referrers.
+- A `--remove-signatures` or `--remove-signatures=<bool>` option after `--` turns the default off.
 
 ## Skopeo copy
 
@@ -381,7 +406,7 @@ The wrapper serves each store side on a random port of `127.0.0.1`.
 The wrapper runs skopeo copy once per image ref.
 
 ```sh
-oci-distproxy skopeo copy --src-dir ./durable --dest-dir ./export --dest-layout flat docker.io/library/busybox:latest
+oci-distproxy skopeo copy --src-dir ./durable --dest-dir ./export --dest-layout flat docker.io/library/busybox:1.37.0
 ```
 
 The `--src-*` flags describe the source store.
@@ -469,7 +494,7 @@ skopeo:
 ```
 
 ```sh
-oci-distproxy --config ./copy.yaml skopeo copy docker.io/library/busybox:latest
+oci-distproxy --config ./copy.yaml skopeo copy docker.io/library/busybox:1.37.0
 ```
 
 Limits:
@@ -487,8 +512,8 @@ Each signature is a simple signing signature. `podman push --sign-by` creates th
 The store holds each signature as a referrer of the signed manifest.
 
 ```sh
-oci-distproxy gpg sign --dir ./store --key 46EF57E05B2FC6E609FD3344572A8144D142454B docker.io/library/busybox:latest
-oci-distproxy gpg verify --dir ./store --key-file ./trusted.asc docker.io/library/busybox:latest
+oci-distproxy gpg sign --dir ./store --key 46EF57E05B2FC6E609FD3344572A8144D142454B docker.io/library/busybox:1.37.0
+oci-distproxy gpg verify --dir ./store --key-file ./trusted.asc docker.io/library/busybox:1.37.0
 ```
 
 The wrapper opens the store in process. The wrapper listens on no port.
@@ -511,7 +536,7 @@ Both commands need skopeo and GnuPG.
 The report goes to standard error:
 
 ```
-signed docker.io/library/busybox:latest: 3 manifests signed, 0 already signed
+signed docker.io/library/busybox:1.37.0: 3 manifests signed, 0 already signed
 signed registry.corp:5000/team/app:v1: 3 manifests signed, 0 already signed
 gpg sign: 2 of 2 refs signed, 0 failed
 ```
@@ -546,9 +571,9 @@ The report names each failed manifest and the reason from skopeo:
 
 ```
 failed docker.io/library/busybox:1.37:
-  sha256:90b926ec181b7cc16a32e57c695245efc59fb0f6dedf51fd0b3ec2c2260694a5: verifying signature: Docker reference "docker.io/library/busybox:latest" does not match "docker.io/library/busybox:1.37"
-  sha256:237751b92a0f7669f719ea64cc6483e02cbb55f2e3681459177fd18732bec0db: verifying signature: Docker reference "docker.io/library/busybox:latest" does not match "docker.io/library/busybox:1.37"
-  sha256:ec75d954844835c68d7c4ee44fe1e861710e394db1b61f6a599745a013bd5a0c: verifying signature: Docker reference "docker.io/library/busybox:latest" does not match "docker.io/library/busybox:1.37"
+  sha256:90b926ec181b7cc16a32e57c695245efc59fb0f6dedf51fd0b3ec2c2260694a5: verifying signature: Docker reference "docker.io/library/busybox:1.37.0" does not match "docker.io/library/busybox:1.37"
+  sha256:237751b92a0f7669f719ea64cc6483e02cbb55f2e3681459177fd18732bec0db: verifying signature: Docker reference "docker.io/library/busybox:1.37.0" does not match "docker.io/library/busybox:1.37"
+  sha256:ec75d954844835c68d7c4ee44fe1e861710e394db1b61f6a599745a013bd5a0c: verifying signature: Docker reference "docker.io/library/busybox:1.37.0" does not match "docker.io/library/busybox:1.37"
 gpg verify: 0 of 1 refs verified, 1 failed
 ```
 
@@ -570,14 +595,14 @@ Each signature is an OCI image manifest with these parts:
 - The config is the OCI empty descriptor.
 - One layer of the media type `application/vnd.oci-distproxy.simplesigning.v1+pgp` holds the signature.
 - The subject is the signed manifest.
-- The annotations `io.github.ngicks.oci-distproxy.signature.reference` and `io.github.ngicks.oci-distproxy.signature.fingerprint` name the ref and the key.
+- The annotations `io.github.ngicks.oci-distproxy.signature.reference` and `io.github.ngicks.oci-distproxy.signature.fingerprint` name the ref and the key. The annotations are informational. Verify never reads them.
 
 `oci-distproxy skopeo copy` copies the referrers of an image from a source store.
 Signatures travel with their image. The destination verifies the same way.
 
 ```sh
-oci-distproxy skopeo copy --src-dir ./store --dest-dir ./export --dest-layout flat docker.io/library/busybox:latest
-oci-distproxy gpg verify --dir ./export --layout flat --key-file ./trusted.asc docker.io/library/busybox:latest
+oci-distproxy skopeo copy --src-dir ./store --dest-dir ./export --dest-layout flat docker.io/library/busybox:1.37.0
+oci-distproxy gpg verify --dir ./export --layout flat --key-file ./trusted.asc docker.io/library/busybox:1.37.0
 ```
 
 ### Exit codes and configuration
@@ -612,9 +637,17 @@ oci-distproxy --config ./gpg.yaml gpg verify registry.corp:5000/team/app:v1
 
 Limits:
 
-- `podman pull` does not check these signatures.
-- podman and skopeo read simple signing signatures for a `signedBy` policy from a lookaside store. They do not read the signatures that the store keeps as referrers.
-- The annotations of the artifact are informational. Verify never reads them.
+- podman and skopeo with a `signedBy` policy read simple signing signatures from a lookaside store or from the registry signatures extension. Only the server of an `oci-distproxy podman pull --verify` run serves that extension.
+- Plain podman and plain skopeo never read the signatures that the store keeps as referrers. A `signedBy` policy of your own does not change that.
+- `oci-distproxy podman pull` without `--verify` checks no signature. `oci-distproxy skopeo copy` checks no signature.
+
+### Checks by podman
+
+`oci-distproxy podman pull --verify` makes podman check these signatures during a pull. See [Podman wrapper](#podman-wrapper).
+
+- podman checks only the manifest of its platform. `gpg verify` checks the index and every manifest of the image.
+- podman trusts every key of the key file. `gpg verify` can pin fingerprints.
+- podman stores the image only when a signature passes. `gpg verify` checks the store and pulls nothing.
 
 ## Configuration
 
@@ -659,6 +692,7 @@ serve:
 | `serve.read_only` | `OCI_DISTPROXY_SERVE_READ_ONLY` | `--read-only` |
 | `serve.write_once` | `OCI_DISTPROXY_SERVE_WRITE_ONCE` | `--write-once` |
 | `podman.bin` | `OCI_DISTPROXY_PODMAN_BIN` | `--podman-bin` |
+| `podman.verify` | `OCI_DISTPROXY_PODMAN_VERIFY` | `--verify` of `podman pull` |
 | `copy.src.<store key>` | `OCI_DISTPROXY_COPY_SRC_<store variable>` | `--src-<store flag>` |
 | `copy.dest.<store key>` | `OCI_DISTPROXY_COPY_DEST_<store variable>` | `--dest-<store flag>` |
 | `copy.src_remote` | `OCI_DISTPROXY_COPY_SRC_REMOTE` | `--src-remote` |

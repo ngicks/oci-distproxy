@@ -43,7 +43,7 @@ func TestPodmanRemoteCheckRefuses(t *testing.T) {
 		},
 		"pull": func(cfg Config) error {
 			_, err := PodmanPull(t.Context(), cfg, PodmanPullRun{
-				Refs: []string{"docker.io/library/busybox:latest"},
+				Refs: []string{"docker.io/library/busybox:1.37.0"},
 			})
 
 			return err
@@ -109,7 +109,7 @@ func TestPodmanRemoteCheckTimeout(t *testing.T) {
 	start := time.Now()
 
 	_, err := runPodman(t.Context(), cfg, PodmanRun{}, podmanPlan{
-		args: func(string, *Session) ([][]string, error) {
+		args: func(string, podmanFiles, *Session) ([][]string, error) {
 			return [][]string{{"version"}}, nil
 		},
 		infoTimeout: 200 * time.Millisecond,

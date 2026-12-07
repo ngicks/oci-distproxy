@@ -17,7 +17,7 @@ func TestPodmanPullCommand(t *testing.T) {
 
 	err := executePodman(t,
 		"podman", "pull", "--dir", t.TempDir(), "--layout", "flat", "--podman-bin", bin,
-		"docker.io/library/busybox:latest", "ghcr.io/a/b:v1", "--", "--platform", "linux/arm64",
+		"docker.io/library/busybox:1.37.0", "ghcr.io/a/b:v1", "--", "--platform", "linux/arm64",
 	)
 
 	e, ok := errors.AsType[*cli.ExitCodeError](err)
@@ -26,7 +26,7 @@ func TestPodmanPullCommand(t *testing.T) {
 	}
 
 	want := []string{
-		"pull", "--platform", "linux/arm64", "docker.io/library/busybox:latest", "ghcr.io/a/b:v1",
+		"pull", "--platform", "linux/arm64", "docker.io/library/busybox:1.37.0", "ghcr.io/a/b:v1",
 	}
 	if got := readArgv(t, argv); !slices.Equal(got, want) {
 		t.Errorf("argv = %q, want %q", got, want)

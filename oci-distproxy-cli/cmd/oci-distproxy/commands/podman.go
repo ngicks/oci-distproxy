@@ -28,9 +28,9 @@ and the last starts with the last label, such as registry.company.com or
 The exit code is the exit code of podman. A failure of the wrapper itself
 exits with 125.`,
 		Example: `  oci-distproxy podman --dir ./store -- \
-    run --rm docker.io/library/busybox:latest true
+    run --rm docker.io/library/busybox:1.37.0 true
   oci-distproxy podman --dir ./store --layout flat --read-only -- \
-    pull docker.io/library/busybox:latest`,
+    pull docker.io/library/busybox:1.37.0`,
 		DisableFlagsInUseLine: true,
 		Args:                  podmanArgs,
 		ValidArgsFunction:     cobra.NoFileCompletions,
