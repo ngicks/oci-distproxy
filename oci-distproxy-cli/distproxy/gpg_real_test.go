@@ -330,11 +330,39 @@ func requireGpg(t *testing.T) {
 // gpgGenerateKey generates a signing key for uid in the GnuPG home of
 // requireGpg and returns its fingerprint. An empty passphrase leaves the key
 // unprotected.
+//
+// gpg self-signs the new key right after it creates it. A step back of the
+// system clock between both makes the self-signature older than the key, and
+// gpg fails with "Time conflict". The generation then waits gpgMinAge and
+// tries again. A failed attempt leaves a key of uid behind, and without
+// --yes gpg refuses a second key of the same uid. The fingerprint comes from
+// the status line of the attempt that succeeded, so the key left behind does
+// not count.
 func gpgGenerateKey(t *testing.T, uid, passphrase string) string {
 	t.Helper()
 
-	gpgRun(t, "--batch", "--pinentry-mode", "loopback", "--passphrase", passphrase,
-		"--quick-generate-key", uid, "ed25519", "sign", "never")
+	args := []string{
+		"--batch", "--yes", "--status-fd", "1",
+		"--pinentry-mode", "loopback", "--passphrase", passphrase,
+		"--quick-generate-key", uid, "ed25519", "sign", "never",
+	}
+
+	var status string
+
+	for attempt := 1; ; attempt++ {
+		stdout, stderr, err := gpgTry(args...)
+		if err == nil {
+			status = stdout
+			break
+		}
+
+		if attempt == 3 || !strings.Contains(stderr, "Time conflict") {
+			t.Fatalf("gpg %q: %v: %s", args, err, stderr)
+		}
+
+		t.Logf("gpg --quick-generate-key, attempt %d: %s", attempt, stderr)
+		time.Sleep(gpgMinAge)
+	}
 
 	// The agent caches the passphrase of the new key. Only --passphrase-file
 	// may supply it to skopeo.
@@ -342,13 +370,14 @@ func gpgGenerateKey(t *testing.T, uid, passphrase string) string {
 		t.Fatalf("gpgconf --kill gpg-agent: %v: %s", err, out)
 	}
 
-	for line := range strings.Lines(gpgRun(t, "--with-colons", "--list-keys", uid)) {
-		if fields := strings.Split(line, ":"); fields[0] == "fpr" {
-			return fields[9]
+	// KEY_CREATED <type> <fingerprint>
+	for line := range strings.Lines(status) {
+		if fields := strings.Fields(line); len(fields) >= 4 && fields[1] == "KEY_CREATED" {
+			return fields[3]
 		}
 	}
 
-	t.Fatalf("no fingerprint of %s", uid)
+	t.Fatalf("no KEY_CREATED status line for %s:\n%s", uid, status)
 
 	return ""
 }
@@ -368,14 +397,21 @@ func gpgExport(t *testing.T, fpr string) string {
 func gpgRun(t *testing.T, args ...string) string {
 	t.Helper()
 
-	var stdout, stderr bytes.Buffer
-
-	cmd := exec.Command("gpg", args...)
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("gpg %q: %v: %s", args, err, stderr.String())
+	stdout, stderr, err := gpgTry(args...)
+	if err != nil {
+		t.Fatalf("gpg %q: %v: %s", args, err, stderr)
 	}
 
-	return stdout.String()
+	return stdout
+}
+
+func gpgTry(args ...string) (stdout, stderr string, err error) {
+	var outBuf, errBuf bytes.Buffer
+
+	cmd := exec.Command("gpg", args...)
+	cmd.Stdout, cmd.Stderr = &outBuf, &errBuf
+
+	err = cmd.Run()
+
+	return outBuf.String(), errBuf.String(), err
 }
