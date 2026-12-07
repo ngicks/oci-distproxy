@@ -25,9 +25,9 @@ const orasStoreLong = `
 
 The image ref needs its full name with a registry host, such as
 docker.io/library/ubuntu:24.04. The wrapper serves the store on a random
-port of 127.0.0.1 and gives oras the ref with the address of the server in
-place of the registry host. oras runs in the current directory, so file
-arguments name the files of the current directory.
+port of 127.0.0.1. oras receives the ref with the address of the server in
+place of the registry host. oras runs in the current directory. File
+arguments pass unchanged.
 
 Options of oras go after --. The wrapper adds --plain-http and refuses
 --plain-http, --distribution-spec, --oci-layout, --oci-layout-path,
@@ -64,8 +64,8 @@ read-only.`,
 			use:   "pull [flags] <ref> [-- oras-options...]",
 			short: "Pull the files of an artifact of a store",
 			long: `pull runs oras pull on an artifact of the store. The store is served
-read-only. oras writes the files into the current directory unless --output
-after -- names another one.`,
+read-only. oras writes the files into the current directory. --output after
+-- names another directory.`,
 			example: `  oci-distproxy oras pull --dir ./store registry.corp:5000/team/notes:v1 \
     -- --output ./notes`,
 		},
@@ -83,7 +83,7 @@ writes. oras writes the referrer through the referrers API.`,
 			use:   "push [flags] <ref>[,<tag>...] <file>... [-- oras-options...]",
 			short: "Push files into a store as an artifact",
 			long: `push runs oras push into the store. The store must take writes. A ref
-may list more tags after its first tag, separated by commas.`,
+may list more tags after its first tag. A comma separates the tags.`,
 			example: `  oci-distproxy oras push --dir ./store registry.corp:5000/team/notes:v1,v2 \
     notes.txt`,
 		},

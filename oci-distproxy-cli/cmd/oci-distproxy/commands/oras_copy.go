@@ -27,9 +27,9 @@ from --refs-file, one ref per line; - reads standard input, and blank lines
 and lines that start with # are skipped.
 
 oras cp -r copies the referrers of each image, of its child manifests and of
-its referrers, from a remote source too. Signatures of oci-distproxy gpg
-sign travel with the image. --platform after -- copies one platform
-manifest, and the referrers of the index stay behind.
+its referrers. A remote source yields its referrers too. Signatures of
+oci-distproxy gpg sign travel with the image. --platform after -- copies one
+platform manifest. The referrers of the index stay behind then.
 
 The options after -- pass to every oras cp run. The wrapper adds
 --from-plain-http or --to-plain-http and the referrers API for each store
