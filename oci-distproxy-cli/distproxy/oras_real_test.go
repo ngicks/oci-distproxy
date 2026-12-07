@@ -3,6 +3,7 @@ package distproxy
 import (
 	"bytes"
 	"encoding/json/v2"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,7 +12,8 @@ import (
 )
 
 // TestOrasWithOras runs every single-store command with the real oras on
-// each layout.
+// each layout. Contrary options of the caller lose to the options of the
+// session, and a file that starts with - stays a file.
 func TestOrasWithOras(t *testing.T) {
 	requireOras(t)
 
@@ -36,14 +38,19 @@ func TestOrasWithOras(t *testing.T) {
 
 			t.Chdir(t.TempDir())
 
-			for name, content := range map[string]string{"sig.txt": "sig", "notes.txt": "notes"} {
+			for name, content := range map[string]string{
+				"sig.txt": "sig", "notes.txt": "notes", "-dash.txt": "dash",
+			} {
 				if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
 
+			// With the tag scheme oras would also write the referrers tag
+			// sha256-<hex> of the index.
 			runOras(t, cfg, []string{"attach"}, []string{image, "sig.txt"},
-				"--artifact-type", "application/x-test")
+				"--artifact-type", "application/x-test",
+				"--distribution-spec", "v1.1-referrers-tag", "--plain-http=false")
 
 			var tree orasDiscoverTree
 			if err := json.Unmarshal(
@@ -61,11 +68,14 @@ func TestOrasWithOras(t *testing.T) {
 				)
 			}
 
-			runOras(t, cfg, []string{"push"}, []string{notes + ":v1,v2", "notes.txt"})
+			assertNoReferrersTag(t, store, "docker.io/library/app")
+
+			runOras(t, cfg, []string{"push"}, []string{notes + ":v1,v2", "notes.txt", "-dash.txt"})
 			runOras(t, cfg, []string{"tag"}, []string{notes + ":v2", "v3"})
 
 			pushed := strings.TrimSpace(
-				runOras(t, cfg, []string{"resolve"}, []string{notes + ":v3"}),
+				runOras(t, cfg, []string{"resolve"}, []string{notes + ":v3"},
+					"--plain-http=false"),
 			)
 			runOras(t, cfg, []string{"manifest", "fetch"}, []string{notes + "@" + pushed},
 				"--output", "m.json")
@@ -79,9 +89,11 @@ func TestOrasWithOras(t *testing.T) {
 
 			runOras(t, cfg, []string{"pull"}, []string{notes + ":v4"}, "-o", "out")
 
-			if b, err := os.ReadFile(filepath.Join("out", "notes.txt")); err != nil ||
-				string(b) != "notes" {
-				t.Errorf("pulled notes.txt = %q, %v; want notes", b, err)
+			for name, want := range map[string]string{"notes.txt": "notes", "-dash.txt": "dash"} {
+				if b, err := os.ReadFile(filepath.Join("out", name)); err != nil ||
+					string(b) != want {
+					t.Errorf("pulled %s = %q, %v; want %s", name, b, err, want)
+				}
 			}
 		})
 	}
@@ -119,6 +131,23 @@ func runOras(t *testing.T, cfg Config, command, args []string, options ...string
 	}
 
 	return stdout.String()
+}
+
+// assertNoReferrersTag fails when repo of store holds a tag of the referrers
+// tag scheme.
+func assertNoReferrersTag(t *testing.T, store StoreConfig, repo string) {
+	t.Helper()
+
+	sess := startTestSession(t, storeOnly(store), SessionOption{ReadOnly: true})
+
+	resp, body := send(t, http.MethodGet, "http://"+sess.Addr()+"/v2/"+repo+"/tags/list", "", nil)
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), "sha256-") {
+		t.Errorf("GET tags list: status %d, body %s; want no sha256- tag", resp.StatusCode, body)
+	}
+
+	if err := sess.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // requireOras skips the test under -short and when oras is not on PATH. It

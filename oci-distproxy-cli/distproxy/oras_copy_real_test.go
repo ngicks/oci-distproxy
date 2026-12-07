@@ -39,12 +39,18 @@ func TestOrasCopyWithOras(t *testing.T) {
 		img := seedSkopeoImage(t, srcStore, testRepo, "multi")
 		dest := StoreConfig{Dir: filepath.Join(t.TempDir(), "dest"), Layout: "flat"}
 
+		// The options of the wrapper follow these contrary options and win.
 		runOrasCopy(t, orasCopyTestConfig(srcStore, dest, "oras"), OrasCopyRun{
 			Refs: []string{testRepo + ":v2@" + digest(img.index)},
+			Options: []string{
+				"--recursive=false", "--from-plain-http=false",
+				"--to-distribution-spec", "v1.1-referrers-tag",
+			},
 		}, 0)
 
 		img.assertCopied(t, dest, testRepo)
 		assertManifest(t, dest, testRepo, "v2", img.index)
+		assertNoReferrersTag(t, dest, testRepo)
 	})
 
 	t.Run("by digest only", func(t *testing.T) {
