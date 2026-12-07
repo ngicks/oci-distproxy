@@ -1,12 +1,18 @@
 package distproxy
 
 import (
+	"context"
+	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/sync/errgroup"
 )
 
 func TestOrasCopyArgs(t *testing.T) {
@@ -238,6 +244,258 @@ func TestOrasCopyReport(t *testing.T) {
 	if n := fakeCalls(t, out); n != 3 {
 		t.Errorf("oras ran %d times, want 3", n)
 	}
+}
+
+// TestOrasCopySessionWrites starts a blob upload on both sessions while the
+// fake oras runs. The source store gets 405, and the destination store, the
+// control, gets 202.
+func TestOrasCopySessionWrites(t *testing.T) {
+	bin, out := fakeOras(t)
+	holdOras(t, out)
+
+	src := StoreConfig{Dir: t.TempDir(), Layout: "registry"}
+	cfg := orasCopyTestConfig(src, StoreConfig{Dir: t.TempDir(), Layout: "registry"}, bin)
+
+	var (
+		g    errgroup.Group
+		code int
+	)
+
+	g.Go(func() error {
+		var err error
+
+		code, err = OrasCopy(t.Context(), cfg, OrasCopyRun{
+			Refs: []string{"docker.io/library/busybox:1.37.0"}, Stderr: &lockedBuffer{},
+		})
+
+		return err
+	})
+
+	waitOrasStarted(t, out)
+
+	addrs := orasSessionAddrs(t, out, 1)
+	if len(addrs) != 2 {
+		t.Fatalf("session addresses = %q, want the source and the destination", addrs)
+	}
+
+	if got := uploadStatus(t, addrs[0]); got != http.StatusMethodNotAllowed {
+		t.Errorf("POST upload to the source: status %d, want 405", got)
+	}
+
+	if got := uploadStatus(t, addrs[1]); got != http.StatusAccepted {
+		t.Errorf("POST upload to the destination: status %d, want 202", got)
+	}
+
+	releaseOras(t, out)
+
+	if err := g.Wait(); err != nil || code != 0 {
+		t.Errorf("OrasCopy = %d, %v; want 0, nil", code, err)
+	}
+}
+
+// TestOrasCopyRefsStdin reads refs from a RefsFile of "-" after Refs.
+func TestOrasCopyRefsStdin(t *testing.T) {
+	bin, out := fakeOras(t)
+	src, _ := gpgStore(t)
+
+	cfg := orasCopyTestConfig(
+		src, StoreConfig{Dir: filepath.Join(t.TempDir(), "dest"), Layout: "flat"}, bin,
+	)
+
+	stderr := runOrasCopy(t, cfg, OrasCopyRun{
+		Refs:     []string{gpgPortRef},
+		RefsFile: "-",
+		Stdin:    strings.NewReader("# more\n\ndocker.io/library/busybox:1.37.0\n"),
+	}, 0)
+
+	if !strings.Contains(stderr, "copy 2/2 docker.io/library/busybox:1.37.0\n") {
+		t.Errorf("stderr:\n%s\nwant the ref of stdin second", stderr)
+	}
+
+	if n := fakeCalls(t, out); n != 2 {
+		t.Fatalf("oras ran %d times, want 2", n)
+	}
+
+	if argv := fakeArgvOf(t, out, "argv.2"); !matchOrasRef(
+		argv[len(argv)-2], "/docker.io/library/busybox:1.37.0",
+	) {
+		t.Errorf("argv 2 = %q, want the ref of stdin as the source", argv)
+	}
+}
+
+// TestOrasCopyCancel ends ctx while the first of two refs copies, and checks
+// that oras gets SIGTERM after the grace, that the second ref does not start
+// and that nothing outlives the run.
+func TestOrasCopyCancel(t *testing.T) {
+	bin, out := fakeOras(t)
+	t.Setenv("FAKE_ORAS_SLEEP", "30")
+	src, _ := gpgStore(t)
+
+	cfg := orasCopyTestConfig(
+		src, StoreConfig{Dir: filepath.Join(t.TempDir(), "dest"), Layout: "flat"}, bin,
+	)
+
+	stderr := &lockedBuffer{}
+	start := time.Now()
+
+	code, err := orasCopy(cancelWhenStarted(t, out), cfg, OrasCopyRun{
+		Refs:   []string{gpgPortRef, "docker.io/library/busybox:1.37.0"},
+		Stderr: stderr,
+	}, orasPlan{termGrace: 50 * time.Millisecond, killGrace: time.Second})
+
+	if !errors.Is(err, context.Canceled) || code != 0 {
+		t.Errorf("orasCopy = %d, %v; want context.Canceled", code, err)
+	}
+
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("orasCopy took %s, want the end after the grace", took)
+	}
+
+	if n := fakeCalls(t, out); n != 1 {
+		t.Errorf("oras ran %d times, want 1", n)
+	}
+
+	for _, want := range []string{
+		"oras cp: failed: " + gpgPortRef + ": oras exited with 143", "1 not started",
+	} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr:\n%s\nwant %q", stderr, want)
+		}
+	}
+
+	assertSessionsClosed(t, orasSessionAddrs(t, out, 1))
+	assertOrasGone(t, out)
+}
+
+// TestOrasCopyCancelBetweenRefs ends ctx when the first of two refs starts.
+// oras finishes that ref within the grace, as after an interrupt that oras
+// handles, and the second ref does not start.
+func TestOrasCopyCancelBetweenRefs(t *testing.T) {
+	bin, out := fakeOras(t)
+	src, _ := gpgStore(t)
+
+	cfg := orasCopyTestConfig(
+		src, StoreConfig{Dir: filepath.Join(t.TempDir(), "dest"), Layout: "flat"}, bin,
+	)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	stderr := &cancelingBuffer{on: "copy 1/2 ", cancel: cancel}
+
+	code, err := orasCopy(ctx, cfg, OrasCopyRun{
+		Refs:   []string{gpgPortRef, "docker.io/library/busybox:1.37.0"},
+		Stderr: stderr,
+	}, orasPlan{termGrace: time.Minute})
+
+	if !errors.Is(err, context.Canceled) || code != 0 {
+		t.Errorf("orasCopy = %d, %v; want context.Canceled", code, err)
+	}
+
+	if n := fakeCalls(t, out); n != 1 {
+		t.Errorf("oras ran %d times, want 1", n)
+	}
+
+	if want := "oras cp: 1 of 2 images copied, 0 failed, 1 not started"; !strings.Contains(
+		stderr.String(), want,
+	) {
+		t.Errorf("stderr:\n%s\nwant %q", stderr, want)
+	}
+
+	assertSessionsClosed(t, orasSessionAddrs(t, out, 1))
+}
+
+// TestOrasCopyCancelBeforeStart ends ctx before the first copy and checks
+// that no server starts.
+func TestOrasCopyCancelBeforeStart(t *testing.T) {
+	setup := func(t *testing.T) (cfg Config, destDir, out string) {
+		bin, out := fakeOras(t)
+
+		destDir = filepath.Join(t.TempDir(), "dest")
+		cfg = orasCopyTestConfig(StoreConfig{}, StoreConfig{Dir: destDir, Layout: "flat"}, bin)
+		cfg.Copy.SrcRemote = true
+
+		return cfg, destDir, out
+	}
+
+	assertNothingRan := func(t *testing.T, code int, err error, destDir, out string) {
+		t.Helper()
+
+		if !errors.Is(err, context.Canceled) || code != 0 {
+			t.Errorf("OrasCopy = %d, %v; want context.Canceled", code, err)
+		}
+
+		if _, err := os.Stat(destDir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("destination directory: %v, want it absent", err)
+		}
+
+		if n := fakeCalls(t, out); n != 0 {
+			t.Errorf("oras ran %d times", n)
+		}
+	}
+
+	t.Run("stdin that never ends", func(t *testing.T) {
+		cfg, destDir, out := setup(t)
+
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_ = w.Close()
+			_ = r.Close()
+		})
+
+		if _, err := w.WriteString("docker.io/library/busybox:1.37.0\n"); err != nil {
+			t.Fatal(err)
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(100*time.Millisecond, cancel)
+
+		// Closing the write end ends a read that ctx failed to end, so a
+		// failing test does not hang.
+		watchdog := time.AfterFunc(10*time.Second, func() {
+			t.Error("OrasCopy still reads stdin 10s after ctx ended")
+
+			_ = w.Close()
+		})
+		defer watchdog.Stop()
+
+		code, err := OrasCopy(ctx, cfg, OrasCopyRun{RefsFile: "-", Stdin: r})
+		assertNothingRan(t, code, err, destDir, out)
+	})
+
+	t.Run("after the refs", func(t *testing.T) {
+		cfg, destDir, out := setup(t)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		code, err := OrasCopy(
+			ctx,
+			cfg,
+			OrasCopyRun{Refs: []string{"docker.io/library/busybox:1.37.0"}},
+		)
+		assertNothingRan(t, code, err, destDir, out)
+	})
+}
+
+// cancelingBuffer is a lockedBuffer that calls cancel once a write holds on.
+type cancelingBuffer struct {
+	lockedBuffer
+
+	on     string
+	cancel context.CancelFunc
+}
+
+func (b *cancelingBuffer) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), b.on) {
+		b.cancel()
+	}
+
+	return b.lockedBuffer.Write(p)
 }
 
 func orasCopyTestConfig(src, dest StoreConfig, bin string) Config {
