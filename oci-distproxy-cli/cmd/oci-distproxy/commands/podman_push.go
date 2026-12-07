@@ -27,6 +27,14 @@ Without --compression-format and --compression-level after --, push adds
 turns both defaults off, and podman keeps its own default for the other one.
 Recompressed layers get new digests, and so does the manifest.
 
+push adds --remove-signatures to every push. podman keeps the signatures of
+an image that it pulled with a signature check. oci-distproxy podman pull
+--verify is such a pull. podman refuses to push such an image
+with recompressed layers. The new layer digests would invalidate the
+signatures. The store keeps its own signatures as referrers. A
+--remove-signatures or --remove-signatures=<bool> option after -- turns the
+default off.
+
 The store must take writes: serve.read_only, a tar store and a url store
 without --url-write are refused. With write-once, a push that moves a tag to
 other content fails.

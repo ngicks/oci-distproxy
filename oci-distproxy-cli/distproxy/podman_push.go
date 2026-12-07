@@ -41,7 +41,9 @@ type PodmanPushRun struct {
 // own default for the other one. Recompressed layers change the digests of
 // the layers and of the manifest.
 //
-// PodmanPush adds --remove-signatures unless run.Args holds it.
+// PodmanPush adds --remove-signatures to every push. A --remove-signatures
+// option in run.Args, with or without a boolean value, turns the default
+// off.
 //
 // A store that takes no write is refused before anything starts: a config
 // with serve.read_only, a tar store, and a url store without url_write.
@@ -108,10 +110,10 @@ func pushArgs(addr string, image imageRef, options []string) []string {
 	}
 
 	// podman keeps the signatures of an image that it pulled with a
-	// signature check, and refuses a push that changes the compression of a
-	// layer because the change would invalidate them. The store keeps its
-	// own signatures as referrers of the stored manifests, so the copies in
-	// podman are not needed.
+	// signature check. podman refuses a push that changes the compression of
+	// a layer of such an image. The change would invalidate the signatures.
+	// The store keeps its own signatures as referrers of the stored
+	// manifests. The copies in podman are not needed.
 	if !slices.ContainsFunc(options, isRemoveSignaturesOption) {
 		defaults = slices.Concat([]string{"--remove-signatures"}, defaults)
 	}

@@ -22,9 +22,9 @@ type PodmanConfig struct {
 	// Verify makes podman pull check the signatures of the pulled images.
 	// podman then requires a signature of a key of gpg.verify.key_file.
 	//
-	// The flag --verify belongs to podman pull alone, so the field has no
-	// generated flag: the flags of this section are defined on every podman
-	// command.
+	// The field has no generated flag. The generated flags of this section
+	// are defined on every podman command. The flag --verify belongs to
+	// podman pull alone.
 	Verify bool `json:"verify" yaml:"verify" env:"VERIFY"`
 	// Unknown captures the keys of a config file that name no field.
 	Unknown map[string]any `json:",embed" yaml:"-"`

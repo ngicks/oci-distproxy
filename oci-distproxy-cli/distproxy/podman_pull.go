@@ -59,7 +59,7 @@ type PodmanPullRun struct {
 // manifest it pulls for its platform. The signature must name the ref given
 // to podman. A pull by digest accepts a signature of any tag of the same
 // repository. PodmanPull refuses verify without a key file. A policy cannot
-// pin fingerprints, so PodmanPull refuses verify with configured
+// pin fingerprints. PodmanPull therefore refuses verify with configured
 // fingerprints. PodmanPull also refuses verify with --signature-policy in
 // run.Args. Without verify, podman keeps its own policy and the session does
 // not announce the extension.

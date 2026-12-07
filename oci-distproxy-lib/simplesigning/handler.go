@@ -159,9 +159,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.serveSignatures(w, r, name, last)
 }
 
-// matchRoute splits /extensions/v2/<name>/signatures/<last>. The name is not
-// validated, so that an invalid name gets 400 rather than 404. The segment is
-// the second to last one, as for the routes of the registry.
+// matchRoute splits /extensions/v2/<name>/signatures/<last>. It does not
+// validate the name. serveSignatures validates it and answers 400 for an
+// invalid name. A 404 would hide the invalid name. The segment signatures is
+// the second to last one, as in the routes of the registry.
 func matchRoute(urlPath string) (name, last string, ok bool) {
 	rest, ok := strings.CutPrefix(urlPath, extensionPrefix)
 	if !ok {

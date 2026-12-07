@@ -34,12 +34,18 @@ pull translates. pull refuses a registry host given as an IPv6 address.
 stored. podman then requires a signature of a key of --key-file
 (gpg.verify.key_file) on the manifest it pulls for its platform. The
 signature must name the given ref. A pull by digest accepts a signature of
-any tag of the same repository. The wrapper hands podman a policy that
-replaces the policy of the user for the run and rejects every unsigned image.
-The policy trusts every key of the key file. --verify refuses configured
-fingerprints, because a policy cannot pin them, and a --signature-policy
-option after --. podman.verify (OCI_DISTPROXY_PODMAN_VERIFY) turns --verify
-on, and --verify=false turns it off.
+any tag of the same repository. The wrapper hands podman a policy for the
+run. podman gets the policy by --signature-policy and by
+CONTAINERS_POLICY_JSON. The policy replaces the policy of the user. The
+policy rejects every unsigned image. The policy trusts every key of the key
+file. A policy cannot pin fingerprints. --verify therefore refuses
+configured fingerprints. --verify also refuses a --signature-policy option
+after --.
+
+podman.verify (OCI_DISTPROXY_PODMAN_VERIFY) turns --verify on for every
+oci-distproxy podman pull. --verify=false turns it off. The pass-through
+form oci-distproxy podman -- pull ignores podman.verify and prints a
+warning.
 
 The exit code is the exit code of podman. A failure of the wrapper itself
 exits with 125.`,
@@ -66,9 +72,7 @@ exits with 125.`,
 	parent.AddCommand(cmd)
 }
 
-// flagVerify is defined by hand: podman.verify has no generated flag,
-// because the generated flags of the podman section are defined on every
-// podman command.
+// flagVerify names the --verify flag of podman pull.
 const flagVerify = "verify"
 
 func runPodmanPull(cmd *cobra.Command, args []string, flagConfig string, flagAll bool) error {

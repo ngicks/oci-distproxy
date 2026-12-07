@@ -14,9 +14,10 @@ import (
 // options of the user, and returns the content of the policy.json that
 // makes podman require a signature of a key of the key file on every image.
 //
-// The policy replaces the policy of the user for the run. The default
-// requirement rejects, and the docker transport requires signedBy with the
-// key file for every registry, so podman pulls no unsigned image.
+// The policy replaces the policy of the user for the run. Its default
+// requirement rejects every image. Its docker transport requires signedBy
+// with the key file for every registry. podman therefore pulls no unsigned
+// image.
 func pullPolicy(cfg Config, options []string) ([]byte, error) {
 	keyFile, err := checkPullVerify(cfg, options)
 	if err != nil {
@@ -58,9 +59,10 @@ type policyRequirement struct {
 // verifyKeyFileFlags names the settings of the key file in messages.
 const verifyKeyFileFlags = "--key-file, gpg.verify.key_file or " + EnvPrefix + "GPG_VERIFY_KEY_FILE"
 
-// checkPullVerify refuses settings that --verify cannot honour, and returns
+// checkPullVerify refuses settings that --verify cannot honour. It returns
 // the absolute path of the key file. podman resolves a relative keyPath
-// against its own working directory, so the policy names an absolute one.
+// against its own working directory. The policy therefore names an absolute
+// path.
 func checkPullVerify(cfg Config, options []string) (string, error) {
 	verify := cfg.Gpg.Verify
 
