@@ -15,6 +15,8 @@ import (
 func TestPodmanPushFake(t *testing.T) {
 	const image = "docker.io/example/app:v1"
 
+	const rs = "--remove-signatures"
+
 	defaults := []string{"--compression-format", "zstd:chunked", "--compression-level", "20"}
 
 	for _, tc := range []struct {
@@ -22,12 +24,35 @@ func TestPodmanPushFake(t *testing.T) {
 		options []string
 		want    []string
 	}{
-		{"no compression option", []string{"--quiet"}, slices.Concat(defaults, []string{"--quiet"})},
-		{"format", []string{"--compression-format", "gzip"}, nil},
-		{"level", []string{"--compression-level", "5"}, nil},
-		{"both", []string{"--compression-level", "3", "--compression-format", "zstd"}, nil},
-		{"format with =", []string{"--compression-format=gzip"}, nil},
-		{"level with =", []string{"-q", "--compression-level=5"}, nil},
+		{
+			"no compression option", []string{"--quiet"},
+			slices.Concat([]string{rs}, defaults, []string{"--quiet"}),
+		},
+		{
+			"format", []string{"--compression-format", "gzip"},
+			[]string{rs, "--compression-format", "gzip"},
+		},
+		{"level", []string{"--compression-level", "5"}, []string{rs, "--compression-level", "5"}},
+		{
+			"both", []string{"--compression-level", "3", "--compression-format", "zstd"},
+			[]string{rs, "--compression-level", "3", "--compression-format", "zstd"},
+		},
+		{
+			"format with =", []string{"--compression-format=gzip"},
+			[]string{rs, "--compression-format=gzip"},
+		},
+		{
+			"level with =", []string{"-q", "--compression-level=5"},
+			[]string{rs, "-q", "--compression-level=5"},
+		},
+		{
+			"remove-signatures given", []string{"--quiet", rs},
+			slices.Concat(defaults, []string{"--quiet", rs}),
+		},
+		{
+			"remove-signatures=false given", []string{rs + "=false", "--compression-format=gzip"},
+			[]string{rs + "=false", "--compression-format=gzip"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tmp := isolateTempDir(t)
@@ -54,13 +79,8 @@ func TestPodmanPushFake(t *testing.T) {
 			conf := fakeRecord(t, out, "conf")
 			addr := confAddr(t, conf)
 
-			options := tc.want
-			if options == nil {
-				options = tc.options
-			}
-
 			want := slices.Concat(
-				[]string{"push"}, options, []string{image, "docker://" + addr + "/" + image},
+				[]string{"push"}, tc.want, []string{image, "docker://" + addr + "/" + image},
 			)
 			if got := fakeArgv(t, out); !slices.Equal(got, want) {
 				t.Errorf("argv = %q, want %q", got, want)

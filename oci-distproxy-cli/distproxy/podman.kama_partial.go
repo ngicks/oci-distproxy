@@ -4,7 +4,7 @@
 //	merge_nested: "recursive"
 //	option_file: null
 //	package_option_file: null
-// generated: 2026-12-05T13:00:50Z
+// generated: 2026-12-07T00:54:53Z
 
 package distproxy
 
@@ -19,6 +19,7 @@ import (
 //kama:generated kama:partial
 type PodmanConfigPartial struct {
 	Bin     und.Und[string] `json:"bin,omitzero" yaml:"bin,omitempty" env:"BIN"`
+	Verify  und.Und[bool]   `json:"verify,omitzero" yaml:"verify,omitempty" env:"VERIFY"`
 	Unknown map[string]any  `json:",embed" yaml:"-"`
 }
 
@@ -28,6 +29,7 @@ type PodmanConfigPartial struct {
 //kama:generated kama:partial
 func (p *PodmanConfigPartial) FromValue(v PodmanConfig) {
 	p.Bin = und.Defined(v.Bin)
+	p.Verify = und.Defined(v.Verify)
 	p.Unknown = v.Unknown
 }
 
@@ -38,6 +40,7 @@ func (p *PodmanConfigPartial) FromValue(v PodmanConfig) {
 func (p PodmanConfigPartial) ToValue() PodmanConfig {
 	var v PodmanConfig
 	v.Bin = p.Bin.Value()
+	v.Verify = p.Verify.Value()
 	v.Unknown = p.Unknown
 	return v
 }
@@ -49,6 +52,9 @@ func (p PodmanConfigPartial) ToValue() PodmanConfig {
 func (p PodmanConfigPartial) Merge(r PodmanConfigPartial) PodmanConfigPartial {
 	if !r.Bin.IsUndefined() {
 		p.Bin = r.Bin
+	}
+	if !r.Verify.IsUndefined() {
+		p.Verify = r.Verify
 	}
 	if r.Unknown != nil {
 		p.Unknown = r.Unknown

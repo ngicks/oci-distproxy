@@ -7,11 +7,12 @@ import (
 	"strings"
 )
 
-// runPodmanOnce runs bin with args and conf as its registries.conf, and
-// returns its exit code.
+// runPodmanOnce runs bin with args and the files of the run, and returns its
+// exit code.
 func runPodmanOnce(
 	ctx context.Context,
-	bin, conf string,
+	bin string,
+	files podmanFiles,
 	args []string,
 	run PodmanRun,
 	plan podmanPlan,
@@ -20,7 +21,7 @@ func runPodmanOnce(
 		name:      "podman",
 		bin:       bin,
 		args:      args,
-		env:       podmanEnv(os.Environ(), conf),
+		env:       podmanEnv(os.Environ(), files),
 		stdin:     run.Stdin,
 		stdout:    run.Stdout,
 		stderr:    run.Stderr,
@@ -29,20 +30,30 @@ func runPodmanOnce(
 	})
 }
 
-// podmanEnv returns environ with CONTAINERS_REGISTRIES_CONF set to conf.
-// It drops CONTAINERS_REGISTRIES_CONF_OVERRIDE, because podman merges that
-// file on top of conf and it could undo the redirects and the blocks.
-func podmanEnv(environ []string, conf string) []string {
-	env := make([]string, 0, len(environ)+1)
+// podmanEnv returns environ with CONTAINERS_REGISTRIES_CONF set to the
+// registries.conf of files. It drops CONTAINERS_REGISTRIES_CONF_OVERRIDE,
+// because podman merges that file on top of the registries.conf and it could
+// undo the redirects and the blocks.
+//
+// With a policy in files, it sets CONTAINERS_POLICY_JSON to it in place of
+// any inherited value. Without one, an inherited value passes through.
+func podmanEnv(environ []string, files podmanFiles) []string {
+	env := make([]string, 0, len(environ)+2)
 
 	for _, kv := range environ {
 		name, _, _ := strings.Cut(kv, "=")
-		if name == "CONTAINERS_REGISTRIES_CONF" || name == "CONTAINERS_REGISTRIES_CONF_OVERRIDE" {
+		if name == "CONTAINERS_REGISTRIES_CONF" || name == "CONTAINERS_REGISTRIES_CONF_OVERRIDE" ||
+			(files.policy != "" && name == "CONTAINERS_POLICY_JSON") {
 			continue
 		}
 
 		env = append(env, kv)
 	}
 
-	return append(env, "CONTAINERS_REGISTRIES_CONF="+conf)
+	env = append(env, "CONTAINERS_REGISTRIES_CONF="+files.registriesConf)
+	if files.policy != "" {
+		env = append(env, "CONTAINERS_POLICY_JSON="+files.policy)
+	}
+
+	return env
 }

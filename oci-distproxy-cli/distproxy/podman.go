@@ -19,6 +19,13 @@ type PodmanConfig struct {
 	//
 	//kama:partial:flag name="podman-bin", usage="podman executable"
 	Bin string `json:"bin" yaml:"bin" env:"BIN"`
+	// Verify makes podman pull check the signatures of the pulled images.
+	// podman then requires a signature of a key of gpg.verify.key_file.
+	//
+	// The flag --verify belongs to podman pull alone, so the field has no
+	// generated flag: the flags of this section are defined on every podman
+	// command.
+	Verify bool `json:"verify" yaml:"verify" env:"VERIFY"`
 	// Unknown captures the keys of a config file that name no field.
 	Unknown map[string]any `json:",embed" yaml:"-"`
 }
@@ -112,6 +119,12 @@ type podmanPlan struct {
 	killGrace time.Duration
 	// infoTimeout replaces podmanInfoTimeout when not zero.
 	infoTimeout time.Duration
+	// policy, when not nil, returns the content of a policy.json that podman
+	// gets through CONTAINERS_POLICY_JSON, or the refusal of the run. It runs
+	// after the remote check and before the session starts. The session then
+	// serves the signatures extension, which a signedBy requirement of the
+	// policy reads.
+	policy func() ([]byte, error)
 }
 
 func runPodman(
@@ -129,12 +142,19 @@ func runPodman(
 		return 0, err
 	}
 
+	var policy []byte
+	if plan.policy != nil {
+		if policy, err = plan.policy(); err != nil {
+			return 0, err
+		}
+	}
+
 	// The session serves until podman exited, also after ctx ended, because
 	// podman may still pull while it handles the interrupt.
 	sess, err := StartSession(
 		context.WithoutCancel(ctx),
 		cfg,
-		SessionOption{ReadOnly: plan.readOnly, Stderr: run.Stderr},
+		SessionOption{ReadOnly: plan.readOnly, Signatures: policy != nil, Stderr: run.Stderr},
 	)
 	if err != nil {
 		return 0, fmt.Errorf("podman: %w", err)
@@ -146,7 +166,7 @@ func runPodman(
 		}
 	}()
 
-	conf, cleanup, err := writeRegistriesConf(ctx, sess, plan.extraHosts)
+	files, cleanup, err := writePodmanFiles(ctx, sess, plan.extraHosts, policy)
 	if err != nil {
 		return 0, fmt.Errorf("podman: %w", err)
 	}
@@ -169,7 +189,7 @@ func runPodman(
 			return 0, fmt.Errorf("podman: %w", context.Cause(ctx))
 		}
 
-		exitCode, err = runPodmanOnce(ctx, bin, conf, args, run, plan)
+		exitCode, err = runPodmanOnce(ctx, bin, files, args, run, plan)
 		if err != nil || exitCode != 0 {
 			return exitCode, err
 		}
@@ -184,41 +204,67 @@ func lookPodman(bin string) (string, error) {
 	return lookBin("podman", bin, "--podman-bin, podman.bin or "+EnvPrefix+"PODMAN_BIN")
 }
 
-// writeRegistriesConf writes the registries.conf for sess into a new private
-// directory. cleanup removes the directory.
-func writeRegistriesConf(
+// podmanFiles are the files that a podman run reads, in the private
+// directory of the run.
+type podmanFiles struct {
+	// registriesConf is the registries.conf for the session.
+	registriesConf string
+	// policy is the policy.json, or "" when podman keeps its own policy.
+	policy string
+}
+
+// writePodmanFiles writes the registries.conf for sess, and policy as
+// policy.json when policy is not nil, into a new private directory. cleanup
+// removes the directory.
+func writePodmanFiles(
 	ctx context.Context,
 	sess *Session,
 	extraHosts []string,
-) (conf string, cleanup func() error, err error) {
+	policy []byte,
+) (files podmanFiles, cleanup func() error, err error) {
 	hosts, err := storeHosts(ctx, sess.Handler())
 	if err != nil {
-		return "", nil, fmt.Errorf("list the registry hosts of %s: %w", sess.store.location, err)
+		return podmanFiles{}, nil, fmt.Errorf(
+			"list the registry hosts of %s: %w", sess.store.location, err,
+		)
 	}
 
 	text, err := podmanconf.Registries(sess.Addr(), append(hosts, extraHosts...))
 	if err != nil {
-		return "", nil, fmt.Errorf("registries.conf for %s: %w", sess.store.location, err)
+		return podmanFiles{}, nil, fmt.Errorf(
+			"registries.conf for %s: %w", sess.store.location, err,
+		)
 	}
 
 	// MkdirTemp creates the directory with mode 0700.
 	dir, err := os.MkdirTemp("", podmanTempPattern)
 	if err != nil {
-		return "", nil, fmt.Errorf("create the directory of registries.conf: %w", err)
+		return podmanFiles{}, nil, fmt.Errorf("create the directory of the podman files: %w", err)
 	}
 
 	cleanup = func() error {
 		if err := os.RemoveAll(dir); err != nil {
-			return fmt.Errorf("remove the directory of registries.conf: %w", err)
+			return fmt.Errorf("remove the directory of the podman files: %w", err)
 		}
 
 		return nil
 	}
 
-	conf = filepath.Join(dir, "registries.conf")
-	if err := os.WriteFile(conf, []byte(text), 0o600); err != nil {
-		return "", nil, errors.Join(fmt.Errorf("write %s: %w", conf, err), cleanup())
+	files.registriesConf = filepath.Join(dir, "registries.conf")
+	if err := os.WriteFile(files.registriesConf, []byte(text), 0o600); err != nil {
+		return podmanFiles{}, nil, errors.Join(
+			fmt.Errorf("write %s: %w", files.registriesConf, err), cleanup(),
+		)
 	}
 
-	return conf, cleanup, nil
+	if policy != nil {
+		files.policy = filepath.Join(dir, "policy.json")
+		if err := os.WriteFile(files.policy, policy, 0o600); err != nil {
+			return podmanFiles{}, nil, errors.Join(
+				fmt.Errorf("write %s: %w", files.policy, err), cleanup(),
+			)
+		}
+	}
+
+	return files, cleanup, nil
 }

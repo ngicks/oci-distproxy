@@ -37,6 +37,12 @@ type SessionOption struct {
 	// that reads the store in process and hands no address to a child sets
 	// it.
 	NoListen bool
+	// Signatures serves the signatures extension of server.Config.Signatures,
+	// which podman and skopeo read for a signedBy policy. Such a client also
+	// sends every signature of an image it copies to the store to the
+	// extension, and the server takes no writes there. A session for such a
+	// copy therefore leaves it unset.
+	Signatures bool
 	// Stderr receives the warnings about the store and the registry's
 	// warnings and errors. Nil discards them.
 	Stderr io.Writer
@@ -64,8 +70,8 @@ func StartSession(ctx context.Context, cfg Config, opt SessionOption) (*Session,
 	}
 
 	s, err := startSession(
-		ctx, cfg, opt.ReadOnly || cfg.Serve.ReadOnly, !opt.NoListen, "127.0.0.1:0", opt.flags,
-		stderr,
+		ctx, cfg, opt.ReadOnly || cfg.Serve.ReadOnly, !opt.NoListen, opt.Signatures, "127.0.0.1:0",
+		opt.flags, stderr,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("start session: %w", err)
@@ -107,7 +113,8 @@ const (
 )
 
 // startSession is StartSession and the start of Serve. It listens on addr
-// when listen is set, and serves through the handler only otherwise.
+// when listen is set, and serves through the handler only otherwise. It
+// serves the signatures extension when signatures is set.
 // It writes the warnings about the store to stderr. Its errors name the
 // store and carry no prefix of the caller. They name the store flags with
 // the prefix flags.
@@ -119,7 +126,7 @@ const (
 func startSession(
 	ctx context.Context,
 	cfg Config,
-	readOnly, listen bool,
+	readOnly, listen, signatures bool,
 	addr string,
 	flags storeFlags,
 	stderr io.Writer,
@@ -158,13 +165,15 @@ func startSession(
 	serveCtx, cancel := context.WithCancel(ctx)
 
 	handler, err := server.New(serveCtx, server.Config{
-		Driver:    driver,
-		Index:     layout,
-		Manifests: layout,
-		ReadOnly:  readOnly || store.readOnly,
-		WriteOnce: cfg.Serve.WriteOnce,
-		Tags:      layout,
-		Logger:    logger,
+		Driver:     driver,
+		Index:      layout,
+		Manifests:  layout,
+		ReadOnly:   readOnly || store.readOnly,
+		WriteOnce:  cfg.Serve.WriteOnce,
+		Tags:       layout,
+		Signatures: signatures,
+		Blobs:      layout,
+		Logger:     logger,
 	})
 	if err != nil {
 		cancel()
