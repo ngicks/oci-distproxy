@@ -36,7 +36,8 @@ func (img copyImage) srcSuffix() string {
 }
 
 // destSuffix returns the tag of img when it has one and else its digest.
-// --preserve-digests keeps the digest of the source under the tag.
+// The copy keeps the digest of the source, so the tag names the same
+// manifest on both sides.
 func (img copyImage) destSuffix() string {
 	if t, ok := img.named.(reference.Tagged); ok {
 		return ":" + t.Tag()
@@ -72,8 +73,8 @@ func (s *copySide) start(ctx context.Context, cfg Config, stderr io.Writer) erro
 	sideCfg := cfg
 	sideCfg.Store = s.store
 
-	// The session serves until skopeo exited, also after ctx ended, because
-	// skopeo may still copy while it handles the interrupt.
+	// The session serves until the child that copies exited, also after ctx
+	// ended, because the child may still copy while it handles the interrupt.
 	sess, err := StartSession(
 		context.WithoutCancel(ctx),
 		sideCfg,
