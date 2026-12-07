@@ -165,15 +165,15 @@ func startSession(
 	serveCtx, cancel := context.WithCancel(ctx)
 
 	handler, err := server.New(serveCtx, server.Config{
-		Driver:     driver,
-		Index:      layout,
-		Manifests:  layout,
-		ReadOnly:   readOnly || store.readOnly,
-		WriteOnce:  cfg.Serve.WriteOnce,
-		Tags:       layout,
-		Signatures: signatures,
-		Blobs:      layout,
-		Logger:     logger,
+		Driver:         driver,
+		Index:          layout,
+		Manifests:      layout,
+		ReadOnly:       readOnly || store.readOnly,
+		WriteOnce:      cfg.Serve.WriteOnce,
+		Tags:           layout,
+		Signatures:     signatures,
+		SignatureStore: layout,
+		Logger:         logger,
 	})
 	if err != nil {
 		cancel()

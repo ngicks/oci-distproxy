@@ -40,6 +40,10 @@ func TestPodmanPullVerifyWithPodman(t *testing.T) {
 	// A default reject of the policy would refuse it, so its pull shows that
 	// the empty scope of the policy covers every registry.
 	otherHost := strings.Replace(testImageRef(t, "verify-other-host"), "docker.io/", "quay.io/", 1)
+	// renamed is a second tag of the manifest of renamedSigned. The
+	// signature names renamedSigned only.
+	renamedSigned := testImageRef(t, "verify-renamed")
+	renamed := renamedSigned + "-renamed"
 
 	sess := startTestSession(t, storeOnly(store), SessionOption{})
 	base := "http://" + sess.Addr()
@@ -48,6 +52,8 @@ func TestPodmanPullVerifyWithPodman(t *testing.T) {
 	pushPodmanIndex(t, base, unsigned)
 	pushPodmanIndex(t, base, foreign)
 	pushPodmanIndex(t, base, otherHost)
+	renamedIndex := pushPodmanIndexBody(t, base, renamedSigned)
+	tagIndex(t, base, renamed, renamedIndex)
 
 	if err := sess.Close(); err != nil {
 		t.Fatal(err)
@@ -56,16 +62,17 @@ func TestPodmanPullVerifyWithPodman(t *testing.T) {
 	repo, _, _ := strings.Cut(signed, ":")
 	byDigest := repo + "@" + indexDigest
 
-	for _, ref := range []string{signed, unsigned, foreign, otherHost} {
+	for _, ref := range []string{signed, unsigned, foreign, otherHost, renamed} {
 		removePodmanImage(t, ref)
 	}
 
-	// The cleanup of the digest ref runs after the cleanup of the tag.
+	// t.Cleanup runs the cleanup registered last first, so the digest ref
+	// goes before the tags.
 	removePodmanImage(t, byDigest)
 
 	signCfg := storeOnly(store)
 	signCfg.Gpg.Sign.Key = key
-	runGpgTest(t, GpgSign, signCfg, []string{signed, otherHost}, 0)
+	runGpgTest(t, GpgSign, signCfg, []string{signed, otherHost, renamedSigned}, 0)
 
 	signCfg.Gpg.Sign.Key = other
 	runGpgTest(t, GpgSign, signCfg, []string{foreign}, 0)
@@ -124,6 +131,33 @@ func TestPodmanPullVerifyWithPodman(t *testing.T) {
 
 		if podmanImageExists(t, unsigned) {
 			t.Errorf("podman image exists %s after the rejection", unsigned)
+		}
+	})
+
+	t.Run("unsigned with an accepting CONTAINERS_POLICY_JSON", func(t *testing.T) {
+		cfg := cfg
+		cfg.Podman.Bin = acceptingPolicyPodman(t)
+
+		code, stderr := pull(t, cfg, unsigned)
+		if code == 0 || !strings.Contains(stderr, "A signature was required") {
+			t.Errorf("PodmanPull --verify %s = %d; stderr:\n%s\nwant the rejection", unsigned, code,
+				stderr)
+		}
+
+		if podmanImageExists(t, unsigned) {
+			t.Errorf("podman image exists %s after the rejection", unsigned)
+		}
+	})
+
+	t.Run("signature of another ref", func(t *testing.T) {
+		code, stderr := pull(t, cfg, renamed)
+		if code == 0 || !strings.Contains(stderr, "is not accepted") {
+			t.Errorf("PodmanPull --verify %s = %d; stderr:\n%s\nwant the rejection", renamed, code,
+				stderr)
+		}
+
+		if podmanImageExists(t, renamed) {
+			t.Errorf("podman image exists %s after the rejection", renamed)
 		}
 	})
 
@@ -193,6 +227,115 @@ func TestPodmanPullVerifyWithPodman(t *testing.T) {
 	})
 }
 
+// TestPodmanPullVerifyAllWithPodman pulls every tag of a flat store with a
+// signature check through the real podman. The store holds one signed and
+// one unsigned tag.
+//
+// The tags sort so that podman reaches the signed tag first. podman pulls
+// it, then rejects the unsigned tag. The run exits with the non-zero code of
+// podman, and the signed image stays in the podman storage.
+func TestPodmanPullVerifyAllWithPodman(t *testing.T) {
+	requireGpg(t)
+	requirePodman(t)
+
+	for _, kv := range deadProxyEnv {
+		name, value, _ := strings.Cut(kv, "=")
+		t.Setenv(name, value)
+	}
+
+	key := gpgGenerateKey(t, "verify <verify@example.invalid>", "")
+	keyFile := gpgExport(t, key)
+
+	store := StoreConfig{Dir: t.TempDir(), Layout: "flat"}
+
+	base := testImageRef(t, "verify-all")
+	signed, unsigned := base+"-1signed", base+"-2unsigned"
+
+	sess := startTestSession(t, storeOnly(store), SessionOption{})
+	pushPodmanIndex(t, "http://"+sess.Addr(), signed)
+	pushPodmanIndex(t, "http://"+sess.Addr(), unsigned)
+
+	if err := sess.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	removePodmanImage(t, signed)
+	removePodmanImage(t, unsigned)
+
+	signCfg := storeOnly(store)
+	signCfg.Gpg.Sign.Key = key
+	runGpgTest(t, GpgSign, signCfg, []string{signed}, 0)
+
+	cfg := storeOnly(store)
+	cfg.Podman.Verify = true
+	cfg.Gpg.Verify.KeyFile = keyFile
+
+	stderr := &lockedBuffer{}
+
+	code, err := PodmanPull(t.Context(), cfg, PodmanPullRun{
+		All: true, Args: []string{"--quiet"}, Stdout: io.Discard, Stderr: stderr,
+	})
+	if err != nil {
+		t.Fatalf("PodmanPull --all --verify: %v", err)
+	}
+
+	if code == 0 || !strings.Contains(stderr.String(), "A signature was required") {
+		t.Errorf("PodmanPull --all --verify = %d; stderr:\n%s\nwant the rejection of %s",
+			code, stderr, unsigned)
+	}
+
+	if !podmanImageExists(t, signed) {
+		t.Errorf("podman image exists %s: no", signed)
+	}
+
+	if podmanImageExists(t, unsigned) {
+		t.Errorf("podman image exists %s after the rejection", unsigned)
+	}
+}
+
+// acceptingPolicyPodman returns a podman executable that runs the real
+// podman with CONTAINERS_POLICY_JSON naming a policy that accepts every
+// image. A run with a signature check then rejects an unsigned image only
+// when podman reads the policy of --signature-policy.
+func acceptingPolicyPodman(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	policy := filepath.Join(dir, "accept.json")
+	bin := filepath.Join(dir, "podman")
+
+	if err := os.WriteFile(
+		policy, []byte(`{"default":[{"type":"insecureAcceptAnything"}]}`), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	script := `#!/bin/sh
+CONTAINERS_POLICY_JSON='` + policy + `'
+export CONTAINERS_POLICY_JSON
+exec podman "$@"
+`
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	return bin
+}
+
+// tagIndex puts the image index index under ref, a <repository>:<tag>
+// reference.
+func tagIndex(t *testing.T, baseUrl, ref string, index []byte) {
+	t.Helper()
+
+	repo, tag, _ := strings.Cut(ref, ":")
+
+	resp, body := send(t, http.MethodPut, baseUrl+"/v2/"+repo+"/manifests/"+tag,
+		ocispec.MediaTypeImageIndex, index)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("PUT index %s: status %d, body %s", ref, resp.StatusCode, body)
+	}
+}
+
 // headerProbePodman returns a podman executable for whileFakeRuns. It runs
 // the real podman, and holds a podman pull until $out.release exists, so the
 // probe reaches the session of the run before podman ends.
@@ -222,12 +365,19 @@ exec podman "$@"
 // pushPodmanIndex pushes an image index as ref, a <repository>:<tag>
 // reference, with an image podman can pull for the platform of the host and
 // one for another architecture. It returns the digest of the index.
+func pushPodmanIndex(t *testing.T, baseUrl, ref string) string {
+	t.Helper()
+
+	return digest(pushPodmanIndexBody(t, baseUrl, ref))
+}
+
+// pushPodmanIndexBody is pushPodmanIndex, and returns the index.
 //
 // The layer of the host image is gzip compressed. podman pushes an
 // uncompressed layer of a signed image unchanged instead of compressing it,
 // and refuses the recompression of a compressed one, which the push test
 // relies on.
-func pushPodmanIndex(t *testing.T, baseUrl, ref string) string {
+func pushPodmanIndexBody(t *testing.T, baseUrl, ref string) []byte {
 	t.Helper()
 
 	repo, tag, _ := strings.Cut(ref, ":")
@@ -274,7 +424,7 @@ func pushPodmanIndex(t *testing.T, baseUrl, ref string) string {
 		t.Fatalf("PUT index %s: status %d, body %s", ref, resp.StatusCode, body)
 	}
 
-	return digest(index)
+	return index
 }
 
 // pushGzipImage pushes an image for the platform of the host with one gzip

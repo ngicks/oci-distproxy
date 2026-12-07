@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net/http"
 	"os"
@@ -118,7 +119,10 @@ func pushPodmanImage(t *testing.T, baseUrl, ref string) {
 	}
 }
 
-// tarLayer is an uncompressed layer with one file holding content.
+// tarLayer is an uncompressed layer with one file holding content and one
+// file of random text. The random file makes the layer and every image built
+// on it unique, so that no image of a test shares its ID with an image the
+// podman storage already holds.
 func tarLayer(t *testing.T, content string) []byte {
 	t.Helper()
 
@@ -126,22 +130,24 @@ func tarLayer(t *testing.T, content string) []byte {
 
 	tw := tar.NewWriter(&buf)
 
-	err := tw.WriteHeader(&tar.Header{
-		Name:     "ref",
-		Mode:     0o644,
-		Size:     int64(len(content)),
-		Typeflag: tar.TypeReg,
-		ModTime:  time.Unix(0, 0),
-	})
-	if err == nil {
-		_, err = tw.Write([]byte(content))
+	for _, f := range [][2]string{{"ref", content}, {"nonce", rand.Text()}} {
+		err := tw.WriteHeader(&tar.Header{
+			Name:     f[0],
+			Mode:     0o644,
+			Size:     int64(len(f[1])),
+			Typeflag: tar.TypeReg,
+			ModTime:  time.Unix(0, 0),
+		})
+		if err == nil {
+			_, err = tw.Write([]byte(f[1]))
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	if err == nil {
-		err = tw.Close()
-	}
-
-	if err != nil {
+	if err := tw.Close(); err != nil {
 		t.Fatal(err)
 	}
 

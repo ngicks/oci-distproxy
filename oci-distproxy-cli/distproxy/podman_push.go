@@ -52,7 +52,7 @@ func PodmanPush(ctx context.Context, cfg Config, run PodmanPushRun) (exitCode in
 	}
 
 	return runPodman(ctx, cfg, PodmanRun{Stdout: run.Stdout, Stderr: run.Stderr}, podmanPlan{
-		args: func(addr string, _ *Session) ([][]string, error) {
+		args: func(addr string, _ podmanFiles, _ *Session) ([][]string, error) {
 			return [][]string{pushArgs(addr, image, run.Args)}, nil
 		},
 	})

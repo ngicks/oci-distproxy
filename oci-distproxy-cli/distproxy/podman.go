@@ -50,6 +50,8 @@ type PodmanRun struct {
 // RunPodman runs podman against the store of cfg and returns its exit code.
 //
 // It serves the store with a Session and runs cfg.Podman.Bin with run.Args.
+// It gives podman no signature policy. It writes a warning line to
+// run.Stderr when cfg.Podman.Verify is set.
 // podman gets the environment of this process with CONTAINERS_REGISTRIES_CONF
 // set to a registries.conf written for the run, and without
 // CONTAINERS_REGISTRIES_CONF_OVERRIDE, which podman would merge on top of
@@ -81,13 +83,23 @@ func RunPodman(ctx context.Context, cfg Config, run PodmanRun) (exitCode int, er
 		return 0, err
 	}
 
+	// A pull through RunPodman gets no policy, so a configured verify would
+	// otherwise pass unnoticed.
+	if cfg.Podman.Verify && run.Stderr != nil {
+		_, _ = fmt.Fprintln(run.Stderr, podmanVerifyIgnored)
+	}
+
 	return runPodman(ctx, cfg, run, podmanPlan{
 		readOnly: run.ReadOnly,
-		args: func(string, *Session) ([][]string, error) {
+		args: func(string, podmanFiles, *Session) ([][]string, error) {
 			return [][]string{run.Args}, nil
 		},
 	})
 }
+
+// podmanVerifyIgnored is the warning of RunPodman about podman.verify.
+const podmanVerifyIgnored = "warning: oci-distproxy podman -- ignores podman.verify " +
+	"and checks no signature. Use oci-distproxy podman pull for a verified pull."
 
 const (
 	// podmanTempPattern names the directory of the generated registries.conf.
@@ -110,20 +122,21 @@ type podmanPlan struct {
 	// of the store, such as the hosts of image refs that the run writes.
 	extraHosts []string
 	// args returns the arguments of each podman run, in the order they run.
-	// It runs once the session serves, so arguments can name addr and come
-	// from the store. No arguments run no podman.
-	args func(addr string, sess *Session) ([][]string, error)
+	// It runs once the session serves and the files are written, so
+	// arguments can name addr and files and come from the store. No
+	// arguments run no podman.
+	args func(addr string, files podmanFiles, sess *Session) ([][]string, error)
 	// termGrace and killGrace replace podmanTermGrace and podmanKillGrace
 	// when not zero.
 	termGrace time.Duration
 	killGrace time.Duration
 	// infoTimeout replaces podmanInfoTimeout when not zero.
 	infoTimeout time.Duration
-	// policy, when not nil, returns the content of a policy.json that podman
-	// gets through CONTAINERS_POLICY_JSON, or the refusal of the run. It runs
-	// after the remote check and before the session starts. The session then
-	// serves the signatures extension, which a signedBy requirement of the
-	// policy reads.
+	// policy, when not nil, returns the content of a policy.json, or the
+	// refusal of the run. It runs after the remote check and before the
+	// session starts. podman gets the file through CONTAINERS_POLICY_JSON,
+	// and args names it with --signature-policy. The session then serves the
+	// signatures extension, which a signedBy requirement of the policy reads.
 	policy func() ([]byte, error)
 }
 
@@ -177,7 +190,7 @@ func runPodman(
 		}
 	}()
 
-	runs, err := plan.args(sess.Addr(), sess)
+	runs, err := plan.args(sess.Addr(), files, sess)
 	if err != nil {
 		return 0, fmt.Errorf("podman: %w", err)
 	}

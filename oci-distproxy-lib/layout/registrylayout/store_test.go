@@ -12,6 +12,7 @@ import (
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/referrers"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/simplesigning"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/writeonce"
 )
 
@@ -243,6 +244,35 @@ func TestStoreReadManifestNotFound(t *testing.T) {
 		if !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("ReadManifest %s@%s: error %v, want fs.ErrNotExist", c.repo, c.dgst, err)
 		}
+	}
+}
+
+func TestStoreReadManifestLimited(t *testing.T) {
+	for name, open := range drivers() {
+		t.Run(name, func(t *testing.T) {
+			driver := open(t)
+			ctx := t.Context()
+			store := registrylayout.New(driver)
+
+			// The body is no manifest, and ReadManifestLimited does not parse it.
+			body := "not json"
+			dgst := putManifest(t, driver, repo, body)
+
+			got, err := store.ReadManifestLimited(ctx, repo, dgst, int64(len(body)))
+			if err != nil || string(got) != body {
+				t.Errorf("ReadManifestLimited = %q, %v; want %q", got, err, body)
+			}
+
+			_, err = store.ReadManifestLimited(ctx, repo, dgst, int64(len(body))-1)
+			if !errors.Is(err, simplesigning.ErrManifestTooLarge) {
+				t.Errorf("ReadManifestLimited above the limit: %v, want ErrManifestTooLarge", err)
+			}
+
+			_, err = store.ReadManifestLimited(ctx, "docker.io/library/other", dgst, 1<<10)
+			if !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("ReadManifestLimited of another repository: %v, want fs.ErrNotExist", err)
+			}
+		})
 	}
 }
 

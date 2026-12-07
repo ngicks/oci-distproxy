@@ -109,7 +109,7 @@ func TestPodmanRemoteCheckTimeout(t *testing.T) {
 	start := time.Now()
 
 	_, err := runPodman(t.Context(), cfg, PodmanRun{}, podmanPlan{
-		args: func(string, *Session) ([][]string, error) {
+		args: func(string, podmanFiles, *Session) ([][]string, error) {
 			return [][]string{{"version"}}, nil
 		},
 		infoTimeout: 200 * time.Millisecond,

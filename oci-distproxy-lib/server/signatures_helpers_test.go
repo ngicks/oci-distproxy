@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/opencontainers/go-digest"
+
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrytest"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
@@ -26,11 +28,12 @@ var signatureLayouts = []signatureLayout{
 }
 
 // forEachSignatureLayout runs test with a server config that serves the
-// signatures extension on a fresh store of each kind and layout.
+// signatures extension on a fresh store of each kind and layout. test gets
+// the layout as well.
 func forEachSignatureLayout(
 	t *testing.T,
 	kinds []storeKind,
-	test func(t *testing.T, cfg server.Config),
+	test func(t *testing.T, cfg server.Config, layout signatureLayout),
 ) {
 	t.Helper()
 
@@ -48,9 +51,9 @@ func forEachSignatureLayout(
 					}
 
 					cfg.Signatures = true
-					cfg.Blobs = registrylayout.New(cfg.Driver)
+					cfg.SignatureStore = registrylayout.New(cfg.Driver)
 
-					test(t, cfg)
+					test(t, cfg, l)
 				})
 			}
 		})
@@ -104,6 +107,23 @@ func pushSignature(
 ) string {
 	t.Helper()
 
+	body := signatureManifest(t, baseUrl, repo, artifactType, subject, layers)
+	dgst := registrytest.Digest(body)
+	registrytest.PushManifest(t, baseUrl, repo, dgst, registrytest.MediaTypeImageManifest, body)
+
+	return dgst
+}
+
+// signatureManifest pushes the blobs of an artifact as pushSignature does,
+// and returns its manifest without pushing it.
+func signatureManifest(
+	t *testing.T,
+	baseUrl, repo, artifactType string,
+	subject []byte,
+	layers []sigLayer,
+) []byte {
+	t.Helper()
+
 	config := []byte("{}")
 	registrytest.PushBlob(t, baseUrl, repo, config)
 
@@ -125,10 +145,36 @@ func pushSignature(
 		t.Fatal(err)
 	}
 
-	dgst := registrytest.Digest(body)
-	registrytest.PushManifest(t, baseUrl, repo, dgst, registrytest.MediaTypeImageManifest, body)
+	return body
+}
 
-	return dgst
+// linkReferrer stores body as a manifest of repo that refers to the manifest
+// subject, and returns its digest. The registry checks no part of body: the
+// blob goes through the blob API, and the revision link and the referrers
+// entry go to the store directly.
+func linkReferrer(
+	t *testing.T,
+	cfg server.Config,
+	baseUrl, repo, subject string,
+	body []byte,
+) string {
+	t.Helper()
+
+	registrytest.PushBlob(t, baseUrl, repo, body)
+
+	dgst := digest.FromBytes(body)
+	link := "/docker/registry/v2/repositories/" + repo + "/_manifests/revisions/sha256/" +
+		dgst.Encoded() + "/link"
+
+	if err := cfg.Driver.PutContent(t.Context(), link, []byte(dgst.String())); err != nil {
+		t.Fatalf("put revision link of %s: %v", dgst, err)
+	}
+
+	if err := cfg.Index.AddReferrer(t.Context(), repo, digest.Digest(subject), dgst); err != nil {
+		t.Fatal(err)
+	}
+
+	return dgst.String()
 }
 
 func sigDesc(mediaType string, content []byte) sigDescJson {

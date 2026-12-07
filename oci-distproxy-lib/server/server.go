@@ -32,20 +32,21 @@ type Config struct {
 	Index referrers.Index
 	// Manifests reads manifests for the referrers API. Required when Index is set.
 	Manifests referrers.ManifestReader
-	// Signatures serves the read side of the registry signatures extension
-	// that podman and skopeo read: GET /v2/ answers with the header
-	// X-Registry-Supports-Signatures, and GET
-	// /extensions/v2/<name>/signatures/<digest> lists the signatures stored
-	// as signature artifacts among the referrers of the manifest. See
-	// simplesigning.NewHandler. Index and Blobs are required when it is set.
+	// Signatures serves the read side of the registry signatures extension.
+	// podman and skopeo read the extension. GET /v2/ answers with the header
+	// X-Registry-Supports-Signatures. GET
+	// /extensions/v2/<name>/signatures/<digest> lists the signatures of the
+	// manifest. The signatures come from the signature artifacts among the
+	// referrers of the manifest. See simplesigning.NewHandler. Index and
+	// SignatureStore are required when it is set.
 	//
-	// A client that reads the header never falls back to a lookaside store
-	// and fails every pull whose signature request fails, so a server for
-	// clients that need no signatures leaves it unset.
+	// A client that reads the header never falls back to a lookaside store.
+	// Such a client fails every pull whose signature request fails. A server
+	// for clients that need no signatures leaves it unset.
 	Signatures bool
-	// Blobs reads the signature blobs for the signatures extension. Required
-	// when Signatures is set.
-	Blobs simplesigning.BlobReader
+	// SignatureStore reads the referrer manifests and the signature blobs for
+	// the signatures extension. Required when Signatures is set.
+	SignatureStore SignatureStore
 	// WriteOnce rejects tag changes and suppresses rewrites. Tags is required when it is set.
 	//
 	// The registry stores through Driver wrapped by writeonce.NewDriver.
@@ -69,6 +70,13 @@ type Config struct {
 	Logger *slog.Logger
 }
 
+// SignatureStore reads what the signatures extension serves.
+// registrylayout.Store implements it.
+type SignatureStore interface {
+	simplesigning.ManifestReader
+	simplesigning.BlobReader
+}
+
 // New returns a handler that serves the OCI distribution API from cfg.Driver.
 //
 // The registry stops its background work when ctx ends.
@@ -81,9 +89,9 @@ func New(ctx context.Context, cfg Config) (http.Handler, error) {
 		return nil, errors.New("server.New: Config.Index is set without Config.Manifests")
 	}
 
-	if cfg.Signatures && (cfg.Index == nil || cfg.Blobs == nil) {
+	if cfg.Signatures && (cfg.Index == nil || cfg.SignatureStore == nil) {
 		return nil, errors.New(
-			"server.New: Config.Signatures is set without Config.Index or Config.Blobs",
+			"server.New: Config.Signatures is set without Config.Index or Config.SignatureStore",
 		)
 	}
 
@@ -106,7 +114,9 @@ func New(ctx context.Context, cfg Config) (http.Handler, error) {
 	}
 
 	if cfg.Signatures {
-		handler = simplesigning.NewHandler(handler, cfg.Index, cfg.Manifests, cfg.Blobs, cfg.Logger)
+		handler = simplesigning.NewHandler(
+			handler, cfg.Index, cfg.SignatureStore, cfg.SignatureStore, cfg.Logger,
+		)
 	}
 
 	// The write-once check runs first so that a rejected tag change never

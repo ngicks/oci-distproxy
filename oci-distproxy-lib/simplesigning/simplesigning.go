@@ -30,14 +30,17 @@ const (
 	// above it.
 	MaxManifestSize = 4 << 20
 	// MaxSignatures bounds the signature artifacts of one manifest. Each
-	// artifact costs a read of a manifest and a blob, and a verifier checks
-	// each signature. Signatures of a few keys for a few refs stay far below
-	// it.
+	// artifact costs a read of a blob, and a verifier checks each signature.
+	// Signatures of a few keys for a few refs stay far below it.
 	MaxSignatures = 64
 	// MaxSignatureSize bounds the signature blob. A simple signing signature
 	// is a few hundred bytes.
 	MaxSignatureSize = 1 << 20
 )
+
+// ErrManifestTooLarge is matched by the error of ManifestReader for a
+// manifest larger than the limit of the read.
+var ErrManifestTooLarge = errors.New("manifest above the size limit")
 
 // SignatureLayer returns the descriptor of the signature blob of the
 // artifact manifest body, and refuses a body that is no signature artifact

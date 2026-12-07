@@ -13,6 +13,7 @@ import (
 	"github.com/opencontainers/go-digest"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/registrytest"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/registrylayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/server"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/simplesigning"
 )
@@ -21,16 +22,15 @@ func TestServerSignatures(t *testing.T) {
 	forEachSignatureLayout(t, registryKinds, testServerSignatures)
 }
 
-func testServerSignatures(t *testing.T, cfg server.Config) {
+func testServerSignatures(t *testing.T, cfg server.Config, layout signatureLayout) {
 	const (
 		repo     = "docker.io/library/busybox"
-		leftOut  = "simplesigning: signature artifact left out"
 		sbomType = "application/vnd.example.sbom.v1"
 	)
 
-	logs := &logRecorder{}
-	cfg.Logger = logs.logger()
-	baseUrl := startServerWith(t, cfg)
+	// A writable server takes the pushes. Each mode below then serves the
+	// same store with a server of its own.
+	baseUrl, stop := startStoppable(t, cfg)
 
 	img := registrytest.NewImage(t, "signed")
 	unsigned := registrytest.NewImage(t, "unsigned")
@@ -84,6 +84,70 @@ func testServerSignatures(t *testing.T, cfg server.Config) {
 		t.Fatal(err)
 	}
 
+	// The registry refuses both manifests, so linkReferrer stores them past
+	// its checks. The oversized one is a well-formed signature artifact.
+	unreadable := []string{
+		linkReferrer(t, cfg, baseUrl, repo, img.ManifestDigest, append(
+			signatureManifest(t, baseUrl, repo, simplesigning.ArtifactType, img.Manifest,
+				signatureLayers("padded signature")),
+			bytes.Repeat([]byte(" "), simplesigning.MaxManifestSize)...,
+		)),
+	}
+
+	// An export driver refuses to link a manifest that is no JSON. The
+	// fixture therefore exists on the registry layout only.
+	if layout.layout == "" {
+		unreadable = append(unreadable,
+			linkReferrer(t, cfg, baseUrl, repo, img.ManifestDigest, []byte("not json")))
+	}
+
+	stop()
+
+	for _, mode := range []struct {
+		name string
+		cfg  server.Config
+	}{
+		{name: "writable", cfg: cfg},
+		{name: "read-only write-once", cfg: readOnlyWriteOnce(cfg)},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			cfg := mode.cfg
+			logs := &logRecorder{}
+			cfg.Logger = logs.logger()
+
+			assertServerSignatures(t, startServerWith(t, cfg), logs, signatureFixture{
+				repo: repo, img: img, unsigned: unsigned, contents: contents,
+				broken: broken, unreadable: unreadable,
+			})
+		})
+	}
+}
+
+// signatureFixture is what testServerSignatures stored.
+type signatureFixture struct {
+	repo          string
+	img, unsigned registrytest.Image
+	// contents maps each good signature artifact to its signature.
+	contents map[string]string
+	// broken names the signature artifacts that are left out.
+	broken map[string]string
+	// unreadable are the referrers that are skipped.
+	unreadable []string
+}
+
+func assertServerSignatures(
+	t *testing.T,
+	baseUrl string,
+	logs *logRecorder,
+	f signatureFixture,
+) {
+	const (
+		leftOut = "simplesigning: signature artifact left out"
+		skipped = "simplesigning: referrer skipped"
+	)
+
+	repo, img, unsigned, contents, broken := f.repo, f.img, f.unsigned, f.contents, f.broken
+
 	t.Run("header on /v2/", func(t *testing.T) {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			resp, _ := send(t, method, baseUrl+"/v2/")
@@ -106,6 +170,7 @@ func testServerSignatures(t *testing.T, cfg server.Config) {
 
 	t.Run("signed", func(t *testing.T) {
 		logsBefore := countMessage(t, logs, leftOut)
+		skippedBefore := countMessage(t, logs, skipped)
 
 		resp, body := getSignatures(t, baseUrl, repo, img.ManifestDigest)
 		got := signaturesOf(t, baseUrl, repo, img.ManifestDigest)
@@ -147,9 +212,17 @@ func testServerSignatures(t *testing.T, cfg server.Config) {
 			t.Errorf("%d warnings %q, want %d", n, leftOut, 3*len(broken))
 		}
 
+		if n := countMessage(t, logs, skipped) - skippedBefore; n != 3*len(f.unreadable) {
+			t.Errorf("%d warnings %q, want %d", n, skipped, 3*len(f.unreadable))
+		}
+
 		for _, e := range logs.entries(t) {
-			if e["msg"] == leftOut && e["level"] != "WARN" {
+			if (e["msg"] == leftOut || e["msg"] == skipped) && e["level"] != "WARN" {
 				t.Errorf("entry %v, want level WARN", e)
+			}
+
+			if e["msg"] == skipped && !slices.Contains(f.unreadable, fmt.Sprint(e["referrer"])) {
+				t.Errorf("entry %v names another referrer than %v", e, f.unreadable)
 			}
 		}
 	})
@@ -214,10 +287,10 @@ func TestServerSignaturesTooMany(t *testing.T) {
 	forEachSignatureLayout(t, []storeKind{dirKind}, testServerSignaturesTooMany)
 }
 
-func testServerSignaturesTooMany(t *testing.T, cfg server.Config) {
+func testServerSignaturesTooMany(t *testing.T, cfg server.Config, _ signatureLayout) {
 	const repo = "docker.io/library/busybox"
 
-	baseUrl := startServerWith(t, cfg)
+	baseUrl, stop := startStoppable(t, cfg)
 
 	img := registrytest.NewImage(t, "many signatures")
 	registrytest.Push(t, baseUrl, repo, "v1", img)
@@ -225,6 +298,16 @@ func testServerSignaturesTooMany(t *testing.T, cfg server.Config) {
 	for i := range simplesigning.MaxSignatures {
 		pushSignature(t, baseUrl, repo, simplesigning.ArtifactType, img.Manifest,
 			signatureLayers(fmt.Sprintf("signature %d", i)))
+	}
+
+	// Broken artifacts and other artifact types do not count toward the
+	// bound.
+	pushSignature(t, baseUrl, repo, "application/vnd.example.sbom.v1", img.Manifest,
+		signatureLayers("an sbom"))
+
+	for i := range 3 {
+		pushSignature(t, baseUrl, repo, simplesigning.ArtifactType, img.Manifest,
+			[]sigLayer{{registrytest.MediaTypeImageLayer, fmt.Appendf(nil, "tar layer %d", i)}})
 	}
 
 	if got := signaturesOf(t, baseUrl, repo, img.ManifestDigest); len(got) !=
@@ -240,6 +323,28 @@ func testServerSignaturesTooMany(t *testing.T, cfg server.Config) {
 		t.Errorf("GET signatures of %d artifacts: status %d, want 500, body %s",
 			simplesigning.MaxSignatures+1, resp.StatusCode, body)
 	}
+
+	stop()
+
+	resp, body = getSignatures(t, startServerWith(t, readOnlyWriteOnce(cfg)), repo,
+		img.ManifestDigest)
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Errorf("read-only write-once: GET signatures of %d artifacts: status %d, want 500, "+
+			"body %s", simplesigning.MaxSignatures+1, resp.StatusCode, body)
+	}
+}
+
+// readOnlyWriteOnce returns cfg with ReadOnly and WriteOnce set. A session
+// of the podman wrapper serves a pull with both set.
+func readOnlyWriteOnce(cfg server.Config) server.Config {
+	cfg.ReadOnly = true
+	cfg.WriteOnce = true
+
+	if cfg.Tags == nil {
+		cfg.Tags = registrylayout.New(cfg.Driver)
+	}
+
+	return cfg
 }
 
 func TestServerSignaturesOff(t *testing.T) {
@@ -263,13 +368,13 @@ func TestServerSignaturesOff(t *testing.T) {
 	}
 }
 
-func TestNewSignaturesWithoutBlobs(t *testing.T) {
+func TestNewSignaturesWithoutStore(t *testing.T) {
 	cfg := newConfig(t, t.TempDir())
 	cfg.Signatures = true
 
 	_, err := server.New(t.Context(), cfg)
 	if err == nil || !strings.Contains(err.Error(), "Config.Signatures") {
-		t.Errorf("New with Signatures and no Blobs: %v, want an error", err)
+		t.Errorf("New with Signatures and no SignatureStore: %v, want an error", err)
 	}
 }
 

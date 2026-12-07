@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -54,6 +56,12 @@ func TestPodmanPullVerifyFake(t *testing.T) {
 
 	if policyPath != filepath.Join(filepath.Dir(conf), "policy.json") {
 		t.Errorf("CONTAINERS_POLICY_JSON = %q, want policy.json beside %s", policyPath, conf)
+	}
+
+	if got, want := fakeArgv(t, out), []string{
+		"pull", "--signature-policy", policyPath, "docker.io/library/ubuntu:v1",
+	}; !slices.Equal(got, want) {
+		t.Errorf("argv = %q, want %q", got, want)
 	}
 
 	if got := fakeRecord(t, out, "policymode"); got != "-rw-------\n" {
@@ -106,6 +114,10 @@ func TestPodmanPullVerifyFake(t *testing.T) {
 		if _, err := os.Stat(out + ".policy"); err == nil {
 			t.Error("podman got a policy file without verify")
 		}
+
+		if got := fakeArgv(t, out); slices.Contains(got, "--signature-policy") {
+			t.Errorf("argv without verify = %q, want no --signature-policy", got)
+		}
 	})
 
 	t.Run("push and run ignore verify", func(t *testing.T) {
@@ -120,9 +132,23 @@ func TestPodmanPullVerifyFake(t *testing.T) {
 
 		header := whileFakeRuns(t, out, signaturesHeader)
 
-		code, err := RunPodman(t.Context(), cfg, PodmanRun{Args: []string{"version"}})
+		stderr := &lockedBuffer{}
+
+		code, err := RunPodman(
+			t.Context(),
+			cfg,
+			PodmanRun{Args: []string{"pull", "x"}, Stderr: stderr},
+		)
 		if err != nil || code != 0 {
 			t.Fatalf("RunPodman = %d, %v", code, err)
+		}
+
+		if got := stderr.String(); got != podmanVerifyIgnored+"\n" {
+			t.Errorf("stderr of RunPodman = %q, want the warning line %q", got, podmanVerifyIgnored)
+		}
+
+		if got := fakeArgv(t, out); !slices.Equal(got, []string{"pull", "x"}) {
+			t.Errorf("argv of RunPodman = %q, want the arguments as given", got)
 		}
 
 		if got := <-header; got != "" {
@@ -143,7 +169,119 @@ func TestPodmanPullVerifyFake(t *testing.T) {
 		if got := fakeRecord(t, out, "policyenv"); got != "<unset>\n" {
 			t.Errorf("CONTAINERS_POLICY_JSON of PodmanPush = %q, want unset", got)
 		}
+
+		if got := fakeArgv(t, out); slices.Contains(got, "--signature-policy") {
+			t.Errorf("argv of PodmanPush = %q, want no --signature-policy", got)
+		}
 	})
+
+	t.Run("run without verify warns not", func(t *testing.T) {
+		t.Setenv("FAKE_PODMAN_WAIT", "")
+
+		bin, _ := fakePodman(t)
+
+		cfg := cfg
+		cfg.Podman.Bin = bin
+		cfg.Podman.Verify = false
+
+		stderr := &lockedBuffer{}
+
+		code, err := RunPodman(
+			t.Context(),
+			cfg,
+			PodmanRun{Args: []string{"version"}, Stderr: stderr},
+		)
+		if err != nil || code != 0 || stderr.String() != "" {
+			t.Errorf("RunPodman = %d, %v, stderr %q; want 0, nil and no warning",
+				code, err, stderr.String())
+		}
+	})
+}
+
+func TestPodmanPullVerifyBatches(t *testing.T) {
+	bin, out := fakePodman(t)
+
+	keyFile := filepath.Join(t.TempDir(), "trusted.gpg")
+	if err := os.WriteFile(keyFile, []byte("keys"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := DefaultConfig()
+	cfg.Store.Dir = taggedStore(t, "flat")
+	cfg.Store.Layout = "flat"
+	cfg.Podman.Bin = bin
+	cfg.Podman.Verify = true
+	cfg.Gpg.Verify.KeyFile = keyFile
+
+	t.Setenv("CONTAINERS_POLICY_JSON", "/etc/user-policy.json")
+
+	limit := pullBatchLimit{refs: 2, bytes: 1 << 20}
+
+	for _, tc := range []struct {
+		name string
+		run  PodmanPullRun
+		want [][]string
+	}{
+		{
+			name: "all",
+			run:  PodmanPullRun{All: true, Args: []string{"-q"}},
+			want: [][]string{
+				{"-q", "docker.io/library/a:v1", "docker.io/library/a:v2"},
+				{"-q", "ghcr.io/o/b:x"},
+			},
+		},
+		{
+			name: "all-tags",
+			run: PodmanPullRun{
+				Refs: []string{"docker.io/a", "ghcr.io/o/b"}, Args: []string{"--all-tags", "-q"},
+			},
+			want: [][]string{
+				{"-q", "docker.io/library/a:v1", "docker.io/library/a:v2"},
+				{"-q", "ghcr.io/o/b:x"},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_ = os.Remove(out + ".count")
+
+			tc.run.Stderr = io.Discard
+
+			code, err := podmanPull(t.Context(), cfg, tc.run, limit)
+			if err != nil || code != 0 {
+				t.Fatalf("podmanPull --verify = %d, %v", code, err)
+			}
+
+			if n := fakeCalls(t, out); n != len(tc.want) {
+				t.Fatalf("podman ran %d times, want %d", n, len(tc.want))
+			}
+
+			var policy string
+
+			for i, want := range tc.want {
+				n := strconv.Itoa(i + 1)
+
+				env := strings.TrimSpace(fakeRecord(t, out, "policyenv."+n))
+				if i == 0 {
+					policy = env
+				}
+
+				if ok, _ := filepath.Match(
+					podmanTempPattern,
+					filepath.Base(filepath.Dir(env)),
+				); !ok ||
+					filepath.Base(env) != "policy.json" ||
+					env != policy {
+					t.Errorf("CONTAINERS_POLICY_JSON of run %s = %q, want policy.json "+
+						"of the directory of the run, %q", n, env, policy)
+				}
+
+				want = slices.Concat([]string{"pull", "--signature-policy", policy}, want)
+				if got := fakeArgvOf(t, out, "argv."+n); !slices.Equal(got, want) {
+					t.Errorf("argv of run %s = %q, want %q", n, got, want)
+				}
+			}
+		})
+	}
 }
 
 func TestPodmanPullVerifyRefused(t *testing.T) {
