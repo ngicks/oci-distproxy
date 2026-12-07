@@ -52,7 +52,7 @@ exits with 125.`,
 		Example: `  oci-distproxy podman pull --dir ./store --layout flat \
     docker.io/library/ubuntu:24.04
   oci-distproxy podman pull --dir ./store --verify --key-file ./trusted.gpg \
-    docker.io/library/busybox:latest
+    docker.io/library/busybox:1.37.0
   oci-distproxy podman pull --dir ./store --layout flat \
     docker.io/library/ubuntu:24.04 -- --platform linux/arm64
   oci-distproxy podman pull --dir ./store --layout flat --all`,

@@ -32,9 +32,9 @@ the ref that was signed: a signature for another tag fails.
 The report goes to standard error. The exit code is 0 when every ref passed
 and 1 when a ref failed. A failure of the wrapper itself exits with 125.`,
 		Example: `  oci-distproxy gpg verify --dir ./store --key-file ./trusted.gpg \
-    docker.io/library/busybox:latest
+    docker.io/library/busybox:1.37.0
   oci-distproxy gpg verify --dir ./store --fingerprint <fingerprint>,<fingerprint> \
-    docker.io/library/busybox:latest`,
+    docker.io/library/busybox:1.37.0`,
 		DisableFlagsInUseLine: true,
 		Args:                  cobra.ArbitraryArgs,
 		ValidArgsFunction:     cobra.NoFileCompletions,

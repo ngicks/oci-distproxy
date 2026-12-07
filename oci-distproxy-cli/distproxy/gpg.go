@@ -32,7 +32,7 @@ type GpgRun struct {
 // every manifest reachable from it, through nested indexes too. Each
 // signature is a simple signing signature that skopeo standalone-sign
 // creates. It names the ref in its normalised full form with the real
-// registry host, such as docker.io/library/busybox:latest or
+// registry host, such as docker.io/library/busybox:1.37.0 or
 // registry.corp:5000/team/app:v1. A digest ref is signed under that digest
 // ref. A manifest that already has a signature that skopeo
 // standalone-verify accepts for the same ref and key is not signed again.

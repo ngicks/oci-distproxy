@@ -40,11 +40,11 @@ The server speaks plain HTTP. Push a multi-arch image with skopeo, and pull it b
 oci-distproxy serve --dir ./store --addr 127.0.0.1:5000
 # listening on 127.0.0.1:5000
 skopeo copy --all --preserve-digests --dest-tls-verify=false \
-  docker://docker.io/library/busybox:latest \
-  docker://127.0.0.1:5000/docker.io/library/busybox:latest
+  docker://docker.io/library/busybox:1.37.0 \
+  docker://127.0.0.1:5000/docker.io/library/busybox:1.37.0
 skopeo copy --all --preserve-digests --src-tls-verify=false \
-  docker://127.0.0.1:5000/docker.io/library/busybox:latest oci:./out:latest
-podman pull --tls-verify=false 127.0.0.1:5000/docker.io/library/busybox:latest
+  docker://127.0.0.1:5000/docker.io/library/busybox:1.37.0 oci:./out:1.37.0
+podman pull --tls-verify=false 127.0.0.1:5000/docker.io/library/busybox:1.37.0
 ```
 
 A copy between two running servers takes both `--src-tls-verify=false` and `--dest-tls-verify=false`.
@@ -123,7 +123,7 @@ skopeo reads a ref directory directly with its `oci:` transport, and no server i
 
 ```sh
 skopeo copy --src-shared-blob-dir ./store/blobs \
-  oci:./store/refs/docker.io/library/busybox/_tag/latest dir:./out
+  oci:./store/refs/docker.io/library/busybox/_tag/1.38.0 dir:./out
 ```
 
 ### flat
@@ -135,7 +135,7 @@ It maps a repository name and a subject digest to the referrer digests under `re
 
 ```json
 {
-  "refs": { "docker.io/library/busybox:latest": { "oci-layout": { "imageLayoutVersion": "1.0.0" }, "index.json": { "schemaVersion": 2, "manifests": ["..."] } } },
+  "refs": { "docker.io/library/busybox:1.38.0": { "oci-layout": { "imageLayoutVersion": "1.0.0" }, "index.json": { "schemaVersion": 2, "manifests": ["..."] } } },
   "referrers": { "docker.io/library/busybox": { "sha256:a462...": ["sha256:0a75..."] } }
 }
 ```
@@ -238,8 +238,8 @@ The `modified-oci` and `registry` layouts do not run on a file server, because t
 ```sh
 oci-distproxy serve --url http://127.0.0.1:8080/ --layout flat --url-write --addr 127.0.0.1:5000
 skopeo copy --all --preserve-digests --dest-tls-verify=false \
-  docker://docker.io/library/busybox:latest \
-  docker://127.0.0.1:5000/docker.io/library/busybox:latest
+  docker://docker.io/library/busybox:1.37.0 \
+  docker://127.0.0.1:5000/docker.io/library/busybox:1.37.0
 oci-distproxy serve --url http://127.0.0.1:8080/ --layout flat --addr 127.0.0.1:5000
 ```
 
@@ -285,7 +285,7 @@ Write-once is on by default. Turn it off with `--write-once=false`.
 - The check applies per repository. The same tag name in another repository is independent.
 - Deletes stay allowed. Deleting a manifest by digest also removes the tags that point at it, and those tags then accept new content.
 
-The error message reads `write-once: tag latest points at sha256:a462..., refusing sha256:73aa...` with full digests.
+The error message reads `write-once: tag 1.38.0 points at sha256:a462..., refusing sha256:73aa...` with full digests.
 skopeo 1.25 with `--all --preserve-digests` hides the 409 of an index push. It reports `Manifest list was edited, but we cannot modify it: "Instructed to preserve digests"`. Run skopeo with `--debug` to see the `denied: write-once: ...` message.
 
 `--read-only` rejects every write with HTTP 405. The server also wraps a store directory in a read-only filesystem. It creates no store directory, so a missing one is an error.
@@ -331,7 +331,7 @@ Earlier versions left the first kind of store, and pushing the image again with 
 `oci-distproxy podman` serves the store on a random port of `127.0.0.1` and runs podman with every argument after `--`.
 
 ```sh
-oci-distproxy podman --dir ./store --layout flat -- run --rm docker.io/library/busybox:latest true
+oci-distproxy podman --dir ./store --layout flat -- run --rm docker.io/library/busybox:1.37.0 true
 ```
 
 The wrapper writes a `registries.conf` for the run into a temporary directory and points `CONTAINERS_REGISTRIES_CONF` at it.
@@ -364,7 +364,7 @@ oci-distproxy podman pull --dir ./store --layout flat docker.io/library/ubuntu:2
 `--verify` makes podman check the GPG signatures that `oci-distproxy gpg sign` stored. See [GPG sign and verify](#gpg-sign-and-verify).
 
 ```sh
-oci-distproxy podman pull --verify --key-file ./trusted.gpg --dir ./store docker.io/library/busybox:latest
+oci-distproxy podman pull --verify --key-file ./trusted.gpg --dir ./store docker.io/library/busybox:1.37.0
 ```
 
 - podman checks the signatures. The wrapper checks no signature itself. The wrapper checks that the key file is a readable regular file. The wrapper refuses fingerprints and `--signature-policy` as described below.
@@ -406,7 +406,7 @@ The wrapper serves each store side on a random port of `127.0.0.1`.
 The wrapper runs skopeo copy once per image ref.
 
 ```sh
-oci-distproxy skopeo copy --src-dir ./durable --dest-dir ./export --dest-layout flat docker.io/library/busybox:latest
+oci-distproxy skopeo copy --src-dir ./durable --dest-dir ./export --dest-layout flat docker.io/library/busybox:1.37.0
 ```
 
 The `--src-*` flags describe the source store.
@@ -494,7 +494,7 @@ skopeo:
 ```
 
 ```sh
-oci-distproxy --config ./copy.yaml skopeo copy docker.io/library/busybox:latest
+oci-distproxy --config ./copy.yaml skopeo copy docker.io/library/busybox:1.37.0
 ```
 
 Limits:
@@ -512,8 +512,8 @@ Each signature is a simple signing signature. `podman push --sign-by` creates th
 The store holds each signature as a referrer of the signed manifest.
 
 ```sh
-oci-distproxy gpg sign --dir ./store --key 46EF57E05B2FC6E609FD3344572A8144D142454B docker.io/library/busybox:latest
-oci-distproxy gpg verify --dir ./store --key-file ./trusted.asc docker.io/library/busybox:latest
+oci-distproxy gpg sign --dir ./store --key 46EF57E05B2FC6E609FD3344572A8144D142454B docker.io/library/busybox:1.37.0
+oci-distproxy gpg verify --dir ./store --key-file ./trusted.asc docker.io/library/busybox:1.37.0
 ```
 
 The wrapper opens the store in process. The wrapper listens on no port.
@@ -536,7 +536,7 @@ Both commands need skopeo and GnuPG.
 The report goes to standard error:
 
 ```
-signed docker.io/library/busybox:latest: 3 manifests signed, 0 already signed
+signed docker.io/library/busybox:1.37.0: 3 manifests signed, 0 already signed
 signed registry.corp:5000/team/app:v1: 3 manifests signed, 0 already signed
 gpg sign: 2 of 2 refs signed, 0 failed
 ```
@@ -571,9 +571,9 @@ The report names each failed manifest and the reason from skopeo:
 
 ```
 failed docker.io/library/busybox:1.37:
-  sha256:90b926ec181b7cc16a32e57c695245efc59fb0f6dedf51fd0b3ec2c2260694a5: verifying signature: Docker reference "docker.io/library/busybox:latest" does not match "docker.io/library/busybox:1.37"
-  sha256:237751b92a0f7669f719ea64cc6483e02cbb55f2e3681459177fd18732bec0db: verifying signature: Docker reference "docker.io/library/busybox:latest" does not match "docker.io/library/busybox:1.37"
-  sha256:ec75d954844835c68d7c4ee44fe1e861710e394db1b61f6a599745a013bd5a0c: verifying signature: Docker reference "docker.io/library/busybox:latest" does not match "docker.io/library/busybox:1.37"
+  sha256:90b926ec181b7cc16a32e57c695245efc59fb0f6dedf51fd0b3ec2c2260694a5: verifying signature: Docker reference "docker.io/library/busybox:1.37.0" does not match "docker.io/library/busybox:1.37"
+  sha256:237751b92a0f7669f719ea64cc6483e02cbb55f2e3681459177fd18732bec0db: verifying signature: Docker reference "docker.io/library/busybox:1.37.0" does not match "docker.io/library/busybox:1.37"
+  sha256:ec75d954844835c68d7c4ee44fe1e861710e394db1b61f6a599745a013bd5a0c: verifying signature: Docker reference "docker.io/library/busybox:1.37.0" does not match "docker.io/library/busybox:1.37"
 gpg verify: 0 of 1 refs verified, 1 failed
 ```
 
@@ -601,8 +601,8 @@ Each signature is an OCI image manifest with these parts:
 Signatures travel with their image. The destination verifies the same way.
 
 ```sh
-oci-distproxy skopeo copy --src-dir ./store --dest-dir ./export --dest-layout flat docker.io/library/busybox:latest
-oci-distproxy gpg verify --dir ./export --layout flat --key-file ./trusted.asc docker.io/library/busybox:latest
+oci-distproxy skopeo copy --src-dir ./store --dest-dir ./export --dest-layout flat docker.io/library/busybox:1.37.0
+oci-distproxy gpg verify --dir ./export --layout flat --key-file ./trusted.asc docker.io/library/busybox:1.37.0
 ```
 
 ### Exit codes and configuration
