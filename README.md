@@ -659,7 +659,10 @@ oras receives the ref with the address of the server in place of the registry ho
 oras prints that address in its output. `Pushed [registry] 127.0.0.1:41437/registry.corp_5000/team/notes:v1` is an example.
 The wrapper leaves the output of oras unchanged.
 
-The wrapper needs oras 1.3.5. `--oras-bin` names the oras executable. The default is `oras` from `PATH`.
+The wrapper is tested with oras 1.3.5. `--oras-bin` names the oras executable. The default is `oras` from `PATH`.
+
+Options of oras go after `--`. They go to oras unchanged.
+The wrapper does not check an option that points oras away from the store, such as `--oci-layout` or `--resolve`.
 
 ### Commands on one store
 
@@ -689,13 +692,15 @@ oci-distproxy oras manifest push --dir ./store registry.corp:5000/team/notes:v4 
 oci-distproxy oras pull --dir ./store registry.corp:5000/team/notes:v4 -- --output ./out
 ```
 
-- Each command takes the store flags. `--dir`, `--layout` and `--s3-bucket` are store flags. Each command reads the top-level `store` section.
+- Each command takes the store flags before the ref. `--dir`, `--layout` and `--s3-bucket` are store flags. Each command reads the top-level `store` section.
+- The arguments before `--` are the ref and the operands of the command. The operands are the files of `attach`, `push` and `manifest push` and the new tags of `tag`.
 - The ref needs its full name with a registry host. A registry host with a port uses its alias in the store. The podman wrapper uses the same alias.
 - `push` and `manifest push` take more tags after the first tag. A comma separates the tags.
-- Options of oras go after `--`. The global `--config` of oci-distproxy would otherwise take the `--config` of `oras pull`, `oras attach` and `oras push`.
-- oras runs in the current directory. File arguments pass unchanged. oras refuses an absolute file path on `push` and `attach`. `--disable-path-validation` after `--` lifts that check.
-- A file whose name starts with `-` goes after a second `--`. `oci-distproxy oras push --dir ./store registry.corp:5000/team/notes:v1 -- -- -notes.txt` pushes `-notes.txt`.
+- `--config` before the ref is the global flag of oci-distproxy. The `--config` of `oras pull`, `oras attach` and `oras push` goes after `--`.
+- oras runs in the current directory. The operands pass unchanged. An operand may start with `-`. `oci-distproxy oras push --dir ./store registry.corp:5000/team/notes:v5 -notes.txt` pushes `-notes.txt`.
+- oras refuses an absolute file path on `push` and `attach`. `--disable-path-validation` after `--` lifts that check.
 - The wrapper adds `--plain-http`. `discover`, `attach` and `manifest push` also get `--distribution-spec v1.1-referrers-api`. oras then uses the referrers API of the store.
+- The wrapper puts its options after the options after `--`. oras takes the last value of a repeated option. The options of the wrapper win over a contrary option such as `--plain-http=false`.
 - The wrapper serves the store read-only for `discover`, `resolve`, `pull` and `manifest fetch`.
 - A store that takes no writes refuses `attach`, `push`, `tag` and `manifest push` before oras starts. A tar store takes no writes. A url store without `--url-write` takes no writes. `serve.read_only` makes the store take no writes.
 
@@ -719,8 +724,9 @@ oci-distproxy oras cp --src-dir ./store --dest-dir ./export --dest-layout flat r
 - A ref with a tag and a digest reads the source by digest and writes the destination under the tag.
 - Each image runs `oras cp -r`. oras copies the referrers of the image, of its platform manifests and of its referrers.
 - Signatures of `oci-distproxy gpg sign` are referrers. They travel with the image. `oci-distproxy gpg verify` passes on the destination.
-- The wrapper adds `--from-plain-http` and `--from-distribution-spec v1.1-referrers-api` for a source store. The wrapper adds `--to-plain-http` and `--to-distribution-spec v1.1-referrers-api` for a destination store.
-- Every argument after `--` goes to every oras cp run. oras reaches a remote side with its own credentials and TLS settings. The options of a remote side pass. `--from-username` and `--from-plain-http` are examples.
+- The wrapper adds `-r`. The wrapper adds `--from-plain-http` and `--from-distribution-spec v1.1-referrers-api` for a source store. The wrapper adds `--to-plain-http` and `--to-distribution-spec v1.1-referrers-api` for a destination store.
+- The wrapper puts its options after the options after `--`. The options of the wrapper win over a contrary option such as `--recursive=false`.
+- Every argument after `--` goes to every oras cp run unchanged. oras reaches a remote side with its own credentials and TLS settings. `--from-username` and `--from-plain-http` are options of a remote side.
 
 `oci-distproxy skopeo copy` copies no referrer from a remote source. `oci-distproxy oras cp` copies them.
 A second oci-distproxy server plays a remote registry in this example:
@@ -737,27 +743,18 @@ oras cp: failed: registry.corp:5000/team/none:v1: oras exited with 1
 oras cp: 1 of 2 images copied, 1 failed
 ```
 
-### Refused options and exit codes
-
-The wrapper refuses options before oras starts:
-
-- The wrapper refuses `--oci-layout`, `--oci-layout-path` and `--resolve`. The wrapper refuses their `--from-` and `--to-` forms too.
-- The wrapper refuses `--plain-http` and `--distribution-spec` of a store side. The wrapper sets both.
-- The wrapper refuses the credential options of a store side. `--username`, `--password`, `--password-stdin`, `--identity-token`, `--identity-token-stdin` and `--registry-config` are credential options. The server of a store takes no credentials.
-- The wrapper refuses `--recursive=false` of `oras cp`.
-- The wrapper refuses every option that oras 1.3.5 does not have for the command. The wrapper cannot tell whether a value follows an unknown option.
+### Exit codes and limits
 
 Exit codes:
 
 - The single-store commands exit with the exit code of oras. A single-store command exits with 128 plus the signal number when a signal ended oras.
 - `oras cp` exits with 0 when every ref was copied and with 1 when a ref failed.
-- Exit code 125 means a failure of the wrapper. A refused option, a ref that does not parse, a store that does not open and an oras executable that the wrapper does not find are failures of the wrapper.
+- Exit code 125 means a failure of the wrapper. A missing ref, a ref that does not parse, a write to a store that takes no writes, a store that does not open and an oras executable that the wrapper does not find are failures of the wrapper.
 - An interrupted `oras cp` exits with 125.
 
 Limits:
 
 - `--platform` of `oras cp` copies one platform manifest. The referrers of the index stay behind. A signature of the index does not travel then.
-- The wrapper knows the options of oras 1.3.5. It refuses an option of a newer oras.
 - `oci-distproxy oras` offers no `blob`, `repo`, `login`, `logout`, `backup`, `restore`, `manifest delete`, `manifest fetch-config` and `manifest index` commands.
 
 ## Configuration
