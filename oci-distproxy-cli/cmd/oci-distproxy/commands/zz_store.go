@@ -152,6 +152,51 @@ func skopeoCopyConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, 
 	return cfg, nil
 }
 
+// registerOrasCopyFlags defines the flags of both copy sides and the oras
+// flags, and makes a flag error a failure of the wrapper. orasCopyConfig
+// reads them back.
+func registerOrasCopyFlags(cmd *cobra.Command) {
+	registerCopyFlags(cmd)
+	(&distproxy.OrasConfigPartial{}).RegisterFlags(cmd.Flags())
+
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return cli.SkopeoWrapperError(err)
+	})
+}
+
+// orasCopyConfig loads the config of oras cp with the flags of
+// registerOrasCopyFlags on top, and writes the warnings to the stderr of cmd.
+func orasCopyConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, error) {
+	copyPartial, err := copyFlags(cmd)
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	var oras distproxy.OrasConfigPartial
+	if err := oras.FromFlagSet(cmd.Flags()); err != nil {
+		return distproxy.Config{}, err
+	}
+
+	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
+		Path: flagConfig,
+		Flags: distproxy.ConfigPartial{
+			Copy: und.Defined(copyPartial),
+			Oras: und.Defined(oras),
+		},
+	})
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	cli.Warnings(cmd.ErrOrStderr(), warnings)
+
+	if err := cfg.Validate(); err != nil {
+		return distproxy.Config{}, err
+	}
+
+	return cfg, nil
+}
+
 // registerGpgFlags defines the store, s3 and skopeo flags of a gpg command
 // and the flags of its own gpg section, and makes a flag error a failure of
 // the wrapper. gpgConfig reads them back.

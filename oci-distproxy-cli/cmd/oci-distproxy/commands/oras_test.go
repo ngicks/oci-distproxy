@@ -113,3 +113,77 @@ func TestOrasStoreUsageErrors(t *testing.T) {
 		t.Errorf("oras ran: stat %s = %v", argv, err)
 	}
 }
+
+func TestOrasCopyCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		exitCode int
+		wantCode int
+	}{
+		{"copied", 0, 0},
+		{"ref failed", 3, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin, argv := recordingPodman(t, tc.exitCode)
+			dest := filepath.Join(t.TempDir(), "dest")
+
+			err := executePodman(t,
+				"oras", "cp", "--src-remote", "--dest-dir", dest, "--dest-layout", "flat",
+				"--oras-bin", bin, "registry.corp:5000/team/app:v1", "--", "--from-username", "u",
+			)
+
+			if tc.wantCode == 0 && err != nil {
+				t.Fatalf("oras cp = %v, want nil", err)
+			}
+
+			if tc.wantCode != 0 {
+				e, ok := errors.AsType[*cli.ExitCodeError](err)
+				if !ok || e.Code != tc.wantCode || e.Err != nil {
+					t.Fatalf("oras cp = %#v, want exit code %d and no error", err, tc.wantCode)
+				}
+			}
+
+			got := readArgv(t, argv)
+			want := []string{
+				"cp", "-r", "--to-plain-http", "--to-distribution-spec", "v1.1-referrers-api",
+				"--from-username", "u", "registry.corp:5000/team/app:v1",
+			}
+
+			if len(got) != len(want)+1 || !slices.Equal(got[:len(want)], want) ||
+				!strings.HasSuffix(got[len(want)], "/registry.corp_5000/team/app:v1") {
+				t.Errorf("argv = %q, want %q and the destination store", got, want)
+			}
+		})
+	}
+}
+
+func TestOrasCopyUsageErrors(t *testing.T) {
+	bin, argv := recordingPodman(t, 0)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--dir", "x", "docker.io/x/y:v1"}, "unknown flag: --dir"},
+		{[]string{"--all"}, "unknown flag: --all"},
+		{nil, "no image ref"},
+		{[]string{"docker.io/x/y"}, `image ref "docker.io/x/y" has no tag and no digest`},
+		{[]string{"docker.io/x/y:v1", "--", "--to-plain-http"}, "--to-plain-http is refused"},
+	} {
+		err := executePodman(t, slices.Concat([]string{
+			"oras", "cp", "--src-dir", t.TempDir(), "--dest-dir", filepath.Join(t.TempDir(), "d"),
+			"--oras-bin", bin,
+		}, tc.args)...)
+
+		e, ok := errors.AsType[*cli.ExitCodeError](err)
+		if !ok || e.Code != cli.SkopeoWrapperFailure || e.Err == nil ||
+			!strings.Contains(e.Err.Error(), tc.want) {
+			t.Errorf("oras cp %q = %v, want exit code 125 and an error containing %q",
+				tc.args, err, tc.want)
+		}
+	}
+
+	if _, err := os.Stat(argv); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("oras ran: stat %s = %v", argv, err)
+	}
+}

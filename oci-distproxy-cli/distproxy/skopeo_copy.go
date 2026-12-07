@@ -274,7 +274,7 @@ func (c skopeoCopier) copyAll(ctx context.Context, images []copyImage) (int, err
 		cause, err := c.copyOne(ctx, img)
 		if err != nil {
 			failures = append(failures, copyFailure{ref: img.given, cause: err.Error()})
-			writeCopyReport(c.stderr, len(images), started, failures)
+			writeCopyReport(c.stderr, "skopeo copy", len(images), started, failures)
 
 			return 0, err
 		}
@@ -284,7 +284,7 @@ func (c skopeoCopier) copyAll(ctx context.Context, images []copyImage) (int, err
 		}
 	}
 
-	writeCopyReport(c.stderr, len(images), started, failures)
+	writeCopyReport(c.stderr, "skopeo copy", len(images), started, failures)
 
 	if ctx.Err() != nil {
 		return 0, fmt.Errorf("skopeo copy: %w", context.Cause(ctx))
@@ -350,14 +350,15 @@ func (c skopeoCopier) skopeo(ctx context.Context, head []string, from, to string
 	return runChild(ctx, child)
 }
 
-// writeCopyReport writes one line per failed ref and a summary to w.
-func writeCopyReport(w io.Writer, total, started int, failures []copyFailure) {
+// writeCopyReport writes one line per failed ref and a summary to w. command
+// prefixes each line, such as "skopeo copy".
+func writeCopyReport(w io.Writer, command string, total, started int, failures []copyFailure) {
 	for _, f := range failures {
-		_, _ = fmt.Fprintf(w, "skopeo copy: failed: %s: %s\n", f.ref, f.cause)
+		_, _ = fmt.Fprintf(w, "%s: failed: %s: %s\n", command, f.ref, f.cause)
 	}
 
-	summary := fmt.Sprintf("skopeo copy: %d of %d images copied, %d failed",
-		started-len(failures), total, len(failures))
+	summary := fmt.Sprintf("%s: %d of %d images copied, %d failed",
+		command, started-len(failures), total, len(failures))
 	if started < total {
 		summary += fmt.Sprintf(", %d not started", total-started)
 	}
