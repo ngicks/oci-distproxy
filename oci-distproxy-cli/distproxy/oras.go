@@ -1,6 +1,7 @@
 package distproxy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -65,6 +66,45 @@ type OrasRun struct {
 // the wrapper, such as a refused argument, an oras executable that is not
 // found or a store that does not open. A refused command starts nothing.
 func OrasRunCommand(ctx context.Context, cfg Config, run OrasRun) (exitCode int, err error) {
+	return orasRunCommand(ctx, cfg, run, orasPlan{})
+}
+
+const (
+	// orasTermGrace gives oras time to finish after an interrupt that also
+	// reached oras, as Ctrl-C in a terminal does.
+	orasTermGrace = 10 * time.Second
+	// orasKillGrace gives oras time to stop after SIGTERM before SIGKILL
+	// ends it.
+	orasKillGrace = 10 * time.Second
+)
+
+// orasPlan is what tests vary of an oras run.
+type orasPlan struct {
+	// termGrace and killGrace replace orasTermGrace and orasKillGrace when
+	// not zero.
+	termGrace time.Duration
+	killGrace time.Duration
+}
+
+// child returns the oras run of bin with everything but its arguments.
+func (p orasPlan) child(bin string, stdin io.Reader, stdout, stderr io.Writer) childProcess {
+	return childProcess{
+		name:      "oras",
+		bin:       bin,
+		stdin:     stdin,
+		stdout:    stdout,
+		stderr:    stderr,
+		termGrace: cmp.Or(p.termGrace, orasTermGrace),
+		killGrace: cmp.Or(p.killGrace, orasKillGrace),
+	}
+}
+
+func orasRunCommand(
+	ctx context.Context,
+	cfg Config,
+	run OrasRun,
+	plan orasPlan,
+) (exitCode int, err error) {
 	name := strings.Join(append([]string{"oras"}, run.Command...), " ")
 
 	r, err := checkOrasRunCommand(cfg, run)
@@ -97,26 +137,11 @@ func OrasRunCommand(ctx context.Context, cfg Config, run OrasRun) (exitCode int,
 		}
 	}()
 
-	return runChild(ctx, childProcess{
-		name:      "oras",
-		bin:       bin,
-		args:      r.orasArgs(sess.Addr()),
-		stdin:     run.Stdin,
-		stdout:    run.Stdout,
-		stderr:    run.Stderr,
-		termGrace: orasTermGrace,
-		killGrace: orasKillGrace,
-	})
-}
+	child := plan.child(bin, run.Stdin, run.Stdout, run.Stderr)
+	child.args = r.orasArgs(sess.Addr())
 
-const (
-	// orasTermGrace gives oras time to finish after an interrupt that also
-	// reached oras, as Ctrl-C in a terminal does.
-	orasTermGrace = 10 * time.Second
-	// orasKillGrace gives oras time to stop after SIGTERM before SIGKILL
-	// ends it.
-	orasKillGrace = 10 * time.Second
-)
+	return runChild(ctx, child)
+}
 
 // checkOrasRunCommand refuses a run that cannot start: a store the config
 // does not describe, arguments the wrapper does not pass, and a write to a

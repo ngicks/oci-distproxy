@@ -71,6 +71,15 @@ type OrasCopyRun struct {
 // nothing. A failure of the wrapper after the first copy started still
 // reports the refs that ran on run.Stderr.
 func OrasCopy(ctx context.Context, cfg Config, run OrasCopyRun) (exitCode int, err error) {
+	return orasCopy(ctx, cfg, run, orasPlan{})
+}
+
+func orasCopy(
+	ctx context.Context,
+	cfg Config,
+	run OrasCopyRun,
+	plan orasPlan,
+) (exitCode int, err error) {
 	stderr := run.Stderr
 	if stderr == nil {
 		stderr = io.Discard
@@ -126,16 +135,9 @@ func OrasCopy(ctx context.Context, cfg Config, run OrasCopyRun) (exitCode int, e
 	}
 
 	c := orasCopier{
-		src:  src,
-		dest: dest,
-		child: childProcess{
-			name:      "oras",
-			bin:       bin,
-			stdout:    run.Stdout,
-			stderr:    run.Stderr,
-			termGrace: orasTermGrace,
-			killGrace: orasKillGrace,
-		},
+		src:     src,
+		dest:    dest,
+		child:   plan.child(bin, nil, run.Stdout, run.Stderr),
 		options: run.Options,
 		stderr:  stderr,
 	}
