@@ -47,6 +47,18 @@ func TestOrasCopyWithOras(t *testing.T) {
 		assertManifest(t, dest, testRepo, "v2", img.index)
 	})
 
+	t.Run("by digest only", func(t *testing.T) {
+		srcStore := StoreConfig{Dir: filepath.Join(t.TempDir(), "src"), Layout: "registry"}
+		img := seedSkopeoImage(t, srcStore, testRepo, "multi")
+		dest := StoreConfig{Dir: filepath.Join(t.TempDir(), "dest"), Layout: "flat"}
+
+		runOrasCopy(t, orasCopyTestConfig(srcStore, dest, "oras"), OrasCopyRun{
+			Refs: []string{testRepo + "@" + digest(img.index)},
+		}, 0)
+
+		img.assertCopied(t, dest, testRepo)
+	})
+
 	t.Run("remote source", func(t *testing.T) {
 		remoteStore := StoreConfig{Dir: filepath.Join(t.TempDir(), "remote"), Layout: "registry"}
 		img := seedSkopeoImage(t, remoteStore, "library/app", "v1")
