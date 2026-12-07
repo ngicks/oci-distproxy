@@ -42,12 +42,13 @@ func TestOrasWithOras(t *testing.T) {
 				}
 			}
 
-			runOras(t, cfg, []string{"attach"},
-				image, "sig.txt", "--artifact-type", "application/x-test")
+			runOras(t, cfg, []string{"attach"}, []string{image, "sig.txt"},
+				"--artifact-type", "application/x-test")
 
 			var tree orasDiscoverTree
 			if err := json.Unmarshal(
-				[]byte(runOras(t, cfg, []string{"discover"}, image, "--format", "json")), &tree,
+				[]byte(runOras(t, cfg, []string{"discover"}, []string{image}, "--format", "json")),
+				&tree,
 			); err != nil {
 				t.Fatal(err)
 			}
@@ -60,20 +61,23 @@ func TestOrasWithOras(t *testing.T) {
 				)
 			}
 
-			runOras(t, cfg, []string{"push"}, notes+":v1,v2", "notes.txt")
-			runOras(t, cfg, []string{"tag"}, notes+":v2", "v3")
+			runOras(t, cfg, []string{"push"}, []string{notes + ":v1,v2", "notes.txt"})
+			runOras(t, cfg, []string{"tag"}, []string{notes + ":v2", "v3"})
 
-			pushed := strings.TrimSpace(runOras(t, cfg, []string{"resolve"}, notes+":v3"))
-			runOras(t, cfg, []string{"manifest", "fetch"}, notes+"@"+pushed, "--output", "m.json")
-			runOras(t, cfg, []string{"manifest", "push"}, notes+":v4", "m.json")
+			pushed := strings.TrimSpace(
+				runOras(t, cfg, []string{"resolve"}, []string{notes + ":v3"}),
+			)
+			runOras(t, cfg, []string{"manifest", "fetch"}, []string{notes + "@" + pushed},
+				"--output", "m.json")
+			runOras(t, cfg, []string{"manifest", "push"}, []string{notes + ":v4", "m.json"})
 
 			if got := strings.TrimSpace(
-				runOras(t, cfg, []string{"resolve"}, notes+":v4"),
+				runOras(t, cfg, []string{"resolve"}, []string{notes + ":v4"}),
 			); got != pushed {
 				t.Errorf("v4 resolves to %s, want %s", got, pushed)
 			}
 
-			runOras(t, cfg, []string{"pull"}, notes+":v4", "-o", "out")
+			runOras(t, cfg, []string{"pull"}, []string{notes + ":v4"}, "-o", "out")
 
 			if b, err := os.ReadFile(filepath.Join("out", "notes.txt")); err != nil ||
 				string(b) != "notes" {
@@ -99,7 +103,7 @@ type orasDiscoverDetail struct {
 
 // runOras runs OrasRunCommand and fails unless oras exits 0. It returns the
 // stdout of oras.
-func runOras(t *testing.T, cfg Config, command []string, args ...string) string {
+func runOras(t *testing.T, cfg Config, command, args []string, options ...string) string {
 	t.Helper()
 
 	var stdout bytes.Buffer
@@ -107,11 +111,11 @@ func runOras(t *testing.T, cfg Config, command []string, args ...string) string 
 	stderr := &lockedBuffer{}
 
 	code, err := OrasRunCommand(t.Context(), cfg, OrasRun{
-		Command: command, Args: args, Stdout: &stdout, Stderr: stderr,
+		Command: command, Args: args, Options: options, Stdout: &stdout, Stderr: stderr,
 	})
 	if err != nil || code != 0 {
-		t.Fatalf("oras %s %q = %d, %v; stderr:\n%s", strings.Join(command, " "), args, code, err,
-			stderr)
+		t.Fatalf("oras %s %q %q = %d, %v; stderr:\n%s", strings.Join(command, " "), args,
+			options, code, err, stderr)
 	}
 
 	return stdout.String()

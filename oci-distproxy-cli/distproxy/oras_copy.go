@@ -7,7 +7,6 @@ import (
 	"io"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // OrasCopyRun is one run of oras cp through OrasCopy.
@@ -18,8 +17,8 @@ type OrasCopyRun struct {
 	// RefsFile names a file with one image ref per line, read beside Refs.
 	// "-" reads Stdin. Blank lines and lines that start with # are skipped.
 	RefsFile string
-	// Options are options of oras cp. They pass to every oras cp run as
-	// they are.
+	// Options are options of oras cp. They pass to every oras cp run
+	// unchanged.
 	Options []string
 	// Stdin is read for a RefsFile of "-". oras cp reads no standard input.
 	Stdin io.Reader
@@ -54,9 +53,11 @@ type OrasCopyRun struct {
 // manifests and of its referrers are copied as well, from a remote source
 // too. A store side adds --from-plain-http or --to-plain-http, and
 // --from-distribution-spec or --to-distribution-spec v1.1-referrers-api.
-// OrasCopy refuses an option that oras cp 1.3.5 does not have, the OCI
-// layout and DNS options, --recursive=false, and the plain-http,
-// distribution-spec and credential options of a store side.
+// These follow run.Options, and oras takes the last value of a repeated
+// option, so they win over a contrary option such as --recursive=false.
+// OrasCopy does not read run.Options: an option of a newer oras passes, and
+// so does an option that points oras away from a side, such as
+// --to-oci-layout or --from-resolve.
 //
 // A ref that fails does not stop the run. OrasCopy reports each failed ref
 // on run.Stderr and returns 1 when a ref failed and 0 otherwise.
@@ -67,7 +68,7 @@ type OrasCopyRun struct {
 // none. The end of ctx also ends a read of a RefsFile of "-".
 //
 // Any other error reports a failure of the wrapper, such as a refused
-// command or an oras executable that is not found. A refused command starts
+// ref or an oras executable that is not found. A refused command starts
 // nothing. A failure of the wrapper after the first copy started still
 // reports the refs that ran on run.Stderr.
 func OrasCopy(ctx context.Context, cfg Config, run OrasCopyRun) (exitCode int, err error) {
@@ -87,10 +88,6 @@ func orasCopy(
 
 	src, dest, err := copySides(cfg)
 	if err != nil {
-		return 0, fmt.Errorf("oras cp: %w", err)
-	}
-
-	if err := checkOrasCopyOptions(src, dest, run.Options); err != nil {
 		return 0, fmt.Errorf("oras cp: %w", err)
 	}
 
@@ -203,10 +200,10 @@ func (c orasCopier) copyAll(ctx context.Context, images []copyImage) (int, error
 	return 0, nil
 }
 
-// orasCopyArgs returns the arguments of the oras cp of img: -r, the options
-// of the store sides, options, and the refs of both sides.
+// orasCopyArgs returns the arguments of the oras cp of img: options, -r, the
+// options of the store sides, and after -- the refs of both sides.
 func orasCopyArgs(src, dest copySide, options []string, img copyImage) []string {
-	args := []string{"cp", "-r"}
+	args := slices.Concat([]string{"cp"}, options, []string{"-r"})
 
 	for _, side := range []copySide{src, dest} {
 		if !side.remote {
@@ -216,10 +213,11 @@ func orasCopyArgs(src, dest copySide, options []string, img copyImage) []string 
 		}
 	}
 
-	return slices.Concat(args, options, []string{
+	return append(args,
+		"--",
 		orasCopyRef(src, img, img.srcSuffix()),
 		orasCopyRef(dest, img, img.destSuffix()),
-	})
+	)
 }
 
 // orasCopyRef returns the ref of img on side with suffix.
@@ -239,93 +237,6 @@ func orasSidePrefix(side copySide) string {
 	}
 
 	return "--to-"
-}
-
-// orasCopyOptions are the options of oras cp 1.3.5 without --help.
-var orasCopyOptions = orasOptions{
-	values: []string{
-		"concurrency", "platform", "resolve",
-		"from-ca-file", "from-cert-file", "from-distribution-spec", "from-header",
-		"from-identity-token", "from-key-file", "from-oci-layout-path", "from-password",
-		"from-registry-config", "from-resolve", "from-username",
-		"to-ca-file", "to-cert-file", "to-distribution-spec", "to-header",
-		"to-identity-token", "to-key-file", "to-oci-layout-path", "to-password",
-		"to-registry-config", "to-resolve", "to-username",
-	},
-	bools: []string{
-		"debug", "force", "no-tty", "recursive",
-		"from-insecure", "from-oci-layout", "from-plain-http",
-		"to-insecure", "to-oci-layout", "to-plain-http",
-	},
-	shorts: map[byte]string{'d': "debug", 'r': "recursive"},
-}
-
-// orasCopyRefusals are the options of oras cp that the wrapper refuses on
-// either side, with the reason.
-var orasCopyRefusals = map[string]string{
-	"from-oci-layout":      "oras cp copies between registries and stores only",
-	"from-oci-layout-path": "oras cp copies between registries and stores only",
-	"to-oci-layout":        "oras cp copies between registries and stores only",
-	"to-oci-layout-path":   "oras cp copies between registries and stores only",
-	"resolve":              "the image refs name the registries",
-	"from-resolve":         "the image refs name the registries",
-	"to-resolve":           "the image refs name the registries",
-}
-
-// orasCopyStoreRefusals are the options of oras cp without the side prefix
-// that the wrapper refuses for a store side, with the reason.
-var orasCopyStoreRefusals = map[string]string{
-	"plain-http":        "the wrapper sets it for the session",
-	"distribution-spec": "the wrapper sets it for the session",
-	"username":          "the session takes no credentials",
-	"password":          "the session takes no credentials",
-	"identity-token":    "the session takes no credentials",
-	"registry-config":   "the session takes no credentials",
-}
-
-// checkOrasCopyOptions refuses an option of oras cp that the wrapper does
-// not pass, and an argument that is no option.
-func checkOrasCopyOptions(src, dest copySide, options []string) error {
-	found, positional, err := scanOrasArgs(orasCopyOptions, options)
-	if err != nil {
-		return err
-	}
-
-	if len(positional) > 0 {
-		return fmt.Errorf(
-			"the options after -- take no argument, and %q is one: give image refs before --",
-			options[positional[0]],
-		)
-	}
-
-	for _, o := range found {
-		if reason, refused := orasCopyRefusals[o.name]; refused {
-			return fmt.Errorf("option --%s is refused: %s", o.name, reason)
-		}
-
-		if o.name == "recursive" && o.hasValue {
-			if on, err := strconv.ParseBool(o.value); err != nil || !on {
-				return fmt.Errorf(
-					"option --recursive=%s is refused: oras cp always copies referrers", o.value,
-				)
-			}
-		}
-
-		for _, side := range []copySide{src, dest} {
-			if side.remote {
-				continue
-			}
-
-			base, ok := strings.CutPrefix(o.name, strings.TrimPrefix(orasSidePrefix(side), "--"))
-			if reason, refused := orasCopyStoreRefusals[base]; ok && refused {
-				return fmt.Errorf(
-					"option --%s is refused: the %s is a store: %s", o.name, side.name, reason,
-				)
-			}
-		}
-	}
-
-	return nil
 }
 
 // orasCopyImages parses refs and refuses a ref without tag and digest.

@@ -10,8 +10,9 @@ func orasCmd(parent *cobra.Command, flagConfig *string) {
 		Short: "Run oras against stores by real image refs",
 		Long: `oras runs the oras CLI against stores by the real image refs. The wrapper
 serves each store on a random port of 127.0.0.1. The server stops when oras
-exits. oras prints the address of the server in its output. The wrapper knows
-the options of oras 1.3.5. --oras-bin (oras.bin) names the oras executable.`,
+exits. oras prints the address of the server in its output. Options of oras
+go after -- and pass to oras unchanged. --oras-bin (oras.bin) names the oras
+executable.`,
 	}
 
 	orasCopyCmd(cmd, flagConfig)

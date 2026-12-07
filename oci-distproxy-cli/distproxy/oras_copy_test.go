@@ -29,18 +29,18 @@ func TestOrasCopyArgs(t *testing.T) {
 		cfg     func(c *Config)
 		refs    []string
 		options []string
-		// head is what precedes the two refs; src and dest are the refs,
-		// each a suffix when the side is a store.
+		// head is what precedes the two refs and the -- before them; src
+		// and dest are the refs, each a suffix when the side is a store.
 		head      []string
 		src, dest []string
 	}{
 		{
 			name:    "store to store",
 			refs:    []string{gpgPortRef, "docker.io/busybox@" + testDigest},
-			options: []string{"--concurrency", "2", "-d"},
+			options: []string{"--concurrency", "2", "-d", "--recursive=false", "--to-plain-http=false"},
 			head: slices.Concat(
-				[]string{"cp", "-r"}, sessionOpts("--from-"), sessionOpts("--to-"),
-				[]string{"--concurrency", "2", "-d"},
+				[]string{"cp", "--concurrency", "2", "-d", "--recursive=false", "--to-plain-http=false"},
+				[]string{"-r"}, sessionOpts("--from-"), sessionOpts("--to-"),
 			),
 			src:  []string{"/" + gpgPortRepo + ":v1", "/docker.io/library/busybox@" + testDigest},
 			dest: []string{"/" + gpgPortRepo + ":v1", "/docker.io/library/busybox@" + testDigest},
@@ -53,8 +53,8 @@ func TestOrasCopyArgs(t *testing.T) {
 			refs:    []string{"docker.io/busybox:1.37.0@" + testDigest},
 			options: []string{"--from-plain-http", "--from-username=u", "-r"},
 			head: slices.Concat(
-				[]string{"cp", "-r"}, sessionOpts("--to-"),
-				[]string{"--from-plain-http", "--from-username=u", "-r"},
+				[]string{"cp", "--from-plain-http", "--from-username=u", "-r", "-r"},
+				sessionOpts("--to-"),
 			),
 			src:  []string{"docker.io/library/busybox@" + testDigest},
 			dest: []string{"/docker.io/library/busybox:1.37.0"},
@@ -77,10 +77,11 @@ func TestOrasCopyArgs(t *testing.T) {
 
 			for i := range tc.refs {
 				argv := fakeArgvOf(t, out, "argv."+strconv.Itoa(i+1))
-				if len(argv) != len(tc.head)+2 || !slices.Equal(argv[:len(tc.head)], tc.head) ||
-					!matchOrasRef(argv[len(tc.head)], tc.src[i]) ||
-					!matchOrasRef(argv[len(tc.head)+1], tc.dest[i]) {
-					t.Errorf("argv %d = %q, want %q then %s and %s", i+1, argv, tc.head,
+				n := len(tc.head)
+
+				if len(argv) != n+3 || !slices.Equal(argv[:n], tc.head) || argv[n] != "--" ||
+					!matchOrasRef(argv[n+1], tc.src[i]) || !matchOrasRef(argv[n+2], tc.dest[i]) {
+					t.Errorf("argv %d = %q, want %q then -- %s %s", i+1, argv, tc.head,
 						tc.src[i], tc.dest[i])
 				}
 			}
@@ -139,51 +140,6 @@ func TestOrasCopyRefused(t *testing.T) {
 			name: "read-only",
 			cfg:  func(c *Config) { c.Serve.ReadOnly = true },
 			refs: good, want: "serve.read_only is set",
-		},
-		{
-			name: "unknown option", refs: good, options: []string{"--bogus"},
-			want: `unknown option "--bogus"`,
-		},
-		{
-			name: "argument after --", refs: good, options: []string{"--force", "docker.io/x/y:v1"},
-			want: `the options after -- take no argument, and "docker.io/x/y:v1" is one`,
-		},
-		{
-			name: "plain http of a store destination", refs: good,
-			options: []string{"--to-plain-http"},
-			want:    "option --to-plain-http is refused: the destination is a store",
-		},
-		{
-			name: "credentials of a store source", refs: good,
-			options: []string{"--from-username", "u"},
-			want:    "option --from-username is refused: the source is a store",
-		},
-		{
-			name: "distribution spec of a store source", refs: good,
-			options: []string{"--from-distribution-spec=v1.1-referrers-tag"},
-			want:    "option --from-distribution-spec is refused: the source is a store",
-		},
-		{
-			name: "oci layout of a remote source", cfg: remoteSrc, refs: good,
-			options: []string{"--from-oci-layout"},
-			want:    "option --from-oci-layout is refused",
-		},
-		{
-			name: "resolve of a remote source", cfg: remoteSrc, refs: good,
-			options: []string{"--from-resolve", "a:1:b"},
-			want:    "option --from-resolve is refused",
-		},
-		{
-			name: "resolve", refs: good, options: []string{"--resolve=a:1:b"},
-			want: "option --resolve is refused",
-		},
-		{
-			name: "no recursion", refs: good, options: []string{"--recursive=false"},
-			want: "option --recursive=false is refused: oras cp always copies referrers",
-		},
-		{
-			name: "no recursion by shorthand", refs: good, options: []string{"-dr=0"},
-			want: "option --recursive=0 is refused",
 		},
 		{
 			name: "missing oras", refs: good,

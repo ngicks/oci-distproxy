@@ -36,10 +36,10 @@ func TestOrasStoreCommand(t *testing.T) {
 				"--oras-bin",
 				bin,
 				"registry.corp:5000/team/app:v1,v2",
+				"m.json",
 				"--",
 				"--media-type",
 				"application/x",
-				"m.json",
 			)
 
 			if tc.exitCode == 0 && err != nil {
@@ -56,41 +56,52 @@ func TestOrasStoreCommand(t *testing.T) {
 
 			got := readArgv(t, argv)
 			head := []string{
-				"manifest", "push", "--plain-http", "--distribution-spec", "v1.1-referrers-api",
+				"manifest", "push", "--media-type", "application/x",
+				"--plain-http", "--distribution-spec", "v1.1-referrers-api", "--",
 			}
-			tail := []string{"--media-type", "application/x", "m.json"}
 
-			if len(got) != len(head)+1+len(tail) || !slices.Equal(got[:len(head)], head) ||
+			if len(got) != len(head)+2 || !slices.Equal(got[:len(head)], head) ||
 				!strings.HasSuffix(got[len(head)], "/registry.corp_5000/team/app:v1,v2") ||
-				!slices.Equal(got[len(head)+1:], tail) {
-				t.Errorf("argv = %q, want %q, the ref in the store and %q", got, head, tail)
+				got[len(head)+1] != "m.json" {
+				t.Errorf("argv = %q, want %q, the ref in the store and m.json", got, head)
 			}
 		})
 	}
 }
 
-// TestOrasStoreDashFile passes a file whose name starts with - after a
-// second --. The words around the first -- join, so a single -- leaves the
-// file among the options.
+// TestOrasStoreDashFile passes files that start with - before -- and the
+// options of oras after it.
 func TestOrasStoreDashFile(t *testing.T) {
 	bin, argv := recordingPodman(t, 0)
 	store := filepath.Join(t.TempDir(), "store")
-	head := []string{"oras", "push", "--dir", store, "--oras-bin", bin, "docker.io/x/y:v1", "--"}
 
-	if err := executePodman(t, append(head, "--", "-notes.txt")...); err != nil {
-		t.Fatalf("oras push -- -- -notes.txt = %v, want nil", err)
-	}
+	for _, tc := range []struct {
+		name    string
+		tail    []string
+		options []string
+	}{
+		{"with options", []string{"--", "-a", "k=v"}, []string{"-a", "k=v"}},
+		{"without --", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := executePodman(t, slices.Concat([]string{
+				"oras", "push", "--dir", store, "--oras-bin", bin,
+				"docker.io/x/y:v1", "-notes.txt", "--help",
+			}, tc.tail)...)
+			if err != nil {
+				t.Fatalf("oras push -notes.txt --help %q = %v, want nil", tc.tail, err)
+			}
 
-	if got := readArgv(t, argv); !slices.Equal(got[len(got)-2:], []string{"--", "-notes.txt"}) {
-		t.Errorf("argv = %q, want it to end in -- -notes.txt", got)
-	}
+			got := readArgv(t, argv)
+			head := slices.Concat([]string{"push"}, tc.options, []string{"--plain-http", "--"})
 
-	err := executePodman(t, append(head, "-notes.txt")...)
-
-	e, ok := errors.AsType[*cli.ExitCodeError](err)
-	if !ok || e.Code != cli.SkopeoWrapperFailure || e.Err == nil ||
-		!strings.Contains(e.Err.Error(), "unknown option -n") {
-		t.Errorf("oras push -- -notes.txt = %v, want exit code 125 and unknown option -n", err)
+			if len(got) != len(head)+3 || !slices.Equal(got[:len(head)], head) ||
+				!strings.HasSuffix(got[len(head)], "/docker.io/x/y:v1") ||
+				!slices.Equal(got[len(head)+1:], []string{"-notes.txt", "--help"}) {
+				t.Errorf("argv = %q, want %q, the ref in the store, -notes.txt and --help",
+					got, head)
+			}
+		})
 	}
 }
 
@@ -107,11 +118,8 @@ func TestOrasStoreUsageErrors(t *testing.T) {
 			[]string{"discover"}, append(dir, "--format", "json", "docker.io/x/y:1"),
 			"unknown flag: --format",
 		},
-		{
-			[]string{"discover"}, append(dir, "docker.io/x/y:1", "--", "--plain-http"),
-			"--plain-http is refused",
-		},
 		{[]string{"discover"}, dir, "no image ref"},
+		{[]string{"discover"}, append(dir, "--", "--format", "json"), "no image ref"},
 		{
 			[]string{"attach"}, append(dir, "--read-only", "docker.io/x/y:1", "f"),
 			"unknown flag: --read-only",
@@ -170,8 +178,8 @@ func TestOrasCopyCommand(t *testing.T) {
 
 			got := readArgv(t, argv)
 			want := []string{
-				"cp", "-r", "--to-plain-http", "--to-distribution-spec", "v1.1-referrers-api",
-				"--from-username", "u", "registry.corp:5000/team/app:v1",
+				"cp", "--from-username", "u", "-r", "--to-plain-http", "--to-distribution-spec",
+				"v1.1-referrers-api", "--", "registry.corp:5000/team/app:v1",
 			}
 
 			if len(got) != len(want)+1 || !slices.Equal(got[:len(want)], want) ||
@@ -217,7 +225,6 @@ func TestOrasCopyUsageErrors(t *testing.T) {
 		{[]string{"--all"}, "unknown flag: --all"},
 		{nil, "no image ref"},
 		{[]string{"docker.io/x/y"}, `image ref "docker.io/x/y" has no tag and no digest`},
-		{[]string{"docker.io/x/y:v1", "--", "--to-plain-http"}, "--to-plain-http is refused"},
 	} {
 		err := executePodman(t, slices.Concat([]string{
 			"oras", "cp", "--src-dir", t.TempDir(), "--dest-dir", filepath.Join(t.TempDir(), "d"),

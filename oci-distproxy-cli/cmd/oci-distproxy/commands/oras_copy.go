@@ -31,12 +31,13 @@ its referrers. A remote source yields its referrers too. Signatures of
 oci-distproxy gpg sign travel with the image. --platform after -- copies one
 platform manifest. The referrers of the index stay behind then.
 
-The options after -- pass to every oras cp run. The wrapper adds
---from-plain-http or --to-plain-http and the referrers API for each store
-side. It refuses the OCI layout options, the --resolve options,
---recursive=false, the plain-http, distribution-spec and credential options
-of a store side, and every option that oras cp 1.3.5 does not have. The
-options of a remote side pass, such as --from-username or --from-plain-http.
+The options after -- go to every oras cp run unchanged. The wrapper does
+not check an option that points oras away from a side, such as
+--to-oci-layout or --from-resolve. The wrapper adds -r after these options.
+It also adds --from-plain-http or --to-plain-http and the referrers API for
+each store side. oras takes the last value of a repeated option.
+--recursive=false after -- loses. The options of a remote side pass, such as
+--from-username or --from-plain-http.
 
 The exit code is 0 when every ref was copied and 1 when a ref failed. A
 failure of the wrapper itself exits with 125.`,

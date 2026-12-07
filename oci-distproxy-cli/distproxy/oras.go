@@ -16,10 +16,12 @@ type OrasRun struct {
 	// {"manifest", "fetch"}. The commands are discover, resolve, pull,
 	// manifest fetch, attach, push, tag and manifest push.
 	Command []string
-	// Args are the arguments of the command: options of oras, the image ref
-	// by its full name, and the files or tags of the command, in any order
-	// oras accepts. The first argument that is no option is the image ref.
+	// Args are the image ref by its full name and the operands of the
+	// command after it: the files of attach, push and manifest push and the
+	// new tags of tag. An operand that starts with - stays an operand.
 	Args []string
+	// Options are options of oras. They pass to oras unchanged.
+	Options []string
 	// Stdin, Stdout and Stderr are the standard streams of oras. An
 	// *os.File passes to oras as it is, so a terminal stays a terminal.
 	// Stderr also receives the warnings of the wrapper and of the server
@@ -35,22 +37,22 @@ type OrasRun struct {
 //
 // It serves the store with a Session on a random port of 127.0.0.1 and
 // runs cfg.Oras.Bin in the working directory of this process, so file
-// arguments name the same files for oras as for the caller. The image ref
+// operands name the same files for oras as for the caller. The image ref
 // names the image by its full name, such as docker.io/library/ubuntu:24.04.
 // oras gets <session address>/<repository in the store> in its place, with
 // the tag or digest of the ref. A registry host with a port is held under
 // its alias, as hostalias.Alias names it. The tag list of push and manifest
-// push, such as :v1,v2, passes unchanged.
+// push, such as :v1,v2, passes unchanged. The operands pass unchanged.
 //
-// oras gets --plain-http, because the session serves plain http. discover,
-// attach and manifest push also get --distribution-spec
-// v1.1-referrers-api, because a store keeps its referrers behind the
-// referrers API and holds no referrers tag. OrasRunCommand refuses an option
-// that oras 1.3.5 does not have for the command, because it could not tell
-// whether a value follows. It also refuses --oci-layout, --oci-layout-path,
-// --resolve, --plain-http, --distribution-spec and the credential options,
-// because they would point oras away from the session or change what the
-// session needs.
+// oras gets run.Options first and then --plain-http, because the session
+// serves plain http. discover, attach and manifest push also get
+// --distribution-spec v1.1-referrers-api, because a store keeps its
+// referrers behind the referrers API and holds no referrers tag. oras takes
+// the last value of a repeated option, so these win over a contrary option
+// of run.Options. The ref and the operands follow a --, so oras reads none
+// of them as an option. OrasRunCommand does not read run.Options: an
+// option of a newer oras passes, and so does an option that points oras
+// away from the session, such as --oci-layout or --resolve.
 //
 // discover, resolve, pull and manifest fetch serve the store read-only.
 // attach, push, tag and manifest push need a store that takes writes, and a
@@ -63,8 +65,8 @@ type OrasRun struct {
 //
 // An oras that exits returns its exit code, or 128 plus the signal number
 // when a signal ended it, with a nil error. The error reports a failure of
-// the wrapper, such as a refused argument, an oras executable that is not
-// found or a store that does not open. A refused command starts nothing.
+// the wrapper, such as a missing ref, an oras executable that is not found
+// or a store that does not open. A refused command starts nothing.
 func OrasRunCommand(ctx context.Context, cfg Config, run OrasRun) (exitCode int, err error) {
 	return orasRunCommand(ctx, cfg, run, orasPlan{})
 }
@@ -144,14 +146,14 @@ func orasRunCommand(
 }
 
 // checkOrasRunCommand refuses a run that cannot start: a store the config
-// does not describe, arguments the wrapper does not pass, and a write to a
-// store that takes none.
+// does not describe, a missing or malformed ref, and a write to a store that
+// takes none.
 func checkOrasRunCommand(cfg Config, run OrasRun) (orasStoreRun, error) {
 	if _, err := cfg.Store.validate(""); err != nil {
 		return orasStoreRun{}, err
 	}
 
-	r, err := checkOrasStoreRun(run.Command, run.Args)
+	r, err := checkOrasStoreRun(run.Command, run.Args, run.Options)
 	if err != nil {
 		return orasStoreRun{}, err
 	}

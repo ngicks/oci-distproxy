@@ -28,19 +28,22 @@ func TestOrasRunCommandArgs(t *testing.T) {
 
 	code, err := OrasRunCommand(t.Context(), cfg, OrasRun{
 		Command: []string{"tag"},
-		Args:    []string{"registry.corp:5000/team/app:v1", "v2", "--concurrency", "2"},
+		Args:    []string{"registry.corp:5000/team/app:v1", "v2", "-v3"},
+		Options: []string{"--concurrency", "2", "--plain-http=false"},
 	})
 	if err != nil || code != 0 {
 		t.Fatalf("OrasRunCommand = %d, %v; want 0, nil", code, err)
 	}
 
 	argv := fakeArgvOf(t, out, "argv.1")
-	if len(argv) != 6 || !slices.Equal(argv[:2], []string{"tag", "--plain-http"}) ||
-		!strings.HasPrefix(argv[2], "127.0.0.1:") ||
-		!strings.HasSuffix(argv[2], "/registry.corp_5000/team/app:v1") ||
-		!slices.Equal(argv[3:], []string{"v2", "--concurrency", "2"}) {
-		t.Errorf("argv = %q, want tag --plain-http <session>/registry.corp_5000/team/app:v1 "+
-			"v2 --concurrency 2", argv)
+	head := []string{"tag", "--concurrency", "2", "--plain-http=false", "--plain-http", "--"}
+
+	if len(argv) != len(head)+3 || !slices.Equal(argv[:len(head)], head) ||
+		!strings.HasPrefix(argv[len(head)], "127.0.0.1:") ||
+		!strings.HasSuffix(argv[len(head)], "/registry.corp_5000/team/app:v1") ||
+		!slices.Equal(argv[len(head)+1:], []string{"v2", "-v3"}) {
+		t.Errorf("argv = %q, want %q <session>/registry.corp_5000/team/app:v1 v2 -v3",
+			argv, head)
 	}
 }
 
@@ -112,9 +115,9 @@ func TestOrasRunCommandRefused(t *testing.T) {
 
 	cases := []refusal{
 		{
-			name: "unknown option", store: dir,
-			run:  OrasRun{Command: []string{"discover"}, Args: []string{"--bogus", ref}},
-			want: `oras discover: unknown option "--bogus"`,
+			name: "no ref", store: dir,
+			run:  OrasRun{Command: []string{"discover"}, Options: []string{ref}},
+			want: "oras discover: no image ref",
 		},
 		{
 			name: "no store", store: StoreConfig{Layout: "registry"},
