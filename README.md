@@ -381,7 +381,7 @@ oci-distproxy podman pull --verify --key-file ./trusted.gpg --dir ./store docker
 - `--verify` works with `--all` and with `--all-tags`. Each pulled tag needs its own signature.
 - `podman.verify: true` in the config file turns `--verify` on for every `oci-distproxy podman pull`. `OCI_DISTPROXY_PODMAN_VERIFY=true` does the same. `--verify=false` turns it off for one pull.
 - The pass-through form `oci-distproxy podman -- pull …` ignores `podman.verify` and checks no signature. The wrapper prints a warning line to standard error for it.
-- The server of a `--verify` run announces the registry signatures extension. podman reads the signatures through it. `serve`, `skopeo copy`, `podman push` and `oci-distproxy podman -- …` never announce it.
+- The server of a `--verify` run announces the registry signatures extension. podman reads the signatures through it. `serve`, `skopeo copy`, `podman push`, `oci-distproxy podman -- …` and every `oci-distproxy oras` command never announce it.
 
 `oci-distproxy podman push` pushes one local image into the store and takes the podman push options after `--`.
 
@@ -748,9 +748,10 @@ The wrapper refuses options before oras starts:
 
 Exit codes:
 
-- The single-store commands exit with the exit code of oras.
+- The single-store commands exit with the exit code of oras. A single-store command exits with 128 plus the signal number when a signal ended oras.
 - `oras cp` exits with 0 when every ref was copied and with 1 when a ref failed.
 - Exit code 125 means a failure of the wrapper. A refused option, a ref that does not parse, a store that does not open and an oras executable that the wrapper does not find are failures of the wrapper.
+- An interrupted `oras cp` exits with 125.
 
 Limits:
 
