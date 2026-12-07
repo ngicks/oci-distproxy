@@ -171,8 +171,10 @@ func TestPodmanPullVerifyWithPodman(t *testing.T) {
 	})
 
 	t.Run("other key", func(t *testing.T) {
-		// The key ID is the last 16 hex digits of the fingerprint.
-		want := "Key not found for key ID " + strings.ToLower(other[len(other)-16:])
+		// The key ID is the last 16 hex digits of the fingerprint. podman
+		// prints it as a number, without leading zeros.
+		keyId := strings.TrimLeft(strings.ToLower(other[len(other)-16:]), "0")
+		want := "Key not found for key ID " + keyId + " in signature"
 
 		code, stderr := pull(t, cfg, foreign)
 		if code == 0 || !strings.Contains(stderr, want) {
