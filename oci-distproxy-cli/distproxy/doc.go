@@ -11,6 +11,8 @@
 //	                                               copy images from or to a store with skopeo
 //	oci-distproxy gpg sign [flags] ref...          sign images of a store with a GnuPG key
 //	oci-distproxy gpg verify [flags] ref...        verify the signatures of images of a store
+//	oci-distproxy oras <command> [flags] <ref> [args...] [-- oras-options...]
+//	                                               run an oras command against a store
 //	oci-distproxy config [--format tmpl]           print the resolved configuration
 //
 // The global flag is --config.

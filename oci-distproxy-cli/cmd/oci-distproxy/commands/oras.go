@@ -14,5 +14,11 @@ writes a store by the real image refs. The server listens on a random port of
 in its output.`,
 	}
 
+	for _, c := range orasStoreCommands {
+		orasStoreCmd(cmd, flagConfig, c)
+	}
+
+	orasManifestCmd(cmd, flagConfig)
+
 	parent.AddCommand(cmd)
 }

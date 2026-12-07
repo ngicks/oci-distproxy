@@ -218,3 +218,49 @@ func gpgConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, error) 
 
 	return cfg, nil
 }
+
+// registerOrasStoreFlags defines the store, s3 and oras flags of a
+// single-store oras command, and makes a flag error a failure of the
+// wrapper. orasStoreConfig reads them back.
+func registerOrasStoreFlags(cmd *cobra.Command) {
+	registerStoreFlags(cmd.Flags())
+	(&distproxy.OrasConfigPartial{}).RegisterFlags(cmd.Flags())
+
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return cli.SkopeoWrapperError(err)
+	})
+}
+
+// orasStoreConfig loads the config of a single-store oras command with the
+// flags of registerOrasStoreFlags on top, and writes the warnings to the
+// stderr of cmd.
+func orasStoreConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, error) {
+	store, err := storeFlags(cmd)
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	var oras distproxy.OrasConfigPartial
+	if err := oras.FromFlagSet(cmd.Flags()); err != nil {
+		return distproxy.Config{}, err
+	}
+
+	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
+		Path: flagConfig,
+		Flags: distproxy.ConfigPartial{
+			Store: und.Defined(store),
+			Oras:  und.Defined(oras),
+		},
+	})
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	cli.Warnings(cmd.ErrOrStderr(), warnings)
+
+	if err := cfg.Validate(); err != nil {
+		return distproxy.Config{}, err
+	}
+
+	return cfg, nil
+}

@@ -1,0 +1,155 @@
+package distproxy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+)
+
+// OrasRun is one run of a single-store oras command through OrasRunCommand.
+type OrasRun struct {
+	// Command names the oras command by its words, such as {"discover"} or
+	// {"manifest", "fetch"}. The commands are discover, resolve, pull,
+	// manifest fetch, attach, push, tag and manifest push.
+	Command []string
+	// Args are the arguments of the command: options of oras, the image ref
+	// by its full name, and the files or tags of the command, in any order
+	// oras accepts. The first argument that is no option is the image ref.
+	Args []string
+	// Stdin, Stdout and Stderr are the standard streams of oras. An
+	// *os.File passes to oras as it is, so a terminal stays a terminal.
+	// Stderr also receives the warnings of the wrapper and of the server
+	// while oras writes to it, so a Stderr that is no *os.File must be safe
+	// for concurrent use.
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
+}
+
+// OrasRunCommand runs one oras command against the store of cfg and returns
+// the exit code of oras.
+//
+// It serves the store with a Session on a random port of 127.0.0.1 and
+// runs cfg.Oras.Bin in the working directory of this process, so file
+// arguments name the same files for oras as for the caller. The image ref
+// names the image by its full name, such as docker.io/library/ubuntu:24.04.
+// oras gets <session address>/<repository in the store> in its place, with
+// the tag or digest of the ref. A registry host with a port is held under
+// its alias, as hostalias.Alias names it. The tag list of push and manifest
+// push, such as :v1,v2, passes unchanged.
+//
+// oras gets --plain-http, because the session serves plain http. discover,
+// attach and manifest push also get --distribution-spec
+// v1.1-referrers-api, because a store keeps its referrers behind the
+// referrers API and holds no referrers tag. OrasRunCommand refuses an option
+// that oras 1.3.5 does not have for the command, because it could not tell
+// whether a value follows. It also refuses --oci-layout, --oci-layout-path,
+// --resolve, --plain-http, --distribution-spec and the credential options,
+// because they would point oras away from the session or change what the
+// session needs.
+//
+// discover, resolve, pull and manifest fetch serve the store read-only.
+// attach, push, tag and manifest push need a store that takes writes, and a
+// read-only store refuses them before oras starts.
+//
+// When ctx ends while oras runs, OrasRunCommand keeps serving and waits for
+// oras: the interrupt of a terminal reaches oras as well. oras gets SIGTERM
+// if it still runs orasTermGrace later, and SIGKILL orasKillGrace after
+// that.
+//
+// An oras that exits returns its exit code, or 128 plus the signal number
+// when a signal ended it, with a nil error. The error reports a failure of
+// the wrapper, such as a refused argument, an oras executable that is not
+// found or a store that does not open. A refused command starts nothing.
+func OrasRunCommand(ctx context.Context, cfg Config, run OrasRun) (exitCode int, err error) {
+	name := strings.Join(append([]string{"oras"}, run.Command...), " ")
+
+	r, err := checkOrasRunCommand(cfg, run)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", name, err)
+	}
+
+	bin, err := lookOras(cfg.Oras.Bin)
+	if err != nil {
+		return 0, err
+	}
+
+	if ctx.Err() != nil {
+		return 0, fmt.Errorf("%s: %w", name, context.Cause(ctx))
+	}
+
+	// The session serves until oras exited, also after ctx ended, because
+	// oras may still write while it handles the interrupt.
+	sess, err := StartSession(
+		context.WithoutCancel(ctx), cfg,
+		SessionOption{ReadOnly: !r.command.write, Stderr: run.Stderr},
+	)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", name, err)
+	}
+
+	defer func() {
+		if cerr := sess.Close(); cerr != nil {
+			err = errors.Join(err, fmt.Errorf("%s: %w", name, cerr))
+		}
+	}()
+
+	return runChild(ctx, childProcess{
+		name:      "oras",
+		bin:       bin,
+		args:      r.orasArgs(sess.Addr()),
+		stdin:     run.Stdin,
+		stdout:    run.Stdout,
+		stderr:    run.Stderr,
+		termGrace: orasTermGrace,
+		killGrace: orasKillGrace,
+	})
+}
+
+const (
+	// orasTermGrace gives oras time to finish after an interrupt that also
+	// reached oras, as Ctrl-C in a terminal does.
+	orasTermGrace = 10 * time.Second
+	// orasKillGrace gives oras time to stop after SIGTERM before SIGKILL
+	// ends it.
+	orasKillGrace = 10 * time.Second
+)
+
+// checkOrasRunCommand refuses a run that cannot start: a store the config
+// does not describe, arguments the wrapper does not pass, and a write to a
+// store that takes none.
+func checkOrasRunCommand(cfg Config, run OrasRun) (orasStoreRun, error) {
+	if _, err := cfg.Store.validate(""); err != nil {
+		return orasStoreRun{}, err
+	}
+
+	r, err := checkOrasStoreRun(run.Command, run.Args)
+	if err != nil {
+		return orasStoreRun{}, err
+	}
+
+	if !r.command.write {
+		return r, nil
+	}
+
+	need := "oras " + strings.Join(run.Command, " ") + " needs a store that takes writes"
+
+	if cfg.Serve.ReadOnly {
+		return orasStoreRun{}, errors.New("serve.read_only is set: " + need)
+	}
+
+	if err := cfg.Store.checkWritable("", need, "write to it"); err != nil {
+		return orasStoreRun{}, err
+	}
+
+	return r, nil
+}
+
+// lookOras resolves the oras executable before anything starts, so that a
+// missing oras leaves no server behind.
+func lookOras(bin string) (string, error) {
+	return lookBin("oras", bin, "--oras-bin, oras.bin or "+EnvPrefix+"ORAS_BIN")
+}
