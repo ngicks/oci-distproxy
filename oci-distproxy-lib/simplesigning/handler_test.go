@@ -215,7 +215,7 @@ func TestHandlerPassesOtherPaths(t *testing.T) {
 	h := simplesigning.NewHandler(next, fakeReferrers{}, &fakeManifests{}, fakeBlobs{}, nil)
 
 	for _, path := range []string{
-		"/v2/docker.io/library/busybox/manifests/latest",
+		"/v2/docker.io/library/busybox/manifests/1.37.0",
 		"/extensions/v2/",
 		"/extensions/v2/signatures/sha256:abc",
 		"/extensions/v2/docker.io/library/busybox/other/sha256:abc",

@@ -40,7 +40,7 @@ func TestDecodeSkopeoOutput(t *testing.T) {
 	)
 	if desc.Digest != want || desc.Size != 610 ||
 		desc.MediaType != ocispec.MediaTypeImageManifest ||
-		desc.Annotations[ocispec.AnnotationRefName] != "latest" {
+		desc.Annotations[ocispec.AnnotationRefName] != "1.38.0" {
 		t.Errorf("Descriptor = %+v", desc)
 	}
 }
@@ -55,7 +55,7 @@ func TestNewV1MatchesSkopeo(t *testing.T) {
 			"sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4",
 		),
 		Size:        610,
-		Annotations: map[string]string{ocispec.AnnotationRefName: "latest"},
+		Annotations: map[string]string{ocispec.AnnotationRefName: "1.38.0"},
 	})
 
 	for _, tc := range []struct {

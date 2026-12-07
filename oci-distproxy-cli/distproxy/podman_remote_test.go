@@ -43,7 +43,7 @@ func TestPodmanRemoteCheckRefuses(t *testing.T) {
 		},
 		"pull": func(cfg Config) error {
 			_, err := PodmanPull(t.Context(), cfg, PodmanPullRun{
-				Refs: []string{"docker.io/library/busybox:latest"},
+				Refs: []string{"docker.io/library/busybox:1.37.0"},
 			})
 
 			return err

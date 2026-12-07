@@ -16,7 +16,7 @@ func TestPodmanPullVerifyFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const ref = "docker.io/library/busybox:latest"
+	const ref = "docker.io/library/busybox:1.37.0"
 
 	for _, tc := range []struct {
 		name string

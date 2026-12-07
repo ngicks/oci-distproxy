@@ -339,7 +339,7 @@ func TestPodmanPullVerifyRefused(t *testing.T) {
 			cfg.Gpg.Verify = tc.verify
 
 			code, err := PodmanPull(t.Context(), cfg, PodmanPullRun{
-				Refs: []string{"docker.io/library/busybox:latest"}, Args: tc.options,
+				Refs: []string{"docker.io/library/busybox:1.37.0"}, Args: tc.options,
 			})
 			if err == nil || code != 0 {
 				t.Fatalf("PodmanPull = %d, %v; want a refusal", code, err)
@@ -366,7 +366,7 @@ func TestPodmanPullVerifyRefused(t *testing.T) {
 		cfg.Podman.Verify = true
 
 		_, err := PodmanPull(t.Context(), cfg, PodmanPullRun{
-			Refs: []string{"docker.io/library/busybox:latest"},
+			Refs: []string{"docker.io/library/busybox:1.37.0"},
 		})
 		if err == nil || !strings.Contains(err.Error(), "runs as a remote client") {
 			t.Errorf("PodmanPull --verify with a remote podman = %v, want the remote refusal", err)

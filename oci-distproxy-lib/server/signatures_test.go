@@ -256,7 +256,7 @@ func assertServerSignatures(
 	t.Run("invalid", func(t *testing.T) {
 		for _, path := range []string{
 			repo + "/signatures/sha256:short",
-			repo + "/signatures/latest",
+			repo + "/signatures/v1",
 			"Docker.IO/Upper/signatures/" + img.ManifestDigest,
 		} {
 			resp, body := get(t, baseUrl+"/extensions/v2/"+path)

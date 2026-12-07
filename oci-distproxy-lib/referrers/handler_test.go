@@ -214,7 +214,7 @@ func TestGetReferrersRejects(t *testing.T) {
 			http.StatusBadRequest,
 			"DIGEST_INVALID",
 		},
-		{http.MethodGet, "/v2/" + repo + "/referrers/latest", http.StatusBadRequest, "DIGEST_INVALID"},
+		{http.MethodGet, "/v2/" + repo + "/referrers/v1", http.StatusBadRequest, "DIGEST_INVALID"},
 		{
 			http.MethodGet,
 			"/v2/" + strings.Repeat("a/", 200) + "a/referrers/" + subject.String(),

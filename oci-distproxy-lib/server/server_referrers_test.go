@@ -23,7 +23,7 @@ func testServerReferrers(t *testing.T, st testStore) {
 	baseUrl := startServerWith(t, newConfigOn(st.inner(t)))
 
 	img := registrytest.NewImage(t, "referrers-subject")
-	registrytest.Push(t, baseUrl, repo, "latest", img)
+	registrytest.Push(t, baseUrl, repo, "v1", img)
 
 	sbom := registrytest.NewArtifact(t, "sbom", artifactType, img)
 	registrytest.PushBlob(t, baseUrl, repo, sbom.Config)
@@ -135,7 +135,7 @@ func testServerReferrersReadOnly(t *testing.T, st testStore) {
 		}()
 
 		baseUrl := "http://" + running.Addr().String()
-		registrytest.Push(t, baseUrl, repo, "latest", img)
+		registrytest.Push(t, baseUrl, repo, "v1", img)
 		registrytest.Push(t, baseUrl, repo, "sbom", sbom)
 		registrytest.PushBlob(t, baseUrl, repo, other.Layer)
 
