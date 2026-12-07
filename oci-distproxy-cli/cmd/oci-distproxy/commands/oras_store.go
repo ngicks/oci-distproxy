@@ -19,6 +19,56 @@ type orasStoreCommand struct {
 	example string
 }
 
+func orasStoreCmd(parent *cobra.Command, flagConfig *string, c orasStoreCommand) {
+	cmd := &cobra.Command{
+		Use:                   c.use,
+		Short:                 c.short,
+		Long:                  c.long + orasStoreLong,
+		Example:               c.example,
+		DisableFlagsInUseLine: true,
+		Args:                  cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runOrasStore(cmd, args, *flagConfig, c.words)
+		},
+	}
+
+	registerOrasStoreFlags(cmd)
+
+	parent.AddCommand(cmd)
+}
+
+func orasManifestCmd(parent *cobra.Command, flagConfig *string) {
+	cmd := &cobra.Command{
+		Use:   "manifest",
+		Short: "Fetch and push manifests of a store with oras",
+	}
+
+	for _, c := range orasManifestCommands {
+		orasStoreCmd(cmd, flagConfig, c)
+	}
+
+	parent.AddCommand(cmd)
+}
+
+func runOrasStore(cmd *cobra.Command, args []string, flagConfig string, words []string) error {
+	cfg, err := orasStoreConfig(cmd, flagConfig)
+	if err != nil {
+		return cli.SkopeoWrapperError(err)
+	}
+
+	before, after := splitAtDash(cmd, args)
+
+	// Without SetIn, SetOut and SetErr the streams are the *os.File values
+	// of the process, which oras gets as they are.
+	return cli.SkopeoExit(distproxy.OrasRunCommand(cmd.Context(), cfg, distproxy.OrasRun{
+		Command: words,
+		Args:    slices.Concat(before, after),
+		Stdin:   cmd.InOrStdin(),
+		Stdout:  cmd.OutOrStdout(),
+		Stderr:  cmd.ErrOrStderr(),
+	}))
+}
+
 // orasStoreLong is the part of the help text that every single-store
 // command shares.
 const orasStoreLong = `
@@ -119,53 +169,3 @@ The store must already hold the blobs and manifests that the manifest names.`,
 		},
 	}
 )
-
-func orasStoreCmd(parent *cobra.Command, flagConfig *string, c orasStoreCommand) {
-	cmd := &cobra.Command{
-		Use:                   c.use,
-		Short:                 c.short,
-		Long:                  c.long + orasStoreLong,
-		Example:               c.example,
-		DisableFlagsInUseLine: true,
-		Args:                  cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runOrasStore(cmd, args, *flagConfig, c.words)
-		},
-	}
-
-	registerOrasStoreFlags(cmd)
-
-	parent.AddCommand(cmd)
-}
-
-func orasManifestCmd(parent *cobra.Command, flagConfig *string) {
-	cmd := &cobra.Command{
-		Use:   "manifest",
-		Short: "Fetch and push manifests of a store with oras",
-	}
-
-	for _, c := range orasManifestCommands {
-		orasStoreCmd(cmd, flagConfig, c)
-	}
-
-	parent.AddCommand(cmd)
-}
-
-func runOrasStore(cmd *cobra.Command, args []string, flagConfig string, words []string) error {
-	cfg, err := orasStoreConfig(cmd, flagConfig)
-	if err != nil {
-		return cli.SkopeoWrapperError(err)
-	}
-
-	before, after := splitAtDash(cmd, args)
-
-	// Without SetIn, SetOut and SetErr the streams are the *os.File values
-	// of the process, which oras gets as they are.
-	return cli.SkopeoExit(distproxy.OrasRunCommand(cmd.Context(), cfg, distproxy.OrasRun{
-		Command: words,
-		Args:    slices.Concat(before, after),
-		Stdin:   cmd.InOrStdin(),
-		Stdout:  cmd.OutOrStdout(),
-		Stderr:  cmd.ErrOrStderr(),
-	}))
-}
