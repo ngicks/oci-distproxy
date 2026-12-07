@@ -69,6 +69,31 @@ func TestOrasStoreCommand(t *testing.T) {
 	}
 }
 
+// TestOrasStoreDashFile passes a file whose name starts with - after a
+// second --. The words around the first -- join, so a single -- leaves the
+// file among the options.
+func TestOrasStoreDashFile(t *testing.T) {
+	bin, argv := recordingPodman(t, 0)
+	store := filepath.Join(t.TempDir(), "store")
+	head := []string{"oras", "push", "--dir", store, "--oras-bin", bin, "docker.io/x/y:v1", "--"}
+
+	if err := executePodman(t, append(head, "--", "-notes.txt")...); err != nil {
+		t.Fatalf("oras push -- -- -notes.txt = %v, want nil", err)
+	}
+
+	if got := readArgv(t, argv); !slices.Equal(got[len(got)-2:], []string{"--", "-notes.txt"}) {
+		t.Errorf("argv = %q, want it to end in -- -notes.txt", got)
+	}
+
+	err := executePodman(t, append(head, "-notes.txt")...)
+
+	e, ok := errors.AsType[*cli.ExitCodeError](err)
+	if !ok || e.Code != cli.SkopeoWrapperFailure || e.Err == nil ||
+		!strings.Contains(e.Err.Error(), "unknown option -n") {
+		t.Errorf("oras push -- -notes.txt = %v, want exit code 125 and unknown option -n", err)
+	}
+}
+
 func TestOrasStoreUsageErrors(t *testing.T) {
 	bin, argv := recordingPodman(t, 0)
 	dir := []string{"--dir", filepath.Join(t.TempDir(), "s")}
@@ -154,6 +179,30 @@ func TestOrasCopyCommand(t *testing.T) {
 				t.Errorf("argv = %q, want %q and the destination store", got, want)
 			}
 		})
+	}
+}
+
+// TestOrasCopyRefsFileStdin reads a ref from standard input after the ref
+// of the arguments.
+func TestOrasCopyRefsFileStdin(t *testing.T) {
+	bin, argv := recordingPodman(t, 0)
+	dest := filepath.Join(t.TempDir(), "dest")
+
+	root := rootCmd()
+	root.SetIn(strings.NewReader("# refs\n\ndocker.io/library/busybox:1.37.0\n"))
+
+	if err := executeRoot(t, root,
+		"oras", "cp", "--src-remote", "--dest-dir", dest, "--dest-layout", "flat",
+		"--oras-bin", bin, "--refs-file", "-", "registry.corp:5000/team/app:v1",
+	); err != nil {
+		t.Fatalf("oras cp --refs-file - = %v, want nil", err)
+	}
+
+	// The fake oras keeps the arguments of its last run, the ref of stdin.
+	got := readArgv(t, argv)
+	if len(got) < 2 || got[len(got)-2] != "docker.io/library/busybox:1.37.0" ||
+		!strings.HasSuffix(got[len(got)-1], "/docker.io/library/busybox:1.37.0") {
+		t.Errorf("argv = %q, want the ref of stdin on both sides", got)
 	}
 }
 
