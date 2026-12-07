@@ -694,6 +694,7 @@ oci-distproxy oras pull --dir ./store registry.corp:5000/team/notes:v4 -- --outp
 - `push` and `manifest push` take more tags after the first tag. A comma separates the tags.
 - Options of oras go after `--`. The global `--config` of oci-distproxy would otherwise take the `--config` of `oras pull`, `oras attach` and `oras push`.
 - oras runs in the current directory. File arguments pass unchanged. oras refuses an absolute file path on `push` and `attach`. `--disable-path-validation` after `--` lifts that check.
+- A file whose name starts with `-` goes after a second `--`. `oci-distproxy oras push --dir ./store registry.corp:5000/team/notes:v1 -- -- -notes.txt` pushes `-notes.txt`.
 - The wrapper adds `--plain-http`. `discover`, `attach` and `manifest push` also get `--distribution-spec v1.1-referrers-api`. oras then uses the referrers API of the store.
 - The wrapper serves the store read-only for `discover`, `resolve`, `pull` and `manifest fetch`.
 - A store that takes no writes refuses `attach`, `push`, `tag` and `manifest push` before oras starts. A tar store takes no writes. A url store without `--url-write` takes no writes. `serve.read_only` makes the store take no writes.

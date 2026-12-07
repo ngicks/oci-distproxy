@@ -56,6 +56,9 @@ func runOrasStore(cmd *cobra.Command, args []string, flagConfig string, words []
 		return cli.SkopeoWrapperError(err)
 	}
 
+	// The words before and after -- join, because oras takes its options and
+	// arguments in any order. A second -- reaches oras as it is and ends the
+	// options of oras there.
 	before, after := splitAtDash(cmd, args)
 
 	// Without SetIn, SetOut and SetErr the streams are the *os.File values
@@ -124,7 +127,9 @@ read-only. oras writes the files into the current directory. --output after
 			use:   "attach [flags] <ref> <file>... [-- oras-options...]",
 			short: "Attach files to an image of a store as a referrer",
 			long: `attach runs oras attach on an image of the store. The store must take
-writes. oras writes the referrer through the referrers API.`,
+writes. oras writes the referrer through the referrers API. A file whose
+name starts with - goes after a second --. -- -- -sbom.json attaches the
+file -sbom.json.`,
 			example: `  oci-distproxy oras attach --dir ./store docker.io/library/busybox:1.37.0 \
     sbom.json -- --artifact-type application/spdx+json`,
 		},
@@ -133,7 +138,9 @@ writes. oras writes the referrer through the referrers API.`,
 			use:   "push [flags] <ref>[,<tag>...] <file>... [-- oras-options...]",
 			short: "Push files into a store as an artifact",
 			long: `push runs oras push into the store. The store must take writes. A ref
-may list more tags after its first tag. A comma separates the tags.`,
+may list more tags after its first tag. A comma separates the tags. A file
+whose name starts with - goes after a second --. -- -- -notes.txt pushes the
+file -notes.txt.`,
 			example: `  oci-distproxy oras push --dir ./store registry.corp:5000/team/notes:v1,v2 \
     notes.txt`,
 		},
@@ -163,7 +170,9 @@ served read-only.`,
 			use:   "push [flags] <ref>[,<tag>...] <file> [-- oras-options...]",
 			short: "Push a manifest file into a store",
 			long: `push runs oras manifest push into the store. The store must take writes.
-The store must already hold the blobs and manifests that the manifest names.`,
+The store must already hold the blobs and manifests that the manifest names.
+A file whose name starts with - goes after a second --. -- -- -manifest.json
+pushes the file -manifest.json.`,
 			example: `  oci-distproxy oras manifest push --dir ./store \
     registry.corp:5000/team/app:v1 manifest.json`,
 		},
