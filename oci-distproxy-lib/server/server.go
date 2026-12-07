@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/referrers"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/simplesigning"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/writeonce"
 )
 
@@ -31,6 +32,20 @@ type Config struct {
 	Index referrers.Index
 	// Manifests reads manifests for the referrers API. Required when Index is set.
 	Manifests referrers.ManifestReader
+	// Signatures serves the read side of the registry signatures extension
+	// that podman and skopeo read: GET /v2/ answers with the header
+	// X-Registry-Supports-Signatures, and GET
+	// /extensions/v2/<name>/signatures/<digest> lists the signatures stored
+	// as signature artifacts among the referrers of the manifest. See
+	// simplesigning.NewHandler. Index and Blobs are required when it is set.
+	//
+	// A client that reads the header never falls back to a lookaside store
+	// and fails every pull whose signature request fails, so a server for
+	// clients that need no signatures leaves it unset.
+	Signatures bool
+	// Blobs reads the signature blobs for the signatures extension. Required
+	// when Signatures is set.
+	Blobs simplesigning.BlobReader
 	// WriteOnce rejects tag changes and suppresses rewrites. Tags is required when it is set.
 	//
 	// The registry stores through Driver wrapped by writeonce.NewDriver.
@@ -66,6 +81,12 @@ func New(ctx context.Context, cfg Config) (http.Handler, error) {
 		return nil, errors.New("server.New: Config.Index is set without Config.Manifests")
 	}
 
+	if cfg.Signatures && (cfg.Index == nil || cfg.Blobs == nil) {
+		return nil, errors.New(
+			"server.New: Config.Signatures is set without Config.Index or Config.Blobs",
+		)
+	}
+
 	if cfg.WriteOnce && cfg.Tags == nil {
 		return nil, errors.New("server.New: Config.WriteOnce is set without Config.Tags")
 	}
@@ -82,6 +103,10 @@ func New(ctx context.Context, cfg Config) (http.Handler, error) {
 
 	if cfg.Index != nil {
 		handler = referrers.NewHandler(handler, cfg.Index, cfg.Manifests)
+	}
+
+	if cfg.Signatures {
+		handler = simplesigning.NewHandler(handler, cfg.Index, cfg.Manifests, cfg.Blobs, cfg.Logger)
 	}
 
 	// The write-once check runs first so that a rejected tag change never

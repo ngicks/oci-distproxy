@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"regexp"
@@ -19,8 +20,8 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/internal/mediatype"
 )
 
-// Store implements referrers.Index, referrers.ManifestReader and
-// writeonce.TagResolver on a registry layout.
+// Store implements referrers.Index, referrers.ManifestReader,
+// simplesigning.BlobReader and writeonce.TagResolver on a registry layout.
 //
 // The referrers index keeps one link file per subject and referrer at
 //
@@ -189,6 +190,67 @@ func (s *Store) ReadManifest(
 	}
 
 	return mediaType, body, nil
+}
+
+// ReadBlob reads the blob dgst of repo the way the registry resolves it: the
+// repository must link the layer, and the content comes from the shared blob
+// store. It refuses a blob larger than maxSize bytes before reading it, and
+// returns an error matching fs.ErrNotExist when repo does not hold the blob.
+//
+// The content is not checked against dgst. The caller knows which algorithm
+// and size it expects.
+func (s *Store) ReadBlob(
+	ctx context.Context,
+	repo string,
+	dgst digest.Digest,
+	maxSize int64,
+) ([]byte, error) {
+	link, err := layerLinkPath(repo, dgst)
+	if err != nil {
+		return nil, fmt.Errorf("registrylayout: read blob %s@%s: %w", repo, dgst, err)
+	}
+
+	if _, err := s.driver.Stat(ctx, link); err != nil {
+		return nil, fmt.Errorf(
+			"registrylayout: read blob %s@%s: layer link: %w", repo, dgst, notFound(err),
+		)
+	}
+
+	data := blobDataPath(dgst)
+
+	info, err := s.driver.Stat(ctx, data)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"registrylayout: read blob %s@%s: blob data: %w", repo, dgst, notFound(err),
+		)
+	}
+
+	if info.Size() > maxSize {
+		return nil, fmt.Errorf("registrylayout: read blob %s@%s: size %d is above %d bytes",
+			repo, dgst, info.Size(), maxSize)
+	}
+
+	r, err := s.driver.Reader(ctx, data, 0)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"registrylayout: read blob %s@%s: blob data: %w", repo, dgst, notFound(err),
+		)
+	}
+	defer r.Close()
+
+	// The blob may grow between Stat and the read on a store that another
+	// process writes to.
+	content, err := io.ReadAll(io.LimitReader(r, maxSize+1))
+	if err != nil {
+		return nil, fmt.Errorf("registrylayout: read blob %s@%s: %w", repo, dgst, err)
+	}
+
+	if int64(len(content)) > maxSize {
+		return nil, fmt.Errorf("registrylayout: read blob %s@%s: more than %d bytes",
+			repo, dgst, maxSize)
+	}
+
+	return content, nil
 }
 
 // ResolveTag returns the digest the tag of repo points at, read from
