@@ -20,6 +20,7 @@ Available today:
 - `oci-distproxy podman pull` loads images of a store into podman, and `oci-distproxy podman push` stores a podman image.
 - `oci-distproxy skopeo copy` copies images and their referrers from or to a store with skopeo.
 - `oci-distproxy gpg sign` signs images of a store with a GnuPG key, and `oci-distproxy gpg verify` checks their signatures.
+- `oci-distproxy podman pull --verify` makes podman check those signatures during a pull.
 - The OCI distribution-spec conformance suite v1.1.1 passes all four categories on every store kind and layout pair.
 
 ## Quick start
@@ -360,6 +361,26 @@ oci-distproxy podman pull --dir ./store --layout flat docker.io/library/ubuntu:2
 - A ref names a registry host with a port as it is, such as `registry.corp:5000/team/app:v1`. The wrapper translates it to the alias `registry.corp_5000` of the store, and podman keeps the real name.
 - The wrapper refuses a registry host given as an IPv6 address.
 
+`--verify` makes podman check the GPG signatures that `oci-distproxy gpg sign` stored. See [GPG sign and verify](#gpg-sign-and-verify).
+
+```sh
+oci-distproxy podman pull --verify --key-file ./trusted.gpg --dir ./store docker.io/library/busybox:latest
+```
+
+- podman performs the check. The wrapper performs no check of its own.
+- podman trusts every key of the key file. `--key-file` or `gpg.verify.key_file` names the file. The file holds binary or armored public keys.
+- A podman policy cannot pin fingerprints. The wrapper refuses `--verify` when `--fingerprint`, `gpg.verify.fingerprints` or `OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS` names fingerprints. Give a key file that holds only the trusted keys.
+- The wrapper refuses `--verify` without a key file. The wrapper also refuses a `--signature-policy` option after `--`.
+- The wrapper writes a policy into the temporary directory of the run and points `CONTAINERS_POLICY_JSON` at it. The policy replaces your policy for the run. Your policy file stays unchanged.
+- The policy rejects every unsigned image of every registry.
+- podman checks the manifest it pulls for its platform. podman never checks the signature of an index.
+- The signature must name the ref you asked for. A pull by digest accepts a signature of any tag of the same repository.
+- An unsigned image fails the pull. A signature of another key fails the pull. A signature for another ref fails the pull. The exit code is the exit code of podman.
+- podman reports an unsigned image as `Source image rejected: A signature was required, but no signature exists`. podman reports a signature of another key as `Source image rejected: Key not found for key ID … in signature`. podman reports a signature for another ref as `Source image rejected: Signature for identity "…" is not accepted`.
+- `--verify` works with `--all` and with `--all-tags`. Each pulled tag needs its own signature.
+- `podman.verify: true` in the config file turns `--verify` on for every pull. `OCI_DISTPROXY_PODMAN_VERIFY=true` does the same. `--verify=false` turns it off for one pull.
+- The server of a `--verify` run announces the registry signatures extension. podman reads the signatures through it. `serve`, `skopeo copy`, `podman push` and `oci-distproxy podman -- …` never announce it.
+
 `oci-distproxy podman push` pushes one local image into the store and takes the podman push options after `--`.
 
 ```sh
@@ -371,6 +392,7 @@ oci-distproxy podman push --dir ./store docker.io/example/app:v1
 - The wrapper adds `--compression-format zstd:chunked --compression-level 20` when neither option follows `--`. Either option turns both defaults off.
 - Recompression changes the layer digests and the manifest digest. Under write-once, a second push of the same tag with other compression fails.
 - `serve.read_only`, a tar store and a url store without `--url-write` refuse a push.
+- The wrapper adds `--remove-signatures` unless that option follows `--`. podman keeps the signatures of an image that `--verify` checked. podman refuses a push that recompresses a compressed layer of such an image. The new layer digests would invalidate the signatures. The store keeps its own signatures as referrers.
 
 ## Skopeo copy
 
@@ -570,7 +592,7 @@ Each signature is an OCI image manifest with these parts:
 - The config is the OCI empty descriptor.
 - One layer of the media type `application/vnd.oci-distproxy.simplesigning.v1+pgp` holds the signature.
 - The subject is the signed manifest.
-- The annotations `io.github.ngicks.oci-distproxy.signature.reference` and `io.github.ngicks.oci-distproxy.signature.fingerprint` name the ref and the key.
+- The annotations `io.github.ngicks.oci-distproxy.signature.reference` and `io.github.ngicks.oci-distproxy.signature.fingerprint` name the ref and the key. The annotations are informational. Verify never reads them.
 
 `oci-distproxy skopeo copy` copies the referrers of an image from a source store.
 Signatures travel with their image. The destination verifies the same way.
@@ -610,11 +632,19 @@ oci-distproxy --config ./gpg.yaml gpg sign registry.corp:5000/team/app:v1
 oci-distproxy --config ./gpg.yaml gpg verify registry.corp:5000/team/app:v1
 ```
 
+### Checks by podman
+
+`oci-distproxy podman pull --verify` makes podman check these signatures during a pull. See [Podman wrapper](#podman-wrapper).
+
+- podman checks only the manifest of its platform. `gpg verify` checks the index and every manifest of the image.
+- podman trusts every key of the key file. `gpg verify` can pin fingerprints.
+- podman stores the image only when a signature passes. `gpg verify` checks the store and pulls nothing.
+
 Limits:
 
-- `podman pull` does not check these signatures.
-- podman and skopeo read simple signing signatures for a `signedBy` policy from a lookaside store. They do not read the signatures that the store keeps as referrers.
-- The annotations of the artifact are informational. Verify never reads them.
+- podman and skopeo with a `signedBy` policy read simple signing signatures from a lookaside store or from the registry signatures extension. Only the server of an `oci-distproxy podman pull --verify` run serves that extension.
+- Plain podman and plain skopeo never read the signatures that the store keeps as referrers. A `signedBy` policy of your own does not change that.
+- `oci-distproxy podman pull` without `--verify` checks no signature. `oci-distproxy skopeo copy` checks no signature.
 
 ## Configuration
 
@@ -659,6 +689,7 @@ serve:
 | `serve.read_only` | `OCI_DISTPROXY_SERVE_READ_ONLY` | `--read-only` |
 | `serve.write_once` | `OCI_DISTPROXY_SERVE_WRITE_ONCE` | `--write-once` |
 | `podman.bin` | `OCI_DISTPROXY_PODMAN_BIN` | `--podman-bin` |
+| `podman.verify` | `OCI_DISTPROXY_PODMAN_VERIFY` | `--verify` of `podman pull` |
 | `copy.src.<store key>` | `OCI_DISTPROXY_COPY_SRC_<store variable>` | `--src-<store flag>` |
 | `copy.dest.<store key>` | `OCI_DISTPROXY_COPY_DEST_<store variable>` | `--dest-<store flag>` |
 | `copy.src_remote` | `OCI_DISTPROXY_COPY_SRC_REMOTE` | `--src-remote` |
