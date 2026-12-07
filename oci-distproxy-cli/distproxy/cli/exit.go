@@ -59,8 +59,8 @@ func PodmanWrapperError(err error) error {
 const SkopeoWrapperFailure = PodmanWrapperFailure
 
 // SkopeoExit turns the result of distproxy.SkopeoCopy, distproxy.GpgSign,
-// distproxy.GpgVerify or distproxy.OrasRunCommand into the error of its
-// command: nil for exit code 0, an ExitCodeError without Err for any other
+// distproxy.GpgVerify, distproxy.OrasCopy or distproxy.OrasRunCommand into
+// the error of its command: nil for exit code 0, an ExitCodeError without Err for any other
 // exit code, because the run or oras reported the failure already, and an
 // ExitCodeError with SkopeoWrapperFailure for an error of the wrapper.
 func SkopeoExit(exitCode int, err error) error {

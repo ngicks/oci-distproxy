@@ -42,7 +42,7 @@ The value passed to --format has this shape:
   ├─ .Podman  PodmanConfig                                 # Podman configures the podman wrapper.                                      (podman)
   │   ├─ .Bin     string                                   #   Bin is the podman executable, a name looked up in PATH or a path.        (podman.bin)
   │   └─ .Verify  bool                                     #   Verify makes podman pull check the signatures of the pulled images.      (podman.verify)
-  ├─ .Copy    CopyConfig                                   # Copy names the two sides of skopeo copy.                                   (copy)
+  ├─ .Copy    CopyConfig                                   # Copy names the two sides of skopeo copy and oras cp.                       (copy)
   │   ├─ .Src         StoreConfig                          #   Src locates the source store.                                            (copy.src)
   │   │   ├─ .Dir       string                             #     Dir is the store directory.                                            (copy.src.dir)
   │   │   ├─ .Tar       string                             #     Tar is a tar file that holds an export store.                          (copy.src.tar)

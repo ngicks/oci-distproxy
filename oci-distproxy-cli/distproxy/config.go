@@ -47,7 +47,7 @@ type Config struct {
 	Serve ServeConfig `json:"serve" yaml:"serve" envPrefix:"SERVE_"`
 	// Podman configures the podman wrapper.
 	Podman PodmanConfig `json:"podman" yaml:"podman" envPrefix:"PODMAN_"`
-	// Copy names the two sides of skopeo copy.
+	// Copy names the two sides of skopeo copy and oras cp.
 	Copy CopyConfig `json:"copy" yaml:"copy" envPrefix:"COPY_"`
 	// Skopeo configures the skopeo wrapper.
 	Skopeo SkopeoConfig `json:"skopeo" yaml:"skopeo" envPrefix:"SKOPEO_"`

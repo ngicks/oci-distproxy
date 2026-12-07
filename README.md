@@ -689,8 +689,8 @@ oci-distproxy oras manifest push --dir ./store registry.corp:5000/team/notes:v4 
 oci-distproxy oras pull --dir ./store registry.corp:5000/team/notes:v4 -- --output ./out
 ```
 
-- Each command takes the store flags, such as `--dir`, `--layout` and `--s3-bucket`. Each command reads the top-level `store` section.
-- The ref needs its full name with a registry host. A registry host with a port uses its alias in the store, as in the podman wrapper.
+- Each command takes the store flags. `--dir`, `--layout` and `--s3-bucket` are store flags. Each command reads the top-level `store` section.
+- The ref needs its full name with a registry host. A registry host with a port uses its alias in the store. The podman wrapper uses the same alias.
 - `push` and `manifest push` take more tags after the first tag. A comma separates the tags.
 - Options of oras go after `--`. The global `--config` of oci-distproxy would otherwise take the `--config` of `oras pull`, `oras attach` and `oras push`.
 - oras runs in the current directory. File arguments pass unchanged. oras refuses an absolute file path on `push` and `attach`. `--disable-path-validation` after `--` lifts that check.
@@ -705,7 +705,8 @@ error: oras tag: tar store "./export.tar" is read-only: oras tag needs a store t
 ### Copy with referrers
 
 `oci-distproxy oras cp` copies images and their referrers from or to a store.
-The command takes the side flags of `oci-distproxy skopeo copy`: `--src-*`, `--dest-*`, `--src-remote`, `--dest-remote`, refs as arguments and `--refs-file`.
+The command takes the side flags of `oci-distproxy skopeo copy`. `--src-*`, `--dest-*`, `--src-remote` and `--dest-remote` describe the sides.
+Refs come as arguments and from `--refs-file`, as in `oci-distproxy skopeo copy`.
 The command reads the `copy` section.
 
 ```sh
@@ -718,7 +719,7 @@ oci-distproxy oras cp --src-dir ./store --dest-dir ./export --dest-layout flat r
 - Each image runs `oras cp -r`. oras copies the referrers of the image, of its platform manifests and of its referrers.
 - Signatures of `oci-distproxy gpg sign` are referrers. They travel with the image. `oci-distproxy gpg verify` passes on the destination.
 - The wrapper adds `--from-plain-http` and `--from-distribution-spec v1.1-referrers-api` for a source store. The wrapper adds `--to-plain-http` and `--to-distribution-spec v1.1-referrers-api` for a destination store.
-- Every argument after `--` goes to every oras cp run. oras reaches a remote side with its own credentials and TLS settings. The options of a remote side pass, such as `--from-username` or `--from-plain-http`.
+- Every argument after `--` goes to every oras cp run. oras reaches a remote side with its own credentials and TLS settings. The options of a remote side pass. `--from-username` and `--from-plain-http` are examples.
 
 `oci-distproxy skopeo copy` copies no referrer from a remote source. `oci-distproxy oras cp` copies them.
 A second oci-distproxy server plays a remote registry in this example:
@@ -737,13 +738,13 @@ oras cp: 1 of 2 images copied, 1 failed
 
 ### Refused options and exit codes
 
-The wrapper refuses these options before oras starts:
+The wrapper refuses options before oras starts:
 
-- `--oci-layout`, `--oci-layout-path` and `--resolve`, and their `--from-` and `--to-` forms.
-- `--plain-http` and `--distribution-spec` of a store side. The wrapper sets both.
-- The credential options of a store side: `--username`, `--password`, `--password-stdin`, `--identity-token`, `--identity-token-stdin` and `--registry-config`. The server of a store takes no credentials.
-- `--recursive=false` of `oras cp`.
-- Every option that oras 1.3.5 does not have for the command. The wrapper cannot tell whether a value follows an unknown option.
+- The wrapper refuses `--oci-layout`, `--oci-layout-path` and `--resolve`. The wrapper refuses their `--from-` and `--to-` forms too.
+- The wrapper refuses `--plain-http` and `--distribution-spec` of a store side. The wrapper sets both.
+- The wrapper refuses the credential options of a store side. `--username`, `--password`, `--password-stdin`, `--identity-token`, `--identity-token-stdin` and `--registry-config` are credential options. The server of a store takes no credentials.
+- The wrapper refuses `--recursive=false` of `oras cp`.
+- The wrapper refuses every option that oras 1.3.5 does not have for the command. The wrapper cannot tell whether a value follows an unknown option.
 
 Exit codes:
 
