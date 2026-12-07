@@ -21,6 +21,7 @@ func TestGpgWithSkopeo(t *testing.T) {
 
 	key := gpgGenerateKey(t, "test <test@example.invalid>", "")
 	other := gpgGenerateKey(t, "other <other@example.invalid>", "")
+	keysMade := time.Now()
 	keyFile := gpgExport(t, key)
 	otherFile := gpgExport(t, other)
 
@@ -45,7 +46,11 @@ func TestGpgWithSkopeo(t *testing.T) {
 	cfg := storeOnly(store)
 	cfg.Gpg.Sign.Key = key
 
+	waitUntilOld(t, keysMade)
+
 	report := runGpgTest(t, GpgSign, cfg, []string{ref, gpgPortRef}, 0)
+	signed := time.Now()
+
 	for _, want := range []string{
 		"signed " + ref + ": 3 manifests signed, 0 already signed",
 		"signed " + gpgPortRef + ": 3 manifests signed, 0 already signed",
@@ -54,6 +59,10 @@ func TestGpgWithSkopeo(t *testing.T) {
 			t.Errorf("report:\n%s\nwant %q", report, want)
 		}
 	}
+
+	// Every subtest checks the signatures, and a repeated sign checks the
+	// present signatures before it signs.
+	waitUntilOld(t, signed)
 
 	t.Run("second sign adds nothing", func(t *testing.T) {
 		report := runGpgTest(t, GpgSign, cfg, []string{ref}, 0)
@@ -93,6 +102,10 @@ func TestGpgWithSkopeo(t *testing.T) {
 		verify(t, GpgVerifyConfig{KeyFile: keyFile, Fingerprints: []string{key}}, []string{ref}, 0)
 	})
 
+	// Each want names the reason of the case, so a rejection of a key or a
+	// signature from the future cannot pass for it.
+	notAccepted := "verifying signature: signature by key " + key + " of " + key + " is not accepted"
+
 	for _, tc := range []struct {
 		name string
 		gpg  GpgVerifyConfig
@@ -103,15 +116,21 @@ func TestGpgWithSkopeo(t *testing.T) {
 			"unsigned image", GpgVerifyConfig{KeyFile: keyFile}, "docker.io/library/debian:v1",
 			"no signature",
 		},
-		{"another tag", GpgVerifyConfig{KeyFile: keyFile}, testRepo + ":other", "does not match"},
-		{"key file of another key", GpgVerifyConfig{KeyFile: otherFile}, ref, "verifying signature"},
 		{
-			"another fingerprint", GpgVerifyConfig{Fingerprints: []string{other}}, ref,
-			"verifying signature",
+			"another tag", GpgVerifyConfig{KeyFile: keyFile}, testRepo + ":other",
+			`Docker reference "` + ref + `" does not match "` + testRepo + `:other"`,
 		},
 		{
+			// gpgme reports error 9, GPG_ERR_NO_PUBKEY, for a key the key
+			// file lacks.
+			"key file of another key", GpgVerifyConfig{KeyFile: otherFile}, ref,
+			"verifying signature: Invalid GPG signature: gpgme.Signature{Summary:128, Fingerprint:\"" +
+				key + "\", Status:gpgme.Error{err:0x9}",
+		},
+		{"another fingerprint", GpgVerifyConfig{Fingerprints: []string{other}}, ref, notAccepted},
+		{
 			"key file narrowed to another key",
-			GpgVerifyConfig{KeyFile: keyFile, Fingerprints: []string{other}}, ref, "verifying signature",
+			GpgVerifyConfig{KeyFile: keyFile, Fingerprints: []string{other}}, ref, notAccepted,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -137,9 +156,15 @@ func TestGpgWithSkopeo(t *testing.T) {
 		byDigest := testRepo + "@" + digest(img.platform)
 
 		// A signature for the tag does not name the digest ref.
-		verify(t, GpgVerifyConfig{KeyFile: keyFile}, []string{byDigest}, 1)
+		report := verify(t, GpgVerifyConfig{KeyFile: keyFile}, []string{byDigest}, 1)
+
+		want := `Docker reference "` + ref + `" does not match "` + byDigest + `"`
+		if !strings.Contains(report, want) {
+			t.Errorf("report:\n%s\nwant %q", report, want)
+		}
 
 		runGpgTest(t, GpgSign, cfg, []string{byDigest}, 0)
+		waitUntilOld(t, time.Now())
 		verify(t, GpgVerifyConfig{KeyFile: keyFile}, []string{byDigest, ref}, 0)
 	})
 
@@ -178,6 +203,7 @@ func TestGpgPassphraseWithSkopeo(t *testing.T) {
 	requireGpg(t)
 
 	key := gpgGenerateKey(t, "pass <pass@example.invalid>", "correct horse")
+	keyMade := time.Now()
 	keyFile := gpgExport(t, key)
 
 	pass := filepath.Join(t.TempDir(), "pass")
@@ -190,6 +216,10 @@ func TestGpgPassphraseWithSkopeo(t *testing.T) {
 
 	cfg := storeOnly(store)
 	cfg.Gpg = GpgConfig{Sign: GpgSignConfig{Key: key}}
+
+	// A key from the future would fail the sign below for that reason in
+	// place of the missing passphrase.
+	waitUntilOld(t, keyMade)
 
 	t.Run("no passphrase and no terminal", func(t *testing.T) {
 		// Neither a terminal nor a graphical pinentry may supply the
@@ -209,10 +239,12 @@ func TestGpgPassphraseWithSkopeo(t *testing.T) {
 		}
 
 		// The reason after the prefix of skopeo depends on the pinentry
-		// installed, such as "No pinentry".
+		// installed, such as "No pinentry". gpg names a key from the future
+		// "Unusable secret key", which is no missing passphrase.
 		want := "failed " + ref + ": " + digest(img.index) + ": creating signature: "
-		if !strings.Contains(stderr.String(), want) {
-			t.Errorf("report:\n%s\nwant %q", stderr, want)
+		if !strings.Contains(stderr.String(), want) ||
+			strings.Contains(stderr.String(), "Unusable secret key") {
+			t.Errorf("report:\n%s\nwant %q for a missing passphrase", stderr, want)
 		}
 
 		if n := len(gpgSignatures(t, store, testRepo, img.index)); n != 0 {
@@ -223,9 +255,40 @@ func TestGpgPassphraseWithSkopeo(t *testing.T) {
 	cfg.Gpg.Sign.PassphraseFile = pass
 
 	runGpgTest(t, GpgSign, cfg, []string{ref}, 0)
+	waitUntilOld(t, time.Now())
 
 	cfg.Gpg = GpgConfig{Verify: GpgVerifyConfig{KeyFile: keyFile}}
 	runGpgTest(t, GpgVerify, cfg, []string{ref}, 0)
+}
+
+// gpgMinAge is the age a throwaway key or a signature of a test reaches
+// before anything uses or checks it. The system clock may step back by a
+// second or two, as under WSL or after an NTP correction, and gpg rejects a
+// key or a signature from the future. A test then fails with "signature
+// expired", "Unusable secret key" or "Invalid GPG signature", or a negative
+// test passes for that reason in place of its own.
+const gpgMinAge = 5 * time.Second
+
+// waitUntilOld blocks until gpgMinAge has passed since created. created is
+// a time.Now of this process taken after the key or the signature came to
+// exist, so time.Since measures on the monotonic clock, which a step of the
+// system clock does not move.
+func waitUntilOld(t *testing.T, created time.Time) {
+	t.Helper()
+
+	wait := gpgMinAge - time.Since(created)
+	if wait <= 0 {
+		return
+	}
+
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+
+	select {
+	case <-timer.C:
+	case <-t.Context().Done():
+		t.Fatalf("waiting for a key or a signature to age: %v", t.Context().Err())
+	}
 }
 
 // requireGpg skips the test under -short and when skopeo, gpg or gpgconf is

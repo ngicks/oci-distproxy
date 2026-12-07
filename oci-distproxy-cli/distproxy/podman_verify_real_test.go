@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 )
@@ -30,6 +31,7 @@ func TestPodmanPullVerifyWithPodman(t *testing.T) {
 
 	key := gpgGenerateKey(t, "verify <verify@example.invalid>", "")
 	other := gpgGenerateKey(t, "other <other@example.invalid>", "")
+	keysMade := time.Now()
 	keyFile := gpgExport(t, key)
 
 	store := StoreConfig{Dir: t.TempDir(), Layout: "registry"}
@@ -62,12 +64,17 @@ func TestPodmanPullVerifyWithPodman(t *testing.T) {
 	repo, _, _ := strings.Cut(signed, ":")
 	byDigest := repo + "@" + indexDigest
 
+	waitUntilOld(t, keysMade)
+
 	signCfg := storeOnly(store)
 	signCfg.Gpg.Sign.Key = key
 	runGpgTest(t, GpgSign, signCfg, []string{signed, otherHost, renamedSigned}, 0)
 
 	signCfg.Gpg.Sign.Key = other
 	runGpgTest(t, GpgSign, signCfg, []string{foreign}, 0)
+
+	// Every pull below checks the signatures, the rejections included.
+	waitUntilOld(t, time.Now())
 
 	cfg := storeOnly(store)
 	cfg.Podman.Verify = true
@@ -143,7 +150,11 @@ func TestPodmanPullVerifyWithPodman(t *testing.T) {
 
 	t.Run("signature of another ref", func(t *testing.T) {
 		code, stderr := pull(t, cfg, renamed)
-		if code == 0 || !strings.Contains(stderr, "is not accepted") {
+		if code == 0 ||
+			!strings.Contains(
+				stderr,
+				`Signature for identity "`+renamedSigned+`" is not accepted`,
+			) {
 			t.Errorf("PodmanPull --verify %s = %d; stderr:\n%s\nwant the rejection", renamed, code,
 				stderr)
 		}
@@ -160,8 +171,11 @@ func TestPodmanPullVerifyWithPodman(t *testing.T) {
 	})
 
 	t.Run("other key", func(t *testing.T) {
+		// The key ID is the last 16 hex digits of the fingerprint.
+		want := "Key not found for key ID " + strings.ToLower(other[len(other)-16:])
+
 		code, stderr := pull(t, cfg, foreign)
-		if code == 0 || !strings.Contains(stderr, "Key not found") {
+		if code == 0 || !strings.Contains(stderr, want) {
 			t.Errorf("PodmanPull --verify %s = %d; stderr:\n%s\nwant the rejection", foreign, code,
 				stderr)
 		}
@@ -236,6 +250,7 @@ func TestPodmanPullVerifyAllWithPodman(t *testing.T) {
 	}
 
 	key := gpgGenerateKey(t, "verify <verify@example.invalid>", "")
+	keyMade := time.Now()
 	keyFile := gpgExport(t, key)
 
 	store := StoreConfig{Dir: t.TempDir(), Layout: "flat"}
@@ -251,9 +266,12 @@ func TestPodmanPullVerifyAllWithPodman(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	waitUntilOld(t, keyMade)
+
 	signCfg := storeOnly(store)
 	signCfg.Gpg.Sign.Key = key
 	runGpgTest(t, GpgSign, signCfg, []string{signed}, 0)
+	waitUntilOld(t, time.Now())
 
 	cfg := storeOnly(store)
 	cfg.Podman.Verify = true
