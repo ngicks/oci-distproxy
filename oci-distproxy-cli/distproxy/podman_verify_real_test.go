@@ -62,14 +62,6 @@ func TestPodmanPullVerifyWithPodman(t *testing.T) {
 	repo, _, _ := strings.Cut(signed, ":")
 	byDigest := repo + "@" + indexDigest
 
-	for _, ref := range []string{signed, unsigned, foreign, otherHost, renamed} {
-		removePodmanImage(t, ref)
-	}
-
-	// t.Cleanup runs the cleanup registered last first, so the digest ref
-	// goes before the tags.
-	removePodmanImage(t, byDigest)
-
 	signCfg := storeOnly(store)
 	signCfg.Gpg.Sign.Key = key
 	runGpgTest(t, GpgSign, signCfg, []string{signed, otherHost, renamedSigned}, 0)
@@ -258,9 +250,6 @@ func TestPodmanPullVerifyAllWithPodman(t *testing.T) {
 	if err := sess.Close(); err != nil {
 		t.Fatal(err)
 	}
-
-	removePodmanImage(t, signed)
-	removePodmanImage(t, unsigned)
 
 	signCfg := storeOnly(store)
 	signCfg.Gpg.Sign.Key = key
