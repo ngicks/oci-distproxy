@@ -159,7 +159,7 @@ Many readers run together. A writer runs alone.
 - Tar, URL and S3 stores take no lock.
 - The lock works on Linux and macOS. flock on a directory over NFS depends on the server.
 
-`oci-distproxy store hold` takes the lock and holds it for another program, such as a copy over SFTP.
+`oci-distproxy store hold` takes the lock and holds it for another program.
 
 ```sh
 $ oci-distproxy store hold --dir ./store
