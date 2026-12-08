@@ -36,6 +36,7 @@ func rootCmd() *cobra.Command {
 	skopeoCmd(cmd, &flagConfig)
 	gpgCmd(cmd, &flagConfig)
 	orasCmd(cmd, &flagConfig)
+	versionCmd(cmd)
 
 	return cmd
 }
