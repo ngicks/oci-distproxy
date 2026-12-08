@@ -19,6 +19,7 @@ Available today:
 - `oci-distproxy podman -- <podman command>` runs podman against a store through an in-process server on a random port.
 - `oci-distproxy podman pull` loads images of a store into podman, and `oci-distproxy podman push` stores a podman image.
 - `oci-distproxy podman push` and `oci-distproxy podman pull` use a staged store in the user cache directory when no store is named.
+- Every process that uses a store directory holds its lock, and `oci-distproxy store hold` holds that lock for another program.
 - `oci-distproxy skopeo copy` copies images and their referrers from or to a store with skopeo.
 - `oci-distproxy gpg sign` signs images of a store with a GnuPG key, and `oci-distproxy gpg verify` checks their signatures.
 - `oci-distproxy podman pull --verify` makes podman check those signatures during a pull.
@@ -145,6 +146,31 @@ It maps a repository name and a subject digest to the referrer digests under `re
 ```
 
 The server reads `refset.json` once at start and rewrites the whole file on every change of a ref or a referrer. An unknown top-level key produces the warning `warning: ocidir: unknown key in refset.json: "futureKey"`, and the server starts.
+
+## Store directory lock
+
+Every process that uses a store directory holds a lock on it while the store is open.
+A process that reads takes a shared lock, and a process that writes takes an exclusive lock.
+Many readers run together. A writer runs alone.
+
+- `serve`, `prune`, `gpg sign`, `gpg verify` and every wrapper of podman, skopeo and oras take the lock.
+- The lock is `flock(2)` on the directory itself. No lock file enters the store.
+- A process that finds the lock taken prints one note that names the directory on standard error and waits. An interrupt ends the wait.
+- Tar, URL and S3 stores take no lock.
+- The lock works on Linux and macOS. flock on a directory over NFS depends on the server.
+
+`oci-distproxy store hold` takes the lock and holds it for another program, such as a copy over SFTP.
+
+```sh
+$ oci-distproxy store hold --dir ./store
+{"version":"v0.1.0","dir":"/home/user/store"}
+```
+
+- It prints one line of JSON on standard output once it holds the lock. The line holds the output of `oci-distproxy version` and the absolute store directory.
+- It holds the lock until its standard input reaches end of file or an interrupt arrives, and then exits with 0.
+- It takes the exclusive lock. `--read-only` takes the shared lock.
+- Without a store flag it holds the staged store. See [Staged store](#staged-store). It creates a missing directory unless `--read-only` is set.
+- It refuses a tar, URL or S3 store. A failure exits with 125.
 
 ## Export layouts are not durable forms
 
@@ -324,6 +350,7 @@ The report changes nothing. With `--yes` prune removes the listed files and the 
 The summary line then reads `removed 4 files, 2.1 KiB (2128 bytes)`. A clean store reports `nothing to remove`. `--yes` is a flag only. No config key or environment variable sets it.
 
 Prune works offline. Stop every server on the store before running it, because a blob that a running server has just received looks unused.
+Prune holds the exclusive lock of a store directory, so it waits for every server on the same directory to stop. An S3 store has no lock.
 Prune handles a directory or an S3 store of the layout `modified-oci` or `flat`. The default layout is `registry`, so pass `--layout`.
 It refuses the `registry` layout with `store layout "registry" is not supported`.
 It refuses a tar store with `--tar is set: prune needs a store it can list and write`. A URL store fails the same way with `--url is set`, with or without `--url-write`.
@@ -414,7 +441,7 @@ oci-distproxy podman pull docker.io/example/app:v1
 - The staged store has the layout `registry`. A layout other than `registry` without a store location fails. Name a store with `--dir` to use another layout.
 - `podman push` creates the staged store when it is missing. `podman pull` never creates it.
 - The staged store stays after a run, so a later push reuses the layers it holds.
-- Every other command still needs a named store.
+- `oci-distproxy store hold` uses the staged store too. Every other command still needs a named store.
 
 ## Skopeo copy
 
