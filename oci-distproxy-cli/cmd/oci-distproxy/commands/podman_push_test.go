@@ -3,6 +3,8 @@ package commands
 import (
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -68,5 +70,31 @@ func TestPodmanPushUsageErrors(t *testing.T) {
 
 	if _, err := os.Stat(argv); err == nil {
 		t.Error("podman ran for a refused push")
+	}
+}
+
+func TestPodmanPushCommandStagedStore(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("XDG_CACHE_HOME names the user cache directory on Linux only")
+	}
+
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+
+	bin, argv := recordingPodman(t, 0)
+
+	if err := executePodman(t,
+		"podman", "push", "--podman-bin", bin, "docker.io/example/app:v1",
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := readArgv(t, argv); len(got) == 0 || got[0] != "push" {
+		t.Errorf("argv = %q, want a push", got)
+	}
+
+	staged := filepath.Join(cache, "oci-distproxy", "store")
+	if info, err := os.Stat(staged); err != nil || !info.IsDir() {
+		t.Errorf("staged store %s: %v, want a directory", staged, err)
 	}
 }

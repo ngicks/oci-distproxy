@@ -163,7 +163,16 @@ func TestPodmanPushRefused(t *testing.T) {
 			},
 			"a url store without --url-write is read-only: set --url-write to push to it",
 		},
-		{"no store", "docker.io/x/app:v1", func(c *Config) { c.Store.Dir = "" }, "no store"},
+		{
+			"staged store with another layout", "docker.io/x/app:v1",
+			func(c *Config) { c.Store.Dir, c.Store.Layout = "", "flat" },
+			`has the layout "registry" and the configured layout is "flat"`,
+		},
+		{
+			"staged store with url-write", "docker.io/x/app:v1",
+			func(c *Config) { c.Store.Dir, c.Store.UrlWrite = "", true },
+			"--url-write is set without --url",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tmp := isolateTempDir(t)

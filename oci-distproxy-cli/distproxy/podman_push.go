@@ -22,6 +22,9 @@ type PodmanPushRun struct {
 	// Stdout and Stderr are the standard streams of podman, as in PodmanRun.
 	Stdout io.Writer
 	Stderr io.Writer
+	// UserCacheDir returns the user cache directory, which holds the staged
+	// store. It is os.UserCacheDir when nil.
+	UserCacheDir func() (string, error)
 }
 
 // PodmanPush pushes a local image of podman into the store of cfg and
@@ -47,7 +50,15 @@ type PodmanPushRun struct {
 //
 // A store that takes no write is refused before anything starts: a config
 // with serve.read_only, a tar store, and a url store without url_write.
+//
+// A cfg without a store location pushes into the staged store of
+// StagedStoreDir, which is created when missing.
 func PodmanPush(ctx context.Context, cfg Config, run PodmanPushRun) (exitCode int, err error) {
+	cfg.Store, err = cfg.Store.withStagedStore(run.UserCacheDir)
+	if err != nil {
+		return 0, fmt.Errorf("podman push: %w", err)
+	}
+
 	image, err := checkPush(cfg, run)
 	if err != nil {
 		return 0, fmt.Errorf("podman push: %w", err)

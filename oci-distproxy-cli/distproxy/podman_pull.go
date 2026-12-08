@@ -25,6 +25,9 @@ type PodmanPullRun struct {
 	// Stdout and Stderr are the standard streams of podman, as in PodmanRun.
 	Stdout io.Writer
 	Stderr io.Writer
+	// UserCacheDir returns the user cache directory, which holds the staged
+	// store. It is os.UserCacheDir when nil.
+	UserCacheDir func() (string, error)
 }
 
 // PodmanPull pulls images from the store of cfg into podman and returns the
@@ -68,6 +71,10 @@ type PodmanPullRun struct {
 // 64 KiB of arguments, so the command line stays below the limit of the
 // system. The first run that fails
 // returns its exit code and the rest do not run.
+//
+// A cfg without a store location pulls from the staged store of
+// StagedStoreDir. A missing staged store is an error, because a pull never
+// creates a store.
 func PodmanPull(ctx context.Context, cfg Config, run PodmanPullRun) (exitCode int, err error) {
 	return podmanPull(ctx, cfg, run, pullBatchLimit{refs: pullBatchRefs, bytes: pullBatchBytes})
 }
@@ -93,6 +100,13 @@ func podmanPull(
 	limit pullBatchLimit,
 ) (int, error) {
 	options, allTags := takeAllTags(run.Args)
+
+	var err error
+
+	cfg.Store, err = cfg.Store.withStagedStore(run.UserCacheDir)
+	if err != nil {
+		return 0, fmt.Errorf("podman pull: %w", err)
+	}
 
 	refs, err := checkPull(cfg, run, allTags)
 	if err != nil {
