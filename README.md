@@ -18,6 +18,7 @@ Available today:
 - `oci-distproxy prune` cleans up what an interrupted push left in an export store in a directory or a bucket.
 - `oci-distproxy podman -- <podman command>` runs podman against a store through an in-process server on a random port.
 - `oci-distproxy podman pull` loads images of a store into podman, and `oci-distproxy podman push` stores a podman image.
+- `oci-distproxy podman push` and `oci-distproxy podman pull` use a staged store in the user cache directory when no store is named.
 - `oci-distproxy skopeo copy` copies images and their referrers from or to a store with skopeo.
 - `oci-distproxy gpg sign` signs images of a store with a GnuPG key, and `oci-distproxy gpg verify` checks their signatures.
 - `oci-distproxy podman pull --verify` makes podman check those signatures during a pull.
@@ -33,6 +34,8 @@ just work
 cd oci-distproxy-cli
 go build -o ~/.local/bin/oci-distproxy ./cmd/oci-distproxy
 ```
+
+`oci-distproxy version` prints the module version of the binary. A binary built in a checkout prints the vcs revision, with `+dirty` for a modified tree.
 
 Serve a store directory. `serve` creates the directory when it is missing. The address `127.0.0.1:0` picks a random port, and the server prints the chosen address on stderr.
 The server speaks plain HTTP. Push a multi-arch image with skopeo, and pull it back with skopeo or podman:
@@ -397,6 +400,21 @@ oci-distproxy podman push --dir ./store docker.io/example/app:v1
 - The wrapper adds `--remove-signatures` to every push. The default applies to every image. An image that `--verify` checked gets it too.
 - podman keeps the signatures of an image that it pulled with a signature check. podman refuses a push that recompresses a compressed layer of such an image. The new layer digests would invalidate the signatures. The store keeps its own signatures as referrers.
 - A `--remove-signatures` or `--remove-signatures=<bool>` option after `--` turns the default off.
+
+### Staged store
+
+`oci-distproxy podman push` and `oci-distproxy podman pull` use the staged store when no store flag, no store key of the config file and no store variable of the environment names a store.
+
+```sh
+oci-distproxy podman push docker.io/example/app:v1
+oci-distproxy podman pull docker.io/example/app:v1
+```
+
+- The staged store is the store directory `oci-distproxy/store` below the user cache directory. On Linux that is `${XDG_CACHE_HOME:-$HOME/.cache}/oci-distproxy/store`.
+- The staged store has the layout `registry`. A layout other than `registry` without a store location fails. Name a store with `--dir` to use another layout.
+- `podman push` creates the staged store when it is missing. `podman pull` never creates it.
+- The staged store stays after a run, so a later push reuses the layers it holds.
+- Every other command still needs a named store.
 
 ## Skopeo copy
 
