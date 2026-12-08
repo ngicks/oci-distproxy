@@ -117,18 +117,16 @@ func orasCopy(
 		return 0, fmt.Errorf("oras cp: %w", context.Cause(ctx))
 	}
 
-	// The source starts first: a writable directory store is created on
-	// start, and a source that fails would leave it behind.
-	for _, side := range []*copySide{&src, &dest} {
-		if err := side.start(ctx, cfg, stderr); err != nil {
-			return 0, fmt.Errorf("oras cp: %w", err)
-		}
-
-		defer func() {
+	defer func() {
+		for _, side := range []*copySide{&dest, &src} {
 			if cerr := side.close(); cerr != nil {
 				err = errors.Join(err, fmt.Errorf("oras cp: %w", cerr))
 			}
-		}()
+		}
+	}()
+
+	if err := startCopySides(ctx, cfg, stderr, &src, &dest); err != nil {
+		return 0, fmt.Errorf("oras cp: %w", err)
 	}
 
 	c := orasCopier{

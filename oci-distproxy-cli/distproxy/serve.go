@@ -23,7 +23,8 @@ import (
 // during that wait returns an error that wraps the cause of ctx.
 func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
 	s, err := startSession(
-		ctx, cfg, cfg.Serve.ReadOnly, true, false, cfg.Serve.Addr, "", stderr, false,
+		ctx, cfg, cfg.Serve.ReadOnly, true, false, cfg.Serve.Addr, "",
+		storeLockWait{stderr: stderr}, false,
 	)
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
