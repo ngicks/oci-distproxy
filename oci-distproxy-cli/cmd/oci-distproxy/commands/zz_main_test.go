@@ -3,7 +3,6 @@ package commands
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
@@ -13,9 +12,13 @@ import (
 // in place of the tests, so a test runs oci-distproxy as another process.
 const runCliEnv = "OCI_DISTPROXY_TEST_RUN_CLI"
 
-// TestMain points os.UserCacheDir at a temporary directory, so that no test
-// reaches the staged store of the user through a command without a store. HOME
-// moves too, because os.UserCacheDir reads HOME alone on macOS.
+// TestMain points os.UserCacheDir at a temporary directory through
+// XDG_CACHE_HOME, so that no test reaches the staged store of the user
+// through a command without a store. XDG_CACHE_HOME moves the user cache
+// directory on Linux only, and os.UserCacheDir reads HOME on macOS. HOME
+// stays, because the tests with the real skopeo read the policy.json of the
+// user below HOME. A test that relies on the staged store therefore skips
+// on other systems or passes its own user cache directory.
 func TestMain(m *testing.M) {
 	if os.Getenv(runCliEnv) == "1" {
 		os.Exit(runCli())
@@ -25,27 +28,17 @@ func TestMain(m *testing.M) {
 }
 
 func runTests(m *testing.M) int {
-	root, err := os.MkdirTemp("", "oci-distproxy-test-home-*")
+	cache, err := os.MkdirTemp("", "oci-distproxy-test-cache-*")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 
-	defer func() { _ = os.RemoveAll(root) }()
+	defer func() { _ = os.RemoveAll(cache) }()
 
-	for name, dir := range map[string]string{
-		"HOME":           filepath.Join(root, "home"),
-		"XDG_CACHE_HOME": filepath.Join(root, "cache"),
-	} {
-		if err := os.Mkdir(dir, 0o700); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-
-		if err := os.Setenv(name, dir); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
+	if err := os.Setenv("XDG_CACHE_HOME", cache); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
 	}
 
 	return m.Run()
