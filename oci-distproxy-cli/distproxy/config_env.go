@@ -55,7 +55,13 @@ func envValues(
 
 		switch f.Type.Kind() {
 		case reflect.String:
-			out[key] = v
+			// A shell gives the empty string for an unset variable in
+			// VAR="$OTHER", so the empty string keeps the value of the
+			// config file. An empty store location would otherwise select
+			// another store without a word.
+			if v != "" {
+				out[key] = v
+			}
 		case reflect.Bool:
 			b, err := strconv.ParseBool(v)
 			if err != nil {

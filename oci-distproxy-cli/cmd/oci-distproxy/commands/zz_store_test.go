@@ -2,9 +2,12 @@ package commands
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
 )
 
 var s3Flags = []string{
@@ -153,5 +156,59 @@ func TestConfigHelpListsCopySides(t *testing.T) {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("config --help does not list %s:\n%s", want, stdout.String())
 		}
+	}
+}
+
+func TestEmptyStoreLocationFlagRefused(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+
+	bin, argv := recordingPodman(t, 0)
+	image := "docker.io/example/app:v1"
+
+	for _, tc := range []struct {
+		args []string
+		flag string
+		code int
+	}{
+		{[]string{"podman", "push", "--podman-bin", bin, "--dir", "", image}, "--dir", 125},
+		{[]string{"podman", "pull", "--podman-bin", bin, "--dir", "", image}, "--dir", 125},
+		{[]string{"podman", "--podman-bin", bin, "--tar", "", "--", "images"}, "--tar", 125},
+		{[]string{"store", "hold", "--dir", ""}, "--dir", 125},
+		{[]string{"gpg", "verify", "--skopeo-bin", bin, "--dir", "", image}, "--dir", 125},
+		{
+			[]string{"oras", "manifest", "fetch", "--oras-bin", bin, "--url", "", image},
+			"--url", 125,
+		},
+		{
+			[]string{
+				"skopeo", "copy", "--skopeo-bin", bin,
+				"--src-dir", "", "--dest-dir", t.TempDir(), image,
+			},
+			"--src-dir", 125,
+		},
+		{
+			[]string{"oras", "cp", "--oras-bin", bin, "--src-dir", t.TempDir(), "--dest-dir", "", image},
+			"--dest-dir", 125,
+		},
+		{[]string{"serve", "--s3-bucket", ""}, "--s3-bucket", 1},
+		{[]string{"prune", "--dir", ""}, "--dir", 1},
+	} {
+		err := executePodman(t, tc.args...)
+
+		var stderr bytes.Buffer
+		if code := cli.Exit(&stderr, err); code != tc.code ||
+			!strings.Contains(stderr.String(), tc.flag+": the value is empty") {
+			t.Errorf("%q = %d, %q; want %d and %s refused", tc.args, code, stderr.String(),
+				tc.code, tc.flag)
+		}
+	}
+
+	if _, err := os.Stat(argv); err == nil {
+		t.Error("a child ran for an empty store location")
+	}
+
+	if entries, err := os.ReadDir(cache); err != nil || len(entries) != 0 {
+		t.Errorf("user cache directory holds %v, %v; want nothing", entries, err)
 	}
 }

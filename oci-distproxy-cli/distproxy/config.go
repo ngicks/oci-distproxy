@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ngicks/kama/kamalib/pkg/unknownkey"
+	"github.com/ngicks/option/und"
 )
 
 const (
@@ -182,6 +183,10 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 		return Config{}, nil, err
 	}
 
+	if err := checkStoreLocationFlags(opt.Flags); err != nil {
+		return Config{}, nil, err
+	}
+
 	var base ConfigPartial
 	base.FromValue(DefaultConfig())
 
@@ -227,6 +232,42 @@ func checkFlagLists(flags ConfigPartial) error {
 		"--fingerprint: the value names no fingerprint: leave the flag out to keep " +
 			"the fingerprints of the config file and the environment",
 	)
+}
+
+// checkStoreLocationFlags refuses a store location flag that is set to the
+// empty string. An unset shell variable in --dir "$STORE" gives such a
+// value, and the empty location would select the store of a lower layer or
+// the staged store without a word.
+func checkStoreLocationFlags(flags ConfigPartial) error {
+	copyFlags := flags.Copy.Value()
+
+	for _, section := range []struct {
+		flags storeFlags
+		store StoreConfigPartial
+	}{
+		{"", flags.Store.Value()},
+		{"src-", copyFlags.Src.Value()},
+		{"dest-", copyFlags.Dest.Value()},
+	} {
+		for _, location := range []struct {
+			name  string
+			value und.Und[string]
+		}{
+			{"dir", section.store.Dir},
+			{"tar", section.store.Tar},
+			{"url", section.store.Url},
+			{"s3-bucket", section.store.S3.Value().Bucket},
+		} {
+			if location.value.IsDefined() && location.value.Value() == "" {
+				return fmt.Errorf(
+					"%s: the value is empty: give a store location or leave the flag out",
+					section.flags.flag(location.name),
+				)
+			}
+		}
+	}
+
+	return nil
 }
 
 func unknownKeys(path string, p ConfigPartial) []error {

@@ -478,6 +478,60 @@ func TestLoadConfigEmptyFingerprintsRefused(t *testing.T) {
 	}
 }
 
+func TestLoadConfigEmptyStoreLocationFlagRefused(t *testing.T) {
+	for _, tc := range []struct {
+		flags ConfigPartial
+		want  string
+	}{
+		{ConfigPartial{Store: und.Defined(StoreConfigPartial{Dir: und.Defined("")})}, "--dir"},
+		{ConfigPartial{Store: und.Defined(StoreConfigPartial{Tar: und.Defined("")})}, "--tar"},
+		{ConfigPartial{Store: und.Defined(StoreConfigPartial{Url: und.Defined("")})}, "--url"},
+		{ConfigPartial{Store: und.Defined(StoreConfigPartial{
+			S3: und.Defined(S3ConfigPartial{Bucket: und.Defined("")}),
+		})}, "--s3-bucket"},
+		{ConfigPartial{Copy: und.Defined(CopyConfigPartial{
+			Src: und.Defined(StoreConfigPartial{Dir: und.Defined("")}),
+		})}, "--src-dir"},
+		{ConfigPartial{Copy: und.Defined(CopyConfigPartial{
+			Dest: und.Defined(StoreConfigPartial{Dir: und.Defined("")}),
+		})}, "--dest-dir"},
+	} {
+		_, _, err := LoadConfig(LoadConfigOption{
+			Path:      filepath.Join(t.TempDir(), "absent.yaml"),
+			LookupEnv: lookupIn(nil),
+			Flags:     tc.flags,
+		})
+		if err == nil || !strings.HasPrefix(err.Error(), tc.want+": the value is empty") {
+			t.Errorf("%s \"\": err = %v, want the flag refused", tc.want, err)
+		}
+	}
+}
+
+func TestLoadConfigEmptyEnvKeepsFile(t *testing.T) {
+	path := writeFile(
+		t,
+		"config.yaml",
+		"store:\n  dir: /file/store\ncopy:\n  src:\n    dir: /file/src\n",
+	)
+
+	cfg, _, err := LoadConfig(LoadConfigOption{
+		Path: path,
+		LookupEnv: lookupIn(map[string]string{
+			"OCI_DISTPROXY_STORE_DIR":    "",
+			"OCI_DISTPROXY_COPY_SRC_DIR": "",
+			"OCI_DISTPROXY_STORE_TAR":    "",
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Store.Dir != "/file/store" || cfg.Store.Tar != "" || cfg.Copy.Src.Dir != "/file/src" {
+		t.Errorf("store = %+v, copy.src = %+v; want the directories of the file",
+			cfg.Store, cfg.Copy.Src)
+	}
+}
+
 func TestLoadConfigLowerFingerprintsKept(t *testing.T) {
 	path := writeFile(t, "config.yaml", "gpg:\n  verify:\n    fingerprints: [AAAA]\n")
 
