@@ -41,8 +41,9 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
-// runCli runs the command tree as main does, with an interrupt ending its
-// context.
+// runCli runs the command tree with an interrupt ending its context. It
+// leaves out the signal error that main reports in place of the error of
+// the context.
 func runCli(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()

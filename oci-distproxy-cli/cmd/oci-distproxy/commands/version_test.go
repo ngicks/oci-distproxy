@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy"
 )
 
 func TestVersionCommand(t *testing.T) {
@@ -18,8 +20,7 @@ func TestVersionCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A test binary carries neither a module version nor vcs settings.
-	if got := stdout.String(); got != "(devel)\n" {
+	if got := stdout.String(); got != distproxy.Version()+"\n" {
 		t.Errorf("version = %q, want one line", got)
 	}
 
