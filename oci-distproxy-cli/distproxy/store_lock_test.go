@@ -1,0 +1,317 @@
+//go:build linux || darwin
+
+package distproxy
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+func TestLockStoreDirSharedTogether(t *testing.T) {
+	dir := t.TempDir()
+
+	first, err := lockStoreDir(testDeadline(t), dir, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := lockStoreDir(testDeadline(t), dir, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := probeStoreLock(t, dir, syscall.LOCK_EX); !errors.Is(err, syscall.EWOULDBLOCK) {
+		t.Errorf("exclusive probe beside two shared locks = %v, want EWOULDBLOCK", err)
+	}
+
+	for _, release := range []func() error{first, second} {
+		if err := release(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := probeStoreLock(t, dir, syscall.LOCK_EX); err != nil {
+		t.Errorf("exclusive probe after release = %v", err)
+	}
+
+	assertEmptyDir(t, dir)
+}
+
+func TestLockStoreDirWaitsForHolder(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		held              int
+		waiterIsExclusive bool
+	}{
+		{"writer waits for writer", syscall.LOCK_EX, true},
+		{"writer waits for reader", syscall.LOCK_SH, true},
+		{"reader waits for writer", syscall.LOCK_EX, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			holder := holdStoreLock(t, dir, tc.held)
+			stderr := newNoteWriter()
+
+			type result struct {
+				release func() error
+				err     error
+			}
+
+			done := make(chan result, 1)
+
+			go func() {
+				release, err := lockStoreDir(testDeadline(t), dir, tc.waiterIsExclusive, stderr)
+				done <- result{release, err}
+			}()
+
+			<-stderr.written
+
+			if err := holder.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			res := <-done
+			if res.err != nil {
+				t.Fatal(res.err)
+			}
+
+			if err := res.release(); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := stderr.String(); strings.Count(got, "note: ") != 1 ||
+				!strings.Contains(got, dir) {
+				t.Errorf("stderr = %q, want one note that names %s", got, dir)
+			}
+
+			assertEmptyDir(t, dir)
+		})
+	}
+}
+
+func TestLockStoreDirCancel(t *testing.T) {
+	dir := t.TempDir()
+	holdStoreLock(t, dir, syscall.LOCK_EX)
+
+	ctx, cancel := context.WithCancel(testDeadline(t))
+	defer cancel()
+
+	stderr := newNoteWriter()
+	done := make(chan error, 1)
+
+	go func() {
+		_, err := lockStoreDir(ctx, dir, true, stderr)
+		done <- err
+	}()
+
+	<-stderr.written
+	cancel()
+
+	if err := <-done; !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), dir) {
+		t.Errorf("lockStoreDir after cancel = %v, want %v naming %s", err, context.Canceled, dir)
+	}
+}
+
+func TestLockStoreDirMissing(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "absent")
+
+	if _, err := lockStoreDir(t.Context(), dir, false, nil); !errors.Is(err, os.ErrNotExist) ||
+		!strings.Contains(err.Error(), dir) {
+		t.Errorf("lockStoreDir of a missing directory = %v, want ErrNotExist naming %s", err, dir)
+	}
+}
+
+func TestSessionHoldsStoreLock(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		readOnly bool
+		// conflict is the probe the session refuses, and fine the probe it
+		// allows.
+		conflict, fine int
+	}{
+		{"writable", false, syscall.LOCK_SH, 0},
+		{"read-only", true, syscall.LOCK_EX, syscall.LOCK_SH},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+
+			cfg := DefaultConfig()
+			cfg.Store.Dir = dir
+
+			sess, err := StartSession(t.Context(), cfg, SessionOption{
+				ReadOnly: tc.readOnly, NoListen: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := probeStoreLock(t, dir, tc.conflict); !errors.Is(err, syscall.EWOULDBLOCK) {
+				t.Errorf("probe beside the session = %v, want EWOULDBLOCK", err)
+			}
+
+			if tc.fine != 0 {
+				if err := probeStoreLock(t, dir, tc.fine); err != nil {
+					t.Errorf("probe beside the session = %v, want the lock", err)
+				}
+			}
+
+			if err := sess.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := probeStoreLock(t, dir, syscall.LOCK_EX); err != nil {
+				t.Errorf("exclusive probe after Close = %v", err)
+			}
+
+			assertEmptyDir(t, dir)
+		})
+	}
+}
+
+func TestSessionsOfOneProcessShareReadOnlyStore(t *testing.T) {
+	dir := t.TempDir()
+
+	cfg := DefaultConfig()
+	cfg.Store.Dir = dir
+
+	// The read-only sessions of two copy sources, or of a pull beside a
+	// verify, may read one directory at once.
+	for range 2 {
+		sess, err := StartSession(
+			testDeadline(t),
+			cfg,
+			SessionOption{ReadOnly: true, NoListen: true},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { _ = sess.Close() })
+	}
+}
+
+func TestStoreReadOnlyMissingDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "absent")
+
+	cfg := DefaultConfig()
+	cfg.Store.Dir = dir
+
+	_, err := StartSession(t.Context(), cfg, SessionOption{ReadOnly: true, NoListen: true})
+	if err == nil || !strings.Contains(err.Error(), "open store directory") ||
+		strings.Contains(err.Error(), "lock") {
+		t.Errorf("read-only session of a missing directory = %v, want the error of the open", err)
+	}
+
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("read-only session created %s: %v", dir, err)
+	}
+}
+
+func TestPodmanPushCancelWhileStoreLocked(t *testing.T) {
+	isolateTempDir(t)
+	bin, out := fakePodman(t)
+	dir := t.TempDir()
+	holdStoreLock(t, dir, syscall.LOCK_SH)
+
+	cfg := DefaultConfig()
+	cfg.Store.Dir = dir
+	cfg.Podman.Bin = bin
+
+	ctx, cancel := context.WithCancel(testDeadline(t))
+	defer cancel()
+
+	stderr := newNoteWriter()
+
+	go func() {
+		<-stderr.written
+		cancel()
+	}()
+
+	code, err := PodmanPush(ctx, cfg, PodmanPushRun{
+		Image: "docker.io/example/app:v1", Stderr: stderr,
+	})
+	if !errors.Is(err, context.Canceled) || code != 0 {
+		t.Errorf("PodmanPush after cancel = %d, %v; want %v", code, err, context.Canceled)
+	}
+
+	if n := fakeCalls(t, out); n != 0 {
+		t.Errorf("podman ran %d times", n)
+	}
+}
+
+func TestPruneReleasesStoreLock(t *testing.T) {
+	stderr := newNoteWriter()
+
+	for _, tc := range []struct {
+		name   string
+		layout string
+		plant  func(t *testing.T, dir string)
+	}{
+		{"pruned", "flat", nil},
+		{"refused layout", "modified-oci", func(t *testing.T, dir string) {
+			if err := os.WriteFile(filepath.Join(dir, "refset.json"), []byte("{}"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.plant != nil {
+				tc.plant(t, dir)
+			}
+
+			_, err := Prune(t.Context(), StoreConfig{Dir: dir, Layout: tc.layout}, true, stderr)
+			if (err != nil) != (tc.plant != nil) {
+				t.Errorf("Prune = %v", err)
+			}
+
+			if err := probeStoreLock(t, dir, syscall.LOCK_EX); err != nil {
+				t.Errorf("exclusive probe after Prune = %v", err)
+			}
+		})
+	}
+
+	if got := stderr.String(); got != "" {
+		t.Errorf("stderr = %q, want no note", got)
+	}
+}
+
+// holdStoreLock takes the flock how on a descriptor of dir of its own,
+// which conflicts with lockStoreDir as the lock of another process does.
+// The cleanup closes the descriptor.
+func holdStoreLock(t *testing.T, dir string, how int) *os.File {
+	t.Helper()
+
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = f.Close() })
+
+	if err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+
+	return f
+}
+
+// probeStoreLock reports the error of taking the flock how on a new
+// descriptor of dir right now. The descriptor is closed before it returns.
+func probeStoreLock(t *testing.T, dir string, how int) error {
+	t.Helper()
+
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = f.Close() }()
+
+	return syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB)
+}

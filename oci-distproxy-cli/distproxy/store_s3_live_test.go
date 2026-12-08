@@ -178,12 +178,12 @@ func TestPruneS3(t *testing.T) {
 		),
 	}
 
-	res, err := Prune(t.Context(), cfg.Store, false)
+	res, err := Prune(t.Context(), cfg.Store, false, nil)
 	if err != nil || !reflect.DeepEqual(res, PruneResult{Plan: want, Outcome: PruneReported}) {
 		t.Fatalf("Prune = %+v, %v, want the plan %+v reported", res, err, want)
 	}
 
-	res, err = Prune(t.Context(), cfg.Store, true)
+	res, err = Prune(t.Context(), cfg.Store, true, nil)
 	if err != nil || !reflect.DeepEqual(res, PruneResult{Plan: want, Outcome: PruneRemoved}) {
 		t.Fatalf("Prune with yes = %+v, %v, want the plan %+v removed", res, err, want)
 	}
@@ -245,7 +245,7 @@ func TestServeS3OpenErrors(t *testing.T) {
 			cfg.Serve.Addr = "127.0.0.1:0"
 
 			serveErr := Serve(testDeadline(t), cfg, &bytes.Buffer{})
-			_, pruneErr := Prune(t.Context(), cfg.Store, false)
+			_, pruneErr := Prune(t.Context(), cfg.Store, false, nil)
 
 			for _, err := range []error{serveErr, pruneErr} {
 				if err == nil {

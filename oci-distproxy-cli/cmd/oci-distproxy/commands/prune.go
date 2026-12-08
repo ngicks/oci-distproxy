@@ -83,7 +83,7 @@ func runPrune(cmd *cobra.Command, _ []string, flagConfig string, flagYes bool) e
 		return err
 	}
 
-	res, err := distproxy.Prune(cmd.Context(), cfg.Store, flagYes)
+	res, err := distproxy.Prune(cmd.Context(), cfg.Store, flagYes, cmd.ErrOrStderr())
 
 	return cli.RenderPrune(cmd.OutOrStdout(), res, err)
 }

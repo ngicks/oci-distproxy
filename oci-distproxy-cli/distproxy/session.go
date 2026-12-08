@@ -43,13 +43,19 @@ type SessionOption struct {
 	// extension, and the server takes no writes there. A session for such a
 	// copy therefore leaves it unset.
 	Signatures bool
-	// Stderr receives the warnings about the store and the registry's
-	// warnings and errors. Nil discards them.
+	// Stderr receives the warnings about the store, the note about a wait for
+	// the lock of a store directory, and the registry's warnings and errors.
+	// Nil discards them.
 	Stderr io.Writer
 	// flags names the store flags in error messages. A side of a copy sets
 	// it, because the flags of the source and the destination carry a
 	// prefix.
 	flags storeFlags
+	// detached keeps the session serving after ctx ended, until Close. ctx
+	// then bounds the open of the store only, which includes the wait for
+	// the lock of a store directory. A wrapper whose child may still use the
+	// store while it handles an interrupt sets it.
+	detached bool
 }
 
 // StartSession opens the store of cfg and serves it on a random port of
@@ -72,7 +78,7 @@ func StartSession(ctx context.Context, cfg Config, opt SessionOption) (*Session,
 
 	s, err := startSession(
 		ctx, cfg, opt.ReadOnly || cfg.Serve.ReadOnly, !opt.NoListen, opt.Signatures, "127.0.0.1:0",
-		opt.flags, stderr,
+		opt.flags, stderr, opt.detached,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("start session: %w", err)
@@ -118,7 +124,8 @@ const (
 // serves the signatures extension when signatures is set.
 // It writes the warnings about the store to stderr. Its errors name the
 // store and carry no prefix of the caller. They name the store flags with
-// the prefix flags.
+// the prefix flags. With detached it serves after ctx ended, until Close.
+// ctx then bounds the open of the store only.
 //
 // server.Start does not expose its handler, and a second server.New on the
 // same driver would keep a second copy of the registry's in-memory state.
@@ -131,8 +138,9 @@ func startSession(
 	addr string,
 	flags storeFlags,
 	stderr io.Writer,
+	detached bool,
 ) (_ *Session, err error) {
-	store, err := openStore(ctx, cfg.Store, readOnly, flags)
+	store, err := openStore(ctx, cfg.Store, readOnly, flags, stderr)
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +152,10 @@ func startSession(
 			}
 		}
 	}()
+
+	if detached {
+		ctx = context.WithoutCancel(ctx)
+	}
 
 	// Errors of clients arrive at debug level, so warn level shows faults of
 	// the server without a line per missing image. The export driver warns

@@ -165,9 +165,11 @@ func runPodman(
 	// The session serves until podman exited, also after ctx ended, because
 	// podman may still pull while it handles the interrupt.
 	sess, err := StartSession(
-		context.WithoutCancel(ctx),
+		ctx,
 		cfg,
-		SessionOption{ReadOnly: plan.readOnly, Signatures: policy != nil, Stderr: run.Stderr},
+		SessionOption{
+			ReadOnly: plan.readOnly, Signatures: policy != nil, Stderr: run.Stderr, detached: true,
+		},
 	)
 	if err != nil {
 		return 0, fmt.Errorf("podman: %w", err)

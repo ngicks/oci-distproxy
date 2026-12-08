@@ -76,9 +76,11 @@ func (s *copySide) start(ctx context.Context, cfg Config, stderr io.Writer) erro
 	// The session serves until the child that copies exited, also after ctx
 	// ended, because the child may still copy while it handles the interrupt.
 	sess, err := StartSession(
-		context.WithoutCancel(ctx),
+		ctx,
 		sideCfg,
-		SessionOption{ReadOnly: s.readOnly, Stderr: stderr, flags: s.storeFlags()},
+		SessionOption{
+			ReadOnly: s.readOnly, Stderr: stderr, flags: s.storeFlags(), detached: true,
+		},
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", s.name, err)

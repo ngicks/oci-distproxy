@@ -68,7 +68,7 @@ func TestPruneSweepsEmptyUploads(t *testing.T) {
 			cfg := StoreConfig{Dir: dir, Layout: layout}
 			before := listTree(t, dir)
 
-			res, err := Prune(t.Context(), cfg, false)
+			res, err := Prune(t.Context(), cfg, false, nil)
 			if err != nil || !reflect.DeepEqual(res, PruneResult{}) {
 				t.Fatalf("Prune = %+v, %v, want an empty plan reported", res, err)
 			}
@@ -77,7 +77,7 @@ func TestPruneSweepsEmptyUploads(t *testing.T) {
 				t.Error("Prune without yes changed the store")
 			}
 
-			res, err = Prune(t.Context(), cfg, true)
+			res, err = Prune(t.Context(), cfg, true, nil)
 			if err != nil || !reflect.DeepEqual(res.Plan, prune.Plan{}) {
 				t.Fatalf("Prune with yes = %+v, %v, want an empty plan", res, err)
 			}

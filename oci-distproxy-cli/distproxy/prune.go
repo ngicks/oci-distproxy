@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/prune"
@@ -44,8 +45,16 @@ type PruneResult struct {
 // The result carries the plan whenever Prune got as far as making one. On
 // an error the outcome is PruneIncomplete when files may have been removed,
 // and PruneReported when nothing was changed.
-func Prune(ctx context.Context, cfg StoreConfig, yes bool) (res PruneResult, err error) {
-	s, err := openPruneStore(ctx, cfg)
+//
+// Prune holds the exclusive lock of a store directory while it runs. The
+// note about a wait for the lock goes to stderr, and nil discards it.
+func Prune(
+	ctx context.Context,
+	cfg StoreConfig,
+	yes bool,
+	stderr io.Writer,
+) (res PruneResult, err error) {
+	s, err := openPruneStore(ctx, cfg, stderr)
 	if err != nil {
 		return PruneResult{}, fmt.Errorf("prune: %w", err)
 	}
@@ -82,7 +91,11 @@ var errPruneNeedsDir = errors.New(
 // openPruneStore opens the raw inner driver of the store directory or the
 // s3 store cfg locates. The store is neither created nor wrapped read-only,
 // because prune lists a store that must exist and removes files from it.
-func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
+func openPruneStore(
+	ctx context.Context,
+	cfg StoreConfig,
+	stderr io.Writer,
+) (_ openedStore, err error) {
 	for _, o := range []struct {
 		flag string
 		set  bool
@@ -117,7 +130,7 @@ func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
 
 	var s openedStore
 	if cfg.Dir != "" {
-		s, err = openDirStore(cfg.Dir, false, false)
+		s, err = openDirStore(ctx, cfg.Dir, false, false, stderr)
 	} else {
 		s, err = openS3Store(ctx, cfg.S3)
 	}
@@ -127,6 +140,13 @@ func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
 	}
 
 	s.layout = layout
+
+	// A refused store releases its lock at once.
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, s.close())
+		}
+	}()
 
 	detected, ok, err := exportlayout.Detect(ctx, s.inner)
 

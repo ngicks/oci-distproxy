@@ -157,8 +157,8 @@ func runGpg(
 	// store open until runGpg returns, also after ctx ended, so that the
 	// image in work finishes its report.
 	sess, err := StartSession(
-		context.WithoutCancel(ctx), cfg,
-		SessionOption{ReadOnly: readOnly, NoListen: true, Stderr: stderr},
+		ctx, cfg,
+		SessionOption{ReadOnly: readOnly, NoListen: true, Stderr: stderr, detached: true},
 	)
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", command, err)

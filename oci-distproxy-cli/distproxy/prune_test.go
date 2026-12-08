@@ -52,7 +52,7 @@ func TestPrune(t *testing.T) {
 			cfg := StoreConfig{Dir: dir, Layout: layout}
 			before := listTree(t, dir)
 
-			res, err := Prune(t.Context(), cfg, false)
+			res, err := Prune(t.Context(), cfg, false, nil)
 			if err != nil {
 				t.Fatalf("Prune: %v", err)
 			}
@@ -65,7 +65,7 @@ func TestPrune(t *testing.T) {
 				t.Error("Prune without yes changed the store")
 			}
 
-			res, err = Prune(t.Context(), cfg, true)
+			res, err = Prune(t.Context(), cfg, true, nil)
 			if err != nil {
 				t.Fatalf("Prune with yes: %v", err)
 			}
@@ -80,7 +80,7 @@ func TestPrune(t *testing.T) {
 				}
 			}
 
-			res, err = Prune(t.Context(), cfg, true)
+			res, err = Prune(t.Context(), cfg, true, nil)
 			if err != nil || !reflect.DeepEqual(res.Plan, prune.Plan{}) {
 				t.Errorf("second Prune = %+v, %v, want an empty plan", res, err)
 			}
@@ -98,7 +98,7 @@ func TestPruneInterruptedFirstPush(t *testing.T) {
 
 			cfg := StoreConfig{Dir: dir, Layout: layout}
 
-			res, err := Prune(t.Context(), cfg, true)
+			res, err := Prune(t.Context(), cfg, true, nil)
 			if err != nil {
 				t.Fatalf("Prune: %v", err)
 			}
@@ -177,7 +177,7 @@ func TestPruneRefuses(t *testing.T) {
 				before = listTree(t, tc.cfg.Dir)
 			}
 
-			_, err := Prune(t.Context(), tc.cfg, true)
+			_, err := Prune(t.Context(), tc.cfg, true, nil)
 			if err == nil {
 				t.Fatal("Prune = nil, want an error")
 			}
@@ -209,7 +209,7 @@ func TestPruneRefusalOfPlan(t *testing.T) {
 
 	before := listTree(t, dir)
 
-	_, err := Prune(t.Context(), StoreConfig{Dir: dir, Layout: "modified-oci"}, true)
+	_, err := Prune(t.Context(), StoreConfig{Dir: dir, Layout: "modified-oci"}, true, nil)
 	if err == nil || !strings.Contains(err.Error(), dir) ||
 		!strings.Contains(err.Error(), "nothing changed") ||
 		!strings.Contains(err.Error(), "_future") {

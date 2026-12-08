@@ -16,8 +16,15 @@ import (
 // stderr once the server listens. The registry's warnings and errors, and the
 // warning of the export driver about a blob it stores twice, go to stderr as
 // slog text lines. The end of ctx is a clean stop and returns nil.
+//
+// Serve holds the lock of a store directory while it serves: a shared lock
+// when read-only and an exclusive lock otherwise. It waits for a lock that
+// another process holds and writes one note to stderr. The end of ctx
+// during that wait returns the error of ctx.
 func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
-	s, err := startSession(ctx, cfg, cfg.Serve.ReadOnly, true, false, cfg.Serve.Addr, "", stderr)
+	s, err := startSession(
+		ctx, cfg, cfg.Serve.ReadOnly, true, false, cfg.Serve.Addr, "", stderr, false,
+	)
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -59,11 +60,16 @@ type openedStore struct {
 // changed on disk, and neither a directory store nor a stage directory is
 // then created. Error messages name the store flags with the prefix flags.
 // The caller calls close of the result when done.
+//
+// A store directory stays locked until close, shared with readOnly and
+// exclusive without it. The note about a wait for the lock goes to stderr,
+// and the end of ctx ends the wait. See lockStoreDir.
 func openStore(
 	ctx context.Context,
 	cfg StoreConfig,
 	readOnly bool,
 	flags storeFlags,
+	stderr io.Writer,
 ) (openedStore, error) {
 	layout, err := cfg.validate(flags)
 	if err != nil {
@@ -74,7 +80,7 @@ func openStore(
 
 	switch {
 	case cfg.Dir != "":
-		s, err = openDirStore(cfg.Dir, !readOnly, readOnly)
+		s, err = openDirStore(ctx, cfg.Dir, !readOnly, readOnly, stderr)
 	case cfg.Tar != "":
 		s, err = openTarStore(cfg.Tar, layout, flags)
 	case cfg.Url != "":
@@ -220,7 +226,16 @@ func (c StoreConfig) validateUrlWrite(flags storeFlags) error {
 // openDirStore opens the store directory dir. With create it creates a
 // missing directory, and without it a missing directory is an error. With
 // readOnly every write through the store fails.
-func openDirStore(dir string, create, readOnly bool) (openedStore, error) {
+//
+// The store holds the lock of lockStoreDir on dir until close: a shared lock
+// with readOnly and an exclusive lock without it. ctx and stderr serve the
+// wait for the lock.
+func openDirStore(
+	ctx context.Context,
+	dir string,
+	create, readOnly bool,
+	stderr io.Writer,
+) (openedStore, error) {
 	location := fmt.Sprintf("store directory %q", dir)
 
 	if create {
@@ -234,6 +249,13 @@ func openDirStore(dir string, create, readOnly bool) (openedStore, error) {
 		return openedStore{}, fmt.Errorf("open %s: %w", location, err)
 	}
 
+	// The lock comes after the open, so a missing directory of a read-only
+	// store fails with the error of the open.
+	release, err := lockStoreDir(ctx, dir, !readOnly, stderr)
+	if err != nil {
+		return openedStore{}, err
+	}
+
 	fsys := vroot.Widen(osFsys)
 	if readOnly {
 		// The registry rejects writes over HTTP by itself. The wrapper also
@@ -245,6 +267,6 @@ func openDirStore(dir string, create, readOnly bool) (openedStore, error) {
 	return openedStore{
 		inner:    vrootdriver.New(fsys),
 		location: location,
-		close:    func() error { return nil },
+		close:    release,
 	}, nil
 }

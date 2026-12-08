@@ -126,8 +126,8 @@ func orasRunCommand(
 	// The session serves until oras exited, also after ctx ended, because
 	// oras may still write while it handles the interrupt.
 	sess, err := StartSession(
-		context.WithoutCancel(ctx), cfg,
-		SessionOption{ReadOnly: !r.command.write, Stderr: run.Stderr},
+		ctx, cfg,
+		SessionOption{ReadOnly: !r.command.write, Stderr: run.Stderr, detached: true},
 	)
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", name, err)
