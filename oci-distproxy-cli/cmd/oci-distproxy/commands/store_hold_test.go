@@ -114,11 +114,17 @@ func TestInterruptEndsLockWait(t *testing.T) {
 			cli.PodmanWrapperFailure,
 		},
 		{
-			// serve is no wrapper, and any failure of it exits with 1.
+			// serve and prune are no wrappers, and any failure of them exits
+			// with 1.
 			"serve",
 			func(dir string) []string {
 				return []string{"serve", "--dir", dir, "--addr", "127.0.0.1:0"}
 			},
+			1,
+		},
+		{
+			"prune",
+			func(dir string) []string { return []string{"prune", "--dir", dir, "--layout", "flat"} },
 			1,
 		},
 	} {
