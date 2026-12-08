@@ -156,6 +156,7 @@ Many readers run together. A writer runs alone.
 - `serve`, `prune`, `gpg sign`, `gpg verify` and every wrapper of podman, skopeo and oras take the lock.
 - The lock is `flock(2)` on the directory itself. No lock file enters the store.
 - A process that finds the lock taken prints one note that names the directory on standard error and waits. An interrupt ends the wait. A wrapper and `store hold` then exit with 125. `serve` and `prune` then exit with 1.
+- `skopeo copy` and `oras cp` lock their two store directories in the order of their paths. Two copies in opposite directions therefore both finish. A copy takes the lock of a destination directory that it creates last and without a wait. The copy starts over in order when another process holds that lock.
 - A copy waits for its own lock until an interrupt when its source and its destination are two paths to one directory that the wrapper cannot recognise as one. The wrapper recognises a symlink and does not recognise a bind mount.
 - Tar, URL and S3 stores take no lock.
 - The lock works on Linux and macOS. flock on a directory over NFS depends on the server.
