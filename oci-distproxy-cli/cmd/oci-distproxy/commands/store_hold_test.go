@@ -93,6 +93,8 @@ func TestStoreHoldReadersShare(t *testing.T) {
 // so the exit code is the one of the program.
 func TestInterruptEndsLockWait(t *testing.T) {
 	podman, _ := recordingPodman(t, 0)
+	child, _ := recordingPodman(t, 0)
+	image := "registry.corp:5000/team/app:v1"
 
 	for _, tc := range []struct {
 		name string
@@ -113,6 +115,42 @@ func TestInterruptEndsLockWait(t *testing.T) {
 				}
 			},
 			cli.PodmanWrapperFailure,
+		},
+		{
+			"gpg verify",
+			func(dir string) []string {
+				return []string{
+					"gpg", "verify", "--skopeo-bin", child, "--fingerprint", gpgCommandKey,
+					"--dir", dir, image,
+				}
+			},
+			cli.SkopeoWrapperFailure,
+		},
+		{
+			"oras discover",
+			func(dir string) []string {
+				return []string{"oras", "discover", "--oras-bin", child, "--dir", dir, image}
+			},
+			cli.SkopeoWrapperFailure,
+		},
+		{
+			"skopeo copy",
+			func(dir string) []string {
+				return []string{
+					"skopeo", "copy", "--skopeo-bin", child, "--src-dir", dir, "--dest-remote", image,
+				}
+			},
+			cli.SkopeoWrapperFailure,
+		},
+		{
+			"oras cp",
+			func(dir string) []string {
+				return []string{
+					"oras", "cp", "--oras-bin", child, "--src-dir", dir, "--dest-dir", t.TempDir(),
+					image,
+				}
+			},
+			cli.SkopeoWrapperFailure,
 		},
 		{
 			// serve and prune are no wrappers, and any failure of them exits

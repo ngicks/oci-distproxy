@@ -99,23 +99,42 @@ func TestPodmanPushCommandStagedStore(t *testing.T) {
 	}
 }
 
-func TestPodmanPushCommandWithoutPodmanCreatesNoStagedStore(t *testing.T) {
+func TestPodmanPushCommandRefusedCreatesNoStagedStore(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("XDG_CACHE_HOME names the user cache directory on Linux only")
 	}
 
-	cache := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cache)
-	t.Setenv("PATH", t.TempDir())
+	for _, tc := range []struct {
+		name string
+		// setup returns the flags that name podman.
+		setup func(t *testing.T) []string
+	}{
+		{"podman not found", func(t *testing.T) []string {
+			t.Setenv("PATH", t.TempDir())
+			return nil
+		}},
+		{"remote podman", func(t *testing.T) []string {
+			bin, _ := recordingPodman(t, 0)
+			t.Setenv("RECORDING_PODMAN_INFO", "true")
 
-	err := executePodman(t, "podman", "push", "docker.io/example/app:v1")
+			return []string{"--podman-bin", bin}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cache := t.TempDir()
+			t.Setenv("XDG_CACHE_HOME", cache)
 
-	e, ok := errors.AsType[*cli.ExitCodeError](err)
-	if !ok || e.Code != cli.PodmanWrapperFailure {
-		t.Errorf("podman push without podman = %v, want a failure of the wrapper", err)
-	}
+			args := append([]string{"podman", "push"}, tc.setup(t)...)
+			err := executePodman(t, append(args, "docker.io/example/app:v1")...)
 
-	if entries, err := os.ReadDir(cache); err != nil || len(entries) != 0 {
-		t.Errorf("user cache directory holds %v, %v; want nothing", entries, err)
+			e, ok := errors.AsType[*cli.ExitCodeError](err)
+			if !ok || e.Code != cli.PodmanWrapperFailure {
+				t.Errorf("refused podman push = %v, want a failure of the wrapper", err)
+			}
+
+			if entries, err := os.ReadDir(cache); err != nil || len(entries) != 0 {
+				t.Errorf("user cache directory holds %v, %v; want nothing", entries, err)
+			}
+		})
 	}
 }
