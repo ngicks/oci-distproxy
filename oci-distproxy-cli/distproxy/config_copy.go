@@ -1,7 +1,7 @@
 package distproxy
 
-// CopyConfig names the two sides of skopeo copy. Each side is a store or a
-// real remote registry.
+// CopyConfig names the two sides of skopeo copy and oras cp. Each side is a
+// store or a real remote registry.
 type CopyConfig struct {
 	// Src locates the source store.
 	Src StoreConfig `json:"src" yaml:"src" envPrefix:"SRC_"`

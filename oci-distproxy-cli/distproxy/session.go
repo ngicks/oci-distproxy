@@ -46,8 +46,9 @@ type SessionOption struct {
 	// Stderr receives the warnings about the store and the registry's
 	// warnings and errors. Nil discards them.
 	Stderr io.Writer
-	// flags names the store flags in error messages. skopeo copy sets it,
-	// because the flags of its sides carry a prefix.
+	// flags names the store flags in error messages. A side of a copy sets
+	// it, because the flags of the source and the destination carry a
+	// prefix.
 	flags storeFlags
 }
 

@@ -84,6 +84,9 @@ func TestLoadConfigLayers(t *testing.T) {
 		Skopeo: SkopeoConfig{
 			Bin: "skopeo",
 		},
+		Oras: OrasConfig{
+			Bin: "oras",
+		},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("cfg = %+v, want %+v", cfg, want)
@@ -156,7 +159,8 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 			"  dest:\n    s3:\n      key: 1\n  remote: 1\n"+
 			"skopeo:\n  bin: /opt/skopeo\n  flavour: 1\n"+
 			"gpg:\n  keyring: 1\n  sign:\n    key: ABC\n    agent: 1\n"+
-			"  verify:\n    keys: 1\n",
+			"  verify:\n    keys: 1\n"+
+			"oras:\n  bin: /opt/oras\n  cache: 1\n",
 	)
 
 	cfg, warnings, err := LoadConfig(LoadConfigOption{Path: path, LookupEnv: lookupIn(nil)})
@@ -170,6 +174,10 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 			cfg.Store.Dir,
 			cfg.Podman.Bin,
 		)
+	}
+
+	if cfg.Oras.Bin != "/opt/oras" {
+		t.Errorf("oras bin = %q, want /opt/oras", cfg.Oras.Bin)
 	}
 
 	if cfg.Copy.Src.Dir != "/src" || cfg.Skopeo.Bin != "/opt/skopeo" {
@@ -195,6 +203,7 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 		"gpg":          cfg.Gpg.Unknown,
 		"gpg.sign":     cfg.Gpg.Sign.Unknown,
 		"gpg.verify":   cfg.Gpg.Verify.Unknown,
+		"oras":         cfg.Oras.Unknown,
 	} {
 		if unknown != nil {
 			t.Errorf("resolved config carries unknown keys in %q: %v", name, unknown)
@@ -216,7 +225,7 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 	want := []string{
 		"nope", "store.extra", "serve.bogus", "serve.dir", "podman.colour",
 		"copy.remote", "copy.src.odd", "copy.src.s3.zone", "copy.dest.s3.key", "skopeo.flavour",
-		"gpg.keyring", "gpg.sign.agent", "gpg.verify.keys",
+		"gpg.keyring", "gpg.sign.agent", "gpg.verify.keys", "oras.cache",
 	}
 	if !reflect.DeepEqual(keys, want) {
 		t.Errorf("warned keys = %v, want %v", keys, want)
@@ -311,6 +320,7 @@ skopeo:
 			"OCI_DISTPROXY_COPY_DEST_REMOTE":        "true",
 			"OCI_DISTPROXY_COPY_SRC_REMOTE":         "false",
 			"OCI_DISTPROXY_SKOPEO_BIN":              "/env/skopeo",
+			"OCI_DISTPROXY_ORAS_BIN":                "/env/oras",
 			"OCI_DISTPROXY_COPY_DEST_S3_PATH_STYLE": "true",
 		}),
 		Flags: ConfigPartial{
@@ -342,6 +352,10 @@ skopeo:
 
 	if cfg.Skopeo.Bin != "/env/skopeo" {
 		t.Errorf("skopeo bin = %q, want /env/skopeo", cfg.Skopeo.Bin)
+	}
+
+	if cfg.Oras.Bin != "/env/oras" {
+		t.Errorf("oras bin = %q, want /env/oras", cfg.Oras.Bin)
 	}
 
 	// The copy sides are sections of their own: the top-level store keeps

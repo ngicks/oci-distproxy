@@ -4,7 +4,7 @@
 //	merge_nested: "recursive"
 //	option_file: null
 //	package_option_file: null
-// generated: 2026-12-06T17:15:47Z
+// generated: 2026-12-07T15:07:54Z
 
 package distproxy
 
@@ -24,6 +24,7 @@ type ConfigPartial struct {
 	Copy    und.Und[CopyConfigPartial]   `json:"copy,omitzero" yaml:"copy,omitempty" envPrefix:"COPY_"`
 	Skopeo  und.Und[SkopeoConfigPartial] `json:"skopeo,omitzero" yaml:"skopeo,omitempty" envPrefix:"SKOPEO_"`
 	Gpg     und.Und[GpgConfigPartial]    `json:"gpg,omitzero" yaml:"gpg,omitempty" envPrefix:"GPG_"`
+	Oras    und.Und[OrasConfigPartial]   `json:"oras,omitzero" yaml:"oras,omitempty" envPrefix:"ORAS_"`
 	Unknown map[string]any               `json:",embed" yaml:"-"`
 }
 
@@ -38,6 +39,7 @@ func (p *ConfigPartial) FromValue(v Config) {
 	p.Copy = kamaPartialFromTarget_c8837973f5_0b3b19a08f(v.Copy)
 	p.Skopeo = kamaPartialFromTarget_1ad561f3a0_e5d457b122(v.Skopeo)
 	p.Gpg = kamaPartialFromTarget_1552033c08_ddecfcf42d(v.Gpg)
+	p.Oras = kamaPartialFromTarget_1f6de0b9bc_35ba1f69e3(v.Oras)
 	p.Unknown = v.Unknown
 }
 
@@ -53,6 +55,7 @@ func (p ConfigPartial) ToValue() Config {
 	v.Copy = p.Copy.Value().ToValue()
 	v.Skopeo = p.Skopeo.Value().ToValue()
 	v.Gpg = p.Gpg.Value().ToValue()
+	v.Oras = p.Oras.Value().ToValue()
 	v.Unknown = p.Unknown
 	return v
 }
@@ -68,6 +71,7 @@ func (p ConfigPartial) Merge(r ConfigPartial) ConfigPartial {
 	p.Copy = kamaPartialMergeRecursive_9b7255fbb5_0b3b19a08f(p.Copy, r.Copy)
 	p.Skopeo = kamaPartialMergeRecursive_b3513b4d28_e5d457b122(p.Skopeo, r.Skopeo)
 	p.Gpg = kamaPartialMergeRecursive_d804b416ef_ddecfcf42d(p.Gpg, r.Gpg)
+	p.Oras = kamaPartialMergeRecursive_b1812d8a5f_35ba1f69e3(p.Oras, r.Oras)
 	if r.Unknown != nil {
 		p.Unknown = r.Unknown
 	}

@@ -107,6 +107,7 @@ func TestConfigShowsCopySides(t *testing.T) {
 	t.Setenv("OCI_DISTPROXY_COPY_SRC_DIR", "/stores/durable")
 	t.Setenv("OCI_DISTPROXY_COPY_DEST_URL", "https://user:secret-pass@files.example/export/")
 	t.Setenv("OCI_DISTPROXY_SKOPEO_BIN", "/opt/skopeo")
+	t.Setenv("OCI_DISTPROXY_ORAS_BIN", "/opt/oras")
 
 	cmd := rootCmd()
 
@@ -122,6 +123,7 @@ func TestConfigShowsCopySides(t *testing.T) {
 		`"dir": "/stores/durable"`,
 		`"url": "https://user:xxxxx@files.example/export/"`,
 		`"bin": "/opt/skopeo"`,
+		`"bin": "/opt/oras"`,
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("config =\n%s\nwant it to contain %s", stdout.String(), want)
@@ -146,7 +148,7 @@ func TestConfigHelpListsCopySides(t *testing.T) {
 
 	for _, want := range []string{
 		"(copy.src.dir)", "(copy.dest.s3.bucket)", "(copy.src_remote)", "(skopeo.bin)",
-		"(gpg.sign.key)", "(gpg.verify.fingerprints)",
+		"(gpg.sign.key)", "(gpg.verify.fingerprints)", "(oras.bin)",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("config --help does not list %s:\n%s", want, stdout.String())

@@ -47,12 +47,14 @@ type Config struct {
 	Serve ServeConfig `json:"serve" yaml:"serve" envPrefix:"SERVE_"`
 	// Podman configures the podman wrapper.
 	Podman PodmanConfig `json:"podman" yaml:"podman" envPrefix:"PODMAN_"`
-	// Copy names the two sides of skopeo copy.
+	// Copy names the two sides of skopeo copy and oras cp.
 	Copy CopyConfig `json:"copy" yaml:"copy" envPrefix:"COPY_"`
 	// Skopeo configures the skopeo wrapper.
 	Skopeo SkopeoConfig `json:"skopeo" yaml:"skopeo" envPrefix:"SKOPEO_"`
 	// Gpg configures gpg sign and gpg verify.
 	Gpg GpgConfig `json:"gpg" yaml:"gpg" envPrefix:"GPG_"`
+	// Oras configures the oras wrapper.
+	Oras OrasConfig `json:"oras" yaml:"oras" envPrefix:"ORAS_"`
 	// Unknown captures the keys of a config file that name no field.
 	Unknown map[string]any `json:",embed" yaml:"-"`
 }
@@ -133,6 +135,9 @@ func DefaultConfig() Config {
 		Skopeo: SkopeoConfig{
 			Bin: "skopeo",
 		},
+		Oras: OrasConfig{
+			Bin: "oras",
+		},
 	}
 }
 
@@ -190,6 +195,7 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 	cfg.Copy.Dest.Unknown, cfg.Copy.Dest.S3.Unknown = nil, nil
 	cfg.Skopeo.Unknown = nil
 	cfg.Gpg.Unknown, cfg.Gpg.Sign.Unknown, cfg.Gpg.Verify.Unknown = nil, nil, nil
+	cfg.Oras.Unknown = nil
 
 	return cfg, warnings, nil
 }
@@ -238,6 +244,7 @@ func unknownKeys(path string, p ConfigPartial) []error {
 	paths = append(
 		paths,
 		unknownkey.Paths(p.Gpg.Value().Verify.Value().Unknown, "gpg", "verify")...)
+	paths = append(paths, unknownkey.Paths(p.Oras.Value().Unknown, "oras")...)
 
 	warnings := make([]error, 0, len(paths))
 	for _, k := range paths {

@@ -21,6 +21,7 @@ Available today:
 - `oci-distproxy skopeo copy` copies images and their referrers from or to a store with skopeo.
 - `oci-distproxy gpg sign` signs images of a store with a GnuPG key, and `oci-distproxy gpg verify` checks their signatures.
 - `oci-distproxy podman pull --verify` makes podman check those signatures during a pull.
+- `oci-distproxy oras` runs oras against a store by real refs. `oci-distproxy oras cp` copies images with their referrers from a store or a remote registry.
 - The OCI distribution-spec conformance suite v1.1.1 passes all four categories on every store kind and layout pair.
 
 ## Quick start
@@ -380,7 +381,7 @@ oci-distproxy podman pull --verify --key-file ./trusted.gpg --dir ./store docker
 - `--verify` works with `--all` and with `--all-tags`. Each pulled tag needs its own signature.
 - `podman.verify: true` in the config file turns `--verify` on for every `oci-distproxy podman pull`. `OCI_DISTPROXY_PODMAN_VERIFY=true` does the same. `--verify=false` turns it off for one pull.
 - The pass-through form `oci-distproxy podman -- pull …` ignores `podman.verify` and checks no signature. The wrapper prints a warning line to standard error for it.
-- The server of a `--verify` run announces the registry signatures extension. podman reads the signatures through it. `serve`, `skopeo copy`, `podman push` and `oci-distproxy podman -- …` never announce it.
+- The server of a `--verify` run announces the registry signatures extension. podman reads the signatures through it. `serve`, `skopeo copy`, `podman push`, `oci-distproxy podman -- …` and every `oci-distproxy oras` command never announce it.
 
 `oci-distproxy podman push` pushes one local image into the store and takes the podman push options after `--`.
 
@@ -499,7 +500,7 @@ oci-distproxy --config ./copy.yaml skopeo copy docker.io/library/busybox:1.37.0
 
 Limits:
 
-- The wrapper copies no referrer from a remote source. The wrapper prints one warning about it.
+- The wrapper copies no referrer from a remote source. The wrapper prints one warning about it. `oci-distproxy oras cp` copies them. See [Oras](#oras).
 - A remote destination without the referrers API receives the referrer manifests. That destination does not list them. skopeo does not maintain the referrers tag that such a registry needs.
 - An option that converts a manifest fails on a referrer. `--format` and the compression options convert a manifest. The error of skopeo passes through.
 - Every ref needs a registry host.
@@ -649,6 +650,113 @@ Limits:
 - podman trusts every key of the key file. `gpg verify` can pin fingerprints.
 - podman stores the image only when a signature passes. `gpg verify` checks the store and pulls nothing.
 
+## Oras
+
+`oci-distproxy oras` runs the oras CLI against stores.
+You name each image by its real ref.
+The wrapper serves each store on a random port of `127.0.0.1`. The server stops when oras exits.
+oras receives the ref with the address of the server in place of the registry host.
+oras prints that address in its output. `Pushed [registry] 127.0.0.1:41437/registry.corp_5000/team/notes:v1` is an example.
+The wrapper leaves the output of oras unchanged.
+
+The wrapper is tested with oras 1.3.5. `--oras-bin` names the oras executable. The default is `oras` from `PATH`.
+
+Options of oras go after `--`. They go to oras unchanged.
+The wrapper does not check an option that points oras away from the store, such as `--oci-layout` or `--resolve`.
+
+### Commands on one store
+
+Eight commands work on one store:
+
+| Command | Store |
+| --- | --- |
+| `oci-distproxy oras discover` | read-only |
+| `oci-distproxy oras resolve` | read-only |
+| `oci-distproxy oras pull` | read-only |
+| `oci-distproxy oras manifest fetch` | read-only |
+| `oci-distproxy oras attach` | writable |
+| `oci-distproxy oras push` | writable |
+| `oci-distproxy oras tag` | writable |
+| `oci-distproxy oras manifest push` | writable |
+
+```sh
+echo notes > notes.txt
+echo '{"spdxVersion":"SPDX-2.3"}' > sbom.json
+oci-distproxy oras push --dir ./store registry.corp:5000/team/notes:v1,v2 notes.txt
+oci-distproxy oras attach --dir ./store registry.corp:5000/team/notes:v1 sbom.json -- --artifact-type application/spdx+json
+oci-distproxy oras discover --dir ./store registry.corp:5000/team/notes:v1
+oci-distproxy oras tag --dir ./store registry.corp:5000/team/notes:v1 v3
+oci-distproxy oras resolve --dir ./store registry.corp:5000/team/notes:v3
+oci-distproxy oras manifest fetch --dir ./store registry.corp:5000/team/notes:v1 -- --output manifest.json
+oci-distproxy oras manifest push --dir ./store registry.corp:5000/team/notes:v4 manifest.json
+oci-distproxy oras pull --dir ./store registry.corp:5000/team/notes:v4 -- --output ./out
+```
+
+- Each command takes the store flags before the ref. `--dir`, `--layout` and `--s3-bucket` are store flags. Each command reads the top-level `store` section.
+- The arguments before `--` are the ref and the operands of the command. The operands are the files of `attach`, `push` and `manifest push` and the new tags of `tag`.
+- The ref needs its full name with a registry host. A registry host with a port uses its alias in the store. The podman wrapper uses the same alias.
+- `push` and `manifest push` take more tags after the first tag. A comma separates the tags.
+- `--config` before the ref is the global flag of oci-distproxy. The `--config` of `oras pull`, `oras attach` and `oras push` goes after `--`.
+- oras runs in the current directory. The operands pass unchanged. An operand may start with `-`. `oci-distproxy oras push --dir ./store registry.corp:5000/team/notes:v5 -notes.txt` pushes `-notes.txt`.
+- oras refuses an absolute file path on `push` and `attach`. `--disable-path-validation` after `--` lifts that check.
+- The wrapper adds `--plain-http`. `discover`, `attach` and `manifest push` also get `--distribution-spec v1.1-referrers-api`. oras then uses the referrers API of the store.
+- The wrapper puts its options after the options after `--`. oras takes the last value of a repeated option. The options of the wrapper win over a contrary option such as `--plain-http=false`.
+- The wrapper serves the store read-only for `discover`, `resolve`, `pull` and `manifest fetch`.
+- A store that takes no writes refuses `attach`, `push`, `tag` and `manifest push` before oras starts. A tar store takes no writes. A url store without `--url-write` takes no writes. `serve.read_only` makes the store take no writes.
+
+```
+error: oras tag: tar store "./export.tar" is read-only: oras tag needs a store that takes writes
+```
+
+### Copy with referrers
+
+`oci-distproxy oras cp` copies images and their referrers from or to a store.
+The command takes the side flags of `oci-distproxy skopeo copy`. `--src-*`, `--dest-*`, `--src-remote` and `--dest-remote` describe the sides.
+Refs come as arguments and from `--refs-file`, as in `oci-distproxy skopeo copy`.
+The command reads the `copy` section.
+
+```sh
+oci-distproxy oras cp --src-dir ./store --dest-dir ./export --dest-layout flat registry.corp:5000/team/notes:v1
+```
+
+- Each ref needs its full name with a registry host and a tag or a digest. The wrapper refuses a ref without a tag and a digest.
+- The ref names the image on both sides. The wrapper adds `library/` as podman does. `docker.io/busybox:1.37.0` names `docker.io/library/busybox:1.37.0` on a remote side too.
+- A ref with a tag and a digest reads the source by digest and writes the destination under the tag.
+- Each image runs `oras cp -r`. oras copies the referrers of the image, of its platform manifests and of its referrers.
+- Signatures of `oci-distproxy gpg sign` are referrers. They travel with the image. `oci-distproxy gpg verify` passes on the destination.
+- The wrapper adds `-r`. The wrapper adds `--from-plain-http` and `--from-distribution-spec v1.1-referrers-api` for a source store. The wrapper adds `--to-plain-http` and `--to-distribution-spec v1.1-referrers-api` for a destination store.
+- The wrapper puts its options after the options after `--`. The options of the wrapper win over a contrary option such as `--recursive=false`.
+- Every argument after `--` goes to every oras cp run unchanged. oras reaches a remote side with its own credentials and TLS settings. `--from-username` and `--from-plain-http` are options of a remote side.
+
+`oci-distproxy skopeo copy` copies no referrer from a remote source. `oci-distproxy oras cp` copies them.
+A second oci-distproxy server plays a remote registry in this example:
+
+```sh
+oci-distproxy serve --dir ./export --layout flat --read-only --addr 127.0.0.1:5000
+oci-distproxy oras cp --src-remote --dest-dir ./mirror 127.0.0.1:5000/registry.corp_5000/team/notes:v1 -- --from-plain-http
+```
+
+The wrapper prints `copy <i>/<n> <ref>` before each image. At the end the wrapper prints one line per failed ref and a count:
+
+```
+oras cp: failed: registry.corp:5000/team/none:v1: oras exited with 1
+oras cp: 1 of 2 images copied, 1 failed
+```
+
+### Exit codes and limits
+
+Exit codes:
+
+- The single-store commands exit with the exit code of oras. A single-store command exits with 128 plus the signal number when a signal ended oras.
+- `oras cp` exits with 0 when every ref was copied and with 1 when a ref failed.
+- Exit code 125 means a failure of the wrapper. A missing ref, a ref that does not parse, a write to a store that takes no writes, a store that does not open and an oras executable that the wrapper does not find are failures of the wrapper.
+- An interrupted `oras cp` exits with 125.
+
+Limits:
+
+- `--platform` of `oras cp` copies one platform manifest. The referrers of the index stay behind. A signature of the index does not travel then.
+- `oci-distproxy oras` offers no `blob`, `repo`, `login`, `logout`, `backup`, `restore`, `manifest delete`, `manifest fetch-config` and `manifest index` commands.
+
 ## Configuration
 
 Each layer overrides the one before it:
@@ -698,14 +806,15 @@ serve:
 | `copy.src_remote` | `OCI_DISTPROXY_COPY_SRC_REMOTE` | `--src-remote` |
 | `copy.dest_remote` | `OCI_DISTPROXY_COPY_DEST_REMOTE` | `--dest-remote` |
 | `skopeo.bin` | `OCI_DISTPROXY_SKOPEO_BIN` | `--skopeo-bin` |
+| `oras.bin` | `OCI_DISTPROXY_ORAS_BIN` | `--oras-bin` |
 | `gpg.sign.key` | `OCI_DISTPROXY_GPG_SIGN_KEY` | `--key` |
 | `gpg.sign.passphrase_file` | `OCI_DISTPROXY_GPG_SIGN_PASSPHRASE_FILE` | `--passphrase-file` |
 | `gpg.verify.key_file` | `OCI_DISTPROXY_GPG_VERIFY_KEY_FILE` | `--key-file` |
 | `gpg.verify.fingerprints` | `OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS` | `--fingerprint` |
 
-`serve`, `prune`, `podman` and `gpg` share the `store` section. `prune` takes the `--dir`, `--layout` and S3 flags.
+`serve`, `prune`, `podman`, `gpg` and the single-store `oras` commands share the `store` section. `prune` takes the `--dir`, `--layout` and S3 flags.
 `OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS` takes a comma-separated list.
-`skopeo copy` reads `copy.src` and `copy.dest` with the keys of the `store` section. For example, `copy.dest.s3.bucket` is `OCI_DISTPROXY_COPY_DEST_S3_BUCKET` and `--dest-s3-bucket`.
+`skopeo copy` and `oras cp` read `copy.src` and `copy.dest` with the keys of the `store` section. For example, `copy.dest.s3.bucket` is `OCI_DISTPROXY_COPY_DEST_S3_BUCKET` and `--dest-s3-bucket`.
 The AWS SDK reads its own variables, for example `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE` and `AWS_SHARED_CREDENTIALS_FILE`. oci-distproxy neither reads nor prints them.
 
 `oci-distproxy config` merges the defaults, the file and the environment and prints the result as JSON. `--format` renders a Go template instead.

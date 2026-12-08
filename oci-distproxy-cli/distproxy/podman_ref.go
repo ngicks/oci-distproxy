@@ -9,7 +9,7 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/hostalias"
 )
 
-// fullNameExample shows the form of image ref the podman commands take.
+// fullNameExample shows the form of image ref that the wrappers take.
 const fullNameExample = "docker.io/library/ubuntu:24.04"
 
 // imageRef is an image ref that names its registry host.
