@@ -46,7 +46,8 @@ type StoreHoldLine struct {
 // of the store directory. See lockStoreDir. A cfg without a store location
 // holds the staged store of StagedStoreDir. StoreHold creates a missing
 // directory unless run.ReadOnly is set. A tar, url or s3 store is refused.
-// The end of ctx during the wait for the lock returns the error of ctx.
+// The end of ctx during the wait for the lock returns an error that wraps
+// the cause of ctx.
 func StoreHold(ctx context.Context, cfg Config, run StoreHoldRun) (err error) {
 	dir, staged, err := storeHoldDir(cfg.Store, run)
 	if err != nil {

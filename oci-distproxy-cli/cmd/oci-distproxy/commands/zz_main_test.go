@@ -1,10 +1,8 @@
 package commands
 
 import (
-	"context"
 	"fmt"
 	"os"
-	"os/signal"
 	"testing"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
@@ -18,7 +16,7 @@ const runCliEnv = "OCI_DISTPROXY_TEST_RUN_CLI"
 // reaches the staged store of the user through a command without a store.
 func TestMain(m *testing.M) {
 	if os.Getenv(runCliEnv) == "1" {
-		os.Exit(runCli(os.Args[1:]))
+		os.Exit(runCli())
 	}
 
 	os.Exit(runTests(m))
@@ -41,19 +39,8 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
-// runCli runs the command tree with an interrupt ending its context. It
-// leaves out the signal error that main reports in place of the error of
-// the context.
-func runCli(args []string) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-
-	root := rootCmd()
-	root.SetArgs(args)
-
-	if err := root.ExecuteContext(ctx); err != nil {
-		return cli.Exit(os.Stderr, err)
-	}
-
-	return 0
+// runCli runs the command tree through Execute and cli.Main, the path of
+// main, so a test sees the exit code main gives for a signal.
+func runCli() int {
+	return cli.Main(Execute, os.Stderr)
 }

@@ -87,30 +87,68 @@ func TestStoreHoldReadersShare(t *testing.T) {
 	assertNoEntries(t, dir)
 }
 
-func TestStoreHoldInterruptEndsWait(t *testing.T) {
-	dir := t.TempDir()
+// TestInterruptEndsLockWait interrupts commands that wait for the lock of a
+// store directory. The test binary runs them through cli.Main, as main does,
+// so the exit code is the one of the program.
+func TestInterruptEndsLockWait(t *testing.T) {
+	podman, _ := recordingPodman(t, 0)
 
-	holder := startCli(t, "store", "hold", "--dir", dir)
-	assertHoldLine(t, holder.line(t), dir)
+	for _, tc := range []struct {
+		name string
+		args func(dir string) []string
+		want int
+	}{
+		{
+			"store hold",
+			func(dir string) []string { return []string{"store", "hold", "--read-only", "--dir", dir} },
+			cli.SkopeoWrapperFailure,
+		},
+		{
+			"podman push",
+			func(dir string) []string {
+				return []string{
+					"podman", "push", "--dir", dir, "--podman-bin", podman,
+					"docker.io/example/app:v1",
+				}
+			},
+			cli.PodmanWrapperFailure,
+		},
+		{
+			// serve is no wrapper, and any failure of it exits with 1.
+			"serve",
+			func(dir string) []string {
+				return []string{"serve", "--dir", dir, "--addr", "127.0.0.1:0"}
+			},
+			1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
 
-	waiter := startCli(t, "store", "hold", "--read-only", "--dir", dir)
-	waiter.waitNote(t, dir)
+			holder := startCli(t, "store", "hold", "--dir", dir)
+			assertHoldLine(t, holder.line(t), dir)
 
-	if err := waiter.cmd.Process.Signal(os.Interrupt); err != nil {
-		t.Fatal(err)
-	}
+			waiter := startCli(t, tc.args(dir)...)
+			waiter.waitNote(t, dir)
 
-	if code := waiter.wait(t); code == 0 {
-		t.Errorf("interrupted store hold exited with 0, want a failure")
-	}
+			if err := waiter.cmd.Process.Signal(os.Interrupt); err != nil {
+				t.Fatal(err)
+			}
 
-	if rest := waiter.restStdout(); rest != "" {
-		t.Errorf("stdout of the interrupted store hold = %q, want nothing", rest)
-	}
+			if code := waiter.wait(t); code != tc.want {
+				t.Errorf("interrupted %s exited with %d, want %d; stderr:\n%s",
+					tc.name, code, tc.want, waiter.stderrText())
+			}
 
-	if !strings.Contains(waiter.stderrText(), "context canceled") {
-		t.Errorf("stderr of the interrupted store hold = %q, want the context error",
-			waiter.stderrText())
+			if rest := waiter.restStdout(); rest != "" {
+				t.Errorf("stdout of the interrupted %s = %q, want nothing", tc.name, rest)
+			}
+
+			if !strings.Contains(waiter.stderrText(), "signal") {
+				t.Errorf("stderr of the interrupted %s = %q, want the signal",
+					tc.name, waiter.stderrText())
+			}
+		})
 	}
 }
 

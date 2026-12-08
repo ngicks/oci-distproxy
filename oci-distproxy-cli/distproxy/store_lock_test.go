@@ -98,8 +98,8 @@ func TestLockStoreDirCancel(t *testing.T) {
 	dir := t.TempDir()
 	holdStoreLock(t, dir, syscall.LOCK_EX)
 
-	ctx, cancel := context.WithCancel(testDeadline(t))
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(testDeadline(t))
+	defer cancel(nil)
 
 	stderr := newNoteWriter()
 	done := make(chan error, 1)
@@ -110,10 +110,15 @@ func TestLockStoreDirCancel(t *testing.T) {
 	}()
 
 	<-stderr.written
-	cancel()
 
-	if err := <-done; !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), dir) {
-		t.Errorf("lockStoreDir after cancel = %v, want %v naming %s", err, context.Canceled, dir)
+	cause := errors.New("interrupted")
+	cancel(cause)
+
+	// main maps an error of context.Canceled to the bare signal and loses
+	// the exit code of the command, so the wait reports the cause instead.
+	if err := <-done; !errors.Is(err, cause) || errors.Is(err, context.Canceled) ||
+		!strings.Contains(err.Error(), dir) {
+		t.Errorf("lockStoreDir after cancel = %v, want the cause %v naming %s", err, cause, dir)
 	}
 }
 

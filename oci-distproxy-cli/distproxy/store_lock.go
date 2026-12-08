@@ -17,7 +17,7 @@ import (
 //
 // When another process holds a conflicting lock, lockStoreDir writes one
 // note that names dir to stderr and waits. The end of ctx ends the wait
-// with the error of ctx.
+// with an error that wraps the cause of ctx.
 //
 // The lock belongs to the open file description. A second lockStoreDir on
 // the same directory in the same process therefore conflicts with the
@@ -92,7 +92,9 @@ func waitStoreLock(
 	for {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("wait for the lock of store directory %q: %w", dir, ctx.Err())
+			return fmt.Errorf(
+				"wait for the lock of store directory %q: %w", dir, context.Cause(ctx),
+			)
 		case <-ticker.C:
 		}
 

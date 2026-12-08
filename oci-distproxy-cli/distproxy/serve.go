@@ -20,7 +20,7 @@ import (
 // Serve holds the lock of a store directory while it serves: a shared lock
 // when read-only and an exclusive lock otherwise. It waits for a lock that
 // another process holds and writes one note to stderr. The end of ctx
-// during that wait returns the error of ctx.
+// during that wait returns an error that wraps the cause of ctx.
 func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
 	s, err := startSession(
 		ctx, cfg, cfg.Serve.ReadOnly, true, false, cfg.Serve.Addr, "", stderr, false,
