@@ -30,7 +30,7 @@ store directory only. A tar, url or s3 store is refused.
 A failure of hold exits with 125.`,
 		Example: `  oci-distproxy store hold --dir ./store
   oci-distproxy store hold --read-only`,
-		Args:              cobra.NoArgs,
+		Args:              storeHoldArgs,
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runStoreHold(cmd, args, *flagConfig, flagReadOnly)
@@ -45,6 +45,16 @@ A failure of hold exits with 125.`,
 	})
 
 	parent.AddCommand(cmd)
+}
+
+// storeHoldArgs takes no argument. Its error is a failure of the wrapper
+// like every other failure of hold.
+func storeHoldArgs(cmd *cobra.Command, args []string) error {
+	if err := cobra.NoArgs(cmd, args); err != nil {
+		return cli.SkopeoWrapperError(err)
+	}
+
+	return nil
 }
 
 func runStoreHold(cmd *cobra.Command, _ []string, flagConfig string, flagReadOnly bool) error {

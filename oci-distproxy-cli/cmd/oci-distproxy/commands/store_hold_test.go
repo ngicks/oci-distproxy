@@ -227,6 +227,11 @@ func TestStoreHoldRefusesOtherStores(t *testing.T) {
 	if e, ok := errors.AsType[*cli.ExitCodeError](err); !ok || e.Code != cli.SkopeoWrapperFailure {
 		t.Errorf("store hold with an unknown flag = %v, want a failure of the wrapper", err)
 	}
+
+	err = executePodman(t, "store", "hold", "extra")
+	if e, ok := errors.AsType[*cli.ExitCodeError](err); !ok || e.Code != cli.SkopeoWrapperFailure {
+		t.Errorf("store hold with an argument = %v, want a failure of the wrapper", err)
+	}
 }
 
 // cliProcTimeout bounds every wait of a test for a process. It is no
