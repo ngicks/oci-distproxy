@@ -75,6 +75,8 @@ func (s *copySide) start(ctx context.Context, cfg Config, stderr io.Writer) erro
 
 	// The session serves until the child that copies exited, also after ctx
 	// ended, because the child may still copy while it handles the interrupt.
+	// StartSession still gets ctx, so that an interrupt ends a wait for the
+	// lock of the store directory.
 	sess, err := StartSession(
 		ctx,
 		sideCfg,

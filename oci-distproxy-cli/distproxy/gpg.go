@@ -155,7 +155,8 @@ func runGpg(
 	// process. A listener would expose the store to every local process and
 	// user for nothing. The session keeps the
 	// store open until runGpg returns, also after ctx ended, so that the
-	// image in work finishes its report.
+	// image in work finishes its report. StartSession still gets ctx, so
+	// that an interrupt ends a wait for the lock of the store directory.
 	sess, err := StartSession(
 		ctx, cfg,
 		SessionOption{ReadOnly: readOnly, NoListen: true, Stderr: stderr, detached: true},

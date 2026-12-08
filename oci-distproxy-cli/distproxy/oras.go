@@ -124,7 +124,9 @@ func orasRunCommand(
 	}
 
 	// The session serves until oras exited, also after ctx ended, because
-	// oras may still write while it handles the interrupt.
+	// oras may still write while it handles the interrupt. StartSession
+	// still gets ctx, so that an interrupt ends a wait for the lock of the
+	// store directory.
 	sess, err := StartSession(
 		ctx, cfg,
 		SessionOption{ReadOnly: !r.command.write, Stderr: run.Stderr, detached: true},

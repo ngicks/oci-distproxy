@@ -155,7 +155,8 @@ Many readers run together. A writer runs alone.
 
 - `serve`, `prune`, `gpg sign`, `gpg verify` and every wrapper of podman, skopeo and oras take the lock.
 - The lock is `flock(2)` on the directory itself. No lock file enters the store.
-- A process that finds the lock taken prints one note that names the directory on standard error and waits. An interrupt ends the wait.
+- A process that finds the lock taken prints one note that names the directory on standard error and waits. An interrupt ends the wait. A wrapper and `store hold` then exit with 125. `serve` and `prune` then exit with 1.
+- A copy waits for its own lock until an interrupt when its source and its destination are two paths to one directory that the wrapper cannot recognise as one. The wrapper recognises a symlink and does not recognise a bind mount.
 - Tar, URL and S3 stores take no lock.
 - The lock works on Linux and macOS. flock on a directory over NFS depends on the server.
 
@@ -439,7 +440,8 @@ oci-distproxy podman pull docker.io/example/app:v1
 
 - The staged store is the store directory `oci-distproxy/store` below the user cache directory. On Linux that is `${XDG_CACHE_HOME:-$HOME/.cache}/oci-distproxy/store`.
 - The staged store has the layout `registry`. A layout other than `registry` without a store location fails. Name a store with `--dir` to use another layout.
-- `podman push` creates the staged store when it is missing. `podman pull` never creates it.
+- `podman push` creates the staged store when it is missing. `podman pull` never creates it. A push that fails because podman is missing or remote creates nothing.
+- An empty store location flag never selects the staged store. It fails instead.
 - The staged store stays after a run, so a later push reuses the layers it holds.
 - `oci-distproxy store hold` uses the staged store too. Every other command still needs a named store.
 
@@ -814,6 +816,8 @@ Each layer overrides the one before it:
 The `--config` flag names the config file. Without it, the `OCI_DISTPROXY_CONF` environment variable names the file.
 Without both, the server reads the first of `config.yaml`, `config.yml` and `config.json` in `oci-distproxy` under the user config directory, such as `~/.config/oci-distproxy/config.yaml` on Linux.
 A missing config file is no error. A key without a value keeps the value of the lower layer.
+An environment variable set to the empty string counts as unset.
+A store location flag with an empty value fails, such as `--dir ""` from an unset shell variable in `--dir "$STORE"`. This applies to `--dir`, `--tar`, `--url` and `--s3-bucket` and to their `--src-` and `--dest-` forms. The wrappers and `store hold` exit with 125 for it.
 An unknown key produces a warning such as `warning: oci-distproxy: unknown config key: ./config.yaml: serve.colour`.
 
 ```yaml

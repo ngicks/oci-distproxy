@@ -173,7 +173,9 @@ func runPodman(
 	}
 
 	// The session serves until podman exited, also after ctx ended, because
-	// podman may still pull while it handles the interrupt.
+	// podman may still pull while it handles the interrupt. StartSession
+	// still gets ctx, so that an interrupt ends a wait for the lock of the
+	// store directory.
 	sess, err := StartSession(
 		ctx,
 		cfg,

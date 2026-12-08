@@ -59,15 +59,20 @@ type SessionOption struct {
 }
 
 // StartSession opens the store of cfg and serves it on a random port of
-// 127.0.0.1 until Close is called or ctx ends. With opt.NoListen it serves
-// the store through Handler only.
+// 127.0.0.1 until Close is called. With opt.NoListen it serves the store
+// through Handler only.
+//
+// The end of ctx ends the open of the store and a wait for the lock of a
+// store directory. After the open, the end of ctx stops the server as well.
+// A session that a wrapper of this package starts for a child process keeps
+// serving instead, until Close.
 //
 // A session is private to one run of a wrapper. A listening session hands
 // its address to a child process, and a session of SessionOption.NoListen
 // serves the wrapper in process. StartSession ignores cfg.Serve.Addr: a fixed
 // address could collide with a running serve or with a second wrapper run,
-// and any address but loopback would expose the store to the network. The write-once setting
-// comes from cfg.Serve.WriteOnce.
+// and any address but loopback would expose the store to the network. The
+// write-once setting comes from cfg.Serve.WriteOnce.
 //
 // The caller calls Close to release the store, also after ctx ended.
 func StartSession(ctx context.Context, cfg Config, opt SessionOption) (*Session, error) {
