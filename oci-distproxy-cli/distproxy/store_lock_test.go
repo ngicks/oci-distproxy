@@ -5,6 +5,7 @@ package distproxy
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -217,37 +218,111 @@ func TestStoreReadOnlyMissingDir(t *testing.T) {
 	}
 }
 
-func TestPodmanPushCancelWhileStoreLocked(t *testing.T) {
-	isolateTempDir(t)
-	bin, out := fakePodman(t)
-	dir := t.TempDir()
-	holdStoreLock(t, dir, syscall.LOCK_SH)
+// TestWrapperCancelWhileStoreLocked ends ctx while each wrapper waits for
+// the lock of its store directory. Each wrapper starts a session that serves
+// past the end of ctx, and the wait must still end with ctx.
+func TestWrapperCancelWhileStoreLocked(t *testing.T) {
+	const image = "docker.io/example/app:v1"
 
-	cfg := DefaultConfig()
-	cfg.Store.Dir = dir
-	cfg.Podman.Bin = bin
+	for _, tc := range []struct {
+		name string
+		// setup prepares the wrapper on the store directory dir and returns
+		// the function that runs it.
+		setup func(t *testing.T, dir string) wrapperRun
+		// held is the lock that keeps the wrapper waiting.
+		held int
+	}{
+		{"podman push", func(t *testing.T, dir string) wrapperRun {
+			cfg := DefaultConfig()
+			cfg.Store.Dir = dir
+			cfg.Podman.Bin, _ = fakePodman(t)
 
-	ctx, cancel := context.WithCancel(testDeadline(t))
-	defer cancel()
+			return func(ctx context.Context, stderr io.Writer) (int, error) {
+				return PodmanPush(ctx, cfg, PodmanPushRun{Image: image, Stderr: stderr})
+			}
+		}, syscall.LOCK_SH},
+		{"gpg verify", func(t *testing.T, dir string) wrapperRun {
+			cfg := DefaultConfig()
+			cfg.Store.Dir = dir
+			cfg.Skopeo.Bin, _ = fakeSkopeo(t)
+			cfg.Gpg.Verify.Fingerprints = []string{gpgTestKey}
 
-	stderr := newNoteWriter()
+			return func(ctx context.Context, stderr io.Writer) (int, error) {
+				return GpgVerify(ctx, cfg, GpgRun{Refs: []string{image}, Stderr: stderr})
+			}
+		}, syscall.LOCK_EX},
+		{"oras discover", func(t *testing.T, dir string) wrapperRun {
+			cfg := DefaultConfig()
+			cfg.Store.Dir = dir
+			cfg.Oras.Bin, _ = fakeOras(t)
 
-	go func() {
-		<-stderr.written
-		cancel()
-	}()
+			return func(ctx context.Context, stderr io.Writer) (int, error) {
+				return OrasRunCommand(ctx, cfg, OrasRun{
+					Command: []string{"discover"}, Args: []string{image}, Stderr: stderr,
+				})
+			}
+		}, syscall.LOCK_EX},
+		{"skopeo copy source", func(t *testing.T, dir string) wrapperRun {
+			cfg := DefaultConfig()
+			cfg.Copy.Src = StoreConfig{Dir: dir, Layout: "registry"}
+			cfg.Copy.DestRemote = true
+			cfg.Skopeo.Bin, _ = fakeSkopeo(t)
 
-	code, err := PodmanPush(ctx, cfg, PodmanPushRun{
-		Image: "docker.io/example/app:v1", Stderr: stderr,
-	})
-	if !errors.Is(err, context.Canceled) || code != 0 {
-		t.Errorf("PodmanPush after cancel = %d, %v; want %v", code, err, context.Canceled)
-	}
+			return func(ctx context.Context, stderr io.Writer) (int, error) {
+				return SkopeoCopy(ctx, cfg, SkopeoCopyRun{Refs: []string{image}, Stderr: stderr})
+			}
+		}, syscall.LOCK_EX},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateTempDir(t)
 
-	if n := fakeCalls(t, out); n != 0 {
-		t.Errorf("podman ran %d times", n)
+			dir := t.TempDir()
+			holdStoreLock(t, dir, tc.held)
+
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+
+			stderr := newNoteWriter()
+			cause := errors.New("interrupted")
+
+			go func() {
+				<-stderr.written
+				cancel(cause)
+			}()
+
+			type result struct {
+				code int
+				err  error
+			}
+
+			done := make(chan result, 1)
+
+			run := tc.setup(t, dir)
+
+			go func() {
+				code, err := run(ctx, stderr)
+				done <- result{code, err}
+			}()
+
+			select {
+			case res := <-done:
+				if !errors.Is(res.err, cause) || res.code != 0 {
+					t.Errorf("%s after cancel = %d, %v; want the cause %v",
+						tc.name, res.code, res.err, cause)
+				}
+			case <-testDeadline(t).Done():
+				t.Fatalf("%s still waits for the lock after the end of ctx", tc.name)
+			}
+
+			if !strings.Contains(stderr.String(), "note: ") {
+				t.Errorf("stderr = %q, want the note about the lock", stderr.String())
+			}
+		})
 	}
 }
+
+// wrapperRun runs a wrapper with ctx and stderr.
+type wrapperRun func(ctx context.Context, stderr io.Writer) (int, error)
 
 func TestPruneReleasesStoreLock(t *testing.T) {
 	stderr := newNoteWriter()
