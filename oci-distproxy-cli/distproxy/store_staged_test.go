@@ -123,6 +123,44 @@ func TestPodmanPushStagedStore(t *testing.T) {
 	assertStagedStoreMode(t, cache)
 }
 
+func TestPodmanPushRefusedLeavesNoStagedStore(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// setup returns the podman.bin of the run.
+		setup func(t *testing.T) string
+		want  string
+	}{
+		{"podman not found", func(t *testing.T) string {
+			t.Setenv("PATH", t.TempDir())
+			return ""
+		}, "podman"},
+		{"remote podman", func(t *testing.T) string {
+			bin, _ := fakePodman(t)
+			t.Setenv("FAKE_PODMAN_INFO", "true")
+
+			return bin
+		}, "runs as a remote client"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateTempDir(t)
+			cache := t.TempDir()
+
+			cfg := DefaultConfig()
+			cfg.Podman.Bin = tc.setup(t)
+
+			code, err := PodmanPush(t.Context(), cfg, PodmanPushRun{
+				Image:        "docker.io/example/app:v1",
+				UserCacheDir: func() (string, error) { return cache, nil },
+			})
+			if err == nil || code != 0 || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("PodmanPush = %d, %v; want an error with %q", code, err, tc.want)
+			}
+
+			assertEmptyDir(t, cache)
+		})
+	}
+}
+
 func TestPodmanPullStagedStoreMissing(t *testing.T) {
 	isolateTempDir(t)
 	bin, out := fakePodman(t)

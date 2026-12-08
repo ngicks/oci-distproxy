@@ -52,7 +52,8 @@ type PodmanPushRun struct {
 // with serve.read_only, a tar store, and a url store without url_write.
 //
 // A cfg without a store location pushes into the staged store of
-// StagedStoreDir, which is created when missing.
+// StagedStoreDir, which is created when missing. A missing podman and a
+// remote podman leave no staged store behind.
 func PodmanPush(ctx context.Context, cfg Config, run PodmanPushRun) (exitCode int, err error) {
 	var staged bool
 
@@ -66,17 +67,24 @@ func PodmanPush(ctx context.Context, cfg Config, run PodmanPushRun) (exitCode in
 		return 0, fmt.Errorf("podman push: %w", err)
 	}
 
-	if staged {
-		if err := createStagedStore(cfg.Store.Dir); err != nil {
-			return 0, fmt.Errorf("podman push: %w", err)
-		}
-	}
-
-	return runPodman(ctx, cfg, PodmanRun{Stdout: run.Stdout, Stderr: run.Stderr}, podmanPlan{
+	plan := podmanPlan{
 		args: func(addr string, _ podmanFiles, _ *Session) ([][]string, error) {
 			return [][]string{pushArgs(addr, image, run.Args)}, nil
 		},
-	})
+	}
+
+	// A push that podman refuses to run leaves no staged store behind.
+	if staged {
+		plan.prepare = func() error {
+			if err := createStagedStore(cfg.Store.Dir); err != nil {
+				return fmt.Errorf("podman push: %w", err)
+			}
+
+			return nil
+		}
+	}
+
+	return runPodman(ctx, cfg, PodmanRun{Stdout: run.Stdout, Stderr: run.Stderr}, plan)
 }
 
 // pushCompressionDefaults keep layers small and let podman pull them in

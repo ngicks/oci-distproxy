@@ -138,6 +138,10 @@ type podmanPlan struct {
 	// and args names it with --signature-policy. The session then serves the
 	// signatures extension, which a signedBy requirement of the policy reads.
 	policy func() ([]byte, error)
+	// prepare, when not nil, runs once the checks of podman and the policy
+	// passed and before the session starts. It may create what the session
+	// opens.
+	prepare func() error
 }
 
 func runPodman(
@@ -158,6 +162,12 @@ func runPodman(
 	var policy []byte
 	if plan.policy != nil {
 		if policy, err = plan.policy(); err != nil {
+			return 0, err
+		}
+	}
+
+	if plan.prepare != nil {
+		if err := plan.prepare(); err != nil {
 			return 0, err
 		}
 	}

@@ -98,3 +98,24 @@ func TestPodmanPushCommandStagedStore(t *testing.T) {
 		t.Errorf("staged store %s: %v, want a directory", staged, err)
 	}
 }
+
+func TestPodmanPushCommandWithoutPodmanCreatesNoStagedStore(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("XDG_CACHE_HOME names the user cache directory on Linux only")
+	}
+
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("PATH", t.TempDir())
+
+	err := executePodman(t, "podman", "push", "docker.io/example/app:v1")
+
+	e, ok := errors.AsType[*cli.ExitCodeError](err)
+	if !ok || e.Code != cli.PodmanWrapperFailure {
+		t.Errorf("podman push without podman = %v, want a failure of the wrapper", err)
+	}
+
+	if entries, err := os.ReadDir(cache); err != nil || len(entries) != 0 {
+		t.Errorf("user cache directory holds %v, %v; want nothing", entries, err)
+	}
+}
