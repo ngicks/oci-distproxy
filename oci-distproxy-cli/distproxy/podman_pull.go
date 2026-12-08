@@ -103,7 +103,7 @@ func podmanPull(
 
 	var err error
 
-	cfg.Store, err = cfg.Store.withStagedStore(run.UserCacheDir)
+	cfg.Store, _, err = cfg.Store.withStagedStore(run.UserCacheDir)
 	if err != nil {
 		return 0, fmt.Errorf("podman pull: %w", err)
 	}

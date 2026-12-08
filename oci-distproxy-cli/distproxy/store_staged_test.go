@@ -71,9 +71,13 @@ func TestWithStagedStore(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := tc.in.withStagedStore(userCacheDir)
+			got, isStaged, err := tc.in.withStagedStore(userCacheDir)
 			if err != nil {
 				t.Fatal(err)
+			}
+
+			if isStaged != (tc.want.Dir == staged) {
+				t.Errorf("withStagedStore reports staged = %t", isStaged)
 			}
 
 			if got.Dir != tc.want.Dir || got.Tar != tc.want.Tar || got.Url != tc.want.Url ||
@@ -84,7 +88,7 @@ func TestWithStagedStore(t *testing.T) {
 		})
 	}
 
-	_, err := StoreConfig{Layout: "flat"}.withStagedStore(userCacheDir)
+	_, _, err := StoreConfig{Layout: "flat"}.withStagedStore(userCacheDir)
 	if err == nil || !strings.Contains(err.Error(), staged) ||
 		!strings.Contains(err.Error(), "--dir") {
 		t.Errorf("withStagedStore with the layout flat = %v, want an error naming %s and --dir",
@@ -116,10 +120,7 @@ func TestPodmanPushStagedStore(t *testing.T) {
 		t.Errorf("podman ran %d times, want 1", n)
 	}
 
-	staged := filepath.Join(cache, "oci-distproxy", "store")
-	if info, err := os.Stat(staged); err != nil || !info.IsDir() {
-		t.Errorf("staged store %s: %v, want a directory", staged, err)
-	}
+	assertStagedStoreMode(t, cache)
 }
 
 func TestPodmanPullStagedStoreMissing(t *testing.T) {
@@ -163,5 +164,21 @@ func TestRunPodmanNeedsStore(t *testing.T) {
 
 	if n := fakeCalls(t, out); n != 0 {
 		t.Errorf("podman ran %d times", n)
+	}
+}
+
+// assertStagedStoreMode checks that the staged store below cache and the
+// directory above it exist with the mode 0700.
+func assertStagedStoreMode(t *testing.T, cache string) {
+	t.Helper()
+
+	for _, dir := range []string{
+		filepath.Join(cache, "oci-distproxy"),
+		filepath.Join(cache, "oci-distproxy", "store"),
+	} {
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+			t.Errorf("%s: %v, %v; want a directory of the mode 0700", dir, info, err)
+		}
 	}
 }

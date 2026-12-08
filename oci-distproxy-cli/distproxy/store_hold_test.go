@@ -109,9 +109,7 @@ func TestStoreHoldStagedStore(t *testing.T) {
 		t.Errorf("stdout = %q, %v; want the directory %s", stdout.String(), err, staged)
 	}
 
-	if info, err := os.Stat(staged); err != nil || !info.IsDir() {
-		t.Errorf("staged store %s: %v, want a directory", staged, err)
-	}
+	assertStagedStoreMode(t, cache)
 }
 
 func TestStoreHoldRefused(t *testing.T) {

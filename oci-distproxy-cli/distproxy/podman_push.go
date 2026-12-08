@@ -54,7 +54,9 @@ type PodmanPushRun struct {
 // A cfg without a store location pushes into the staged store of
 // StagedStoreDir, which is created when missing.
 func PodmanPush(ctx context.Context, cfg Config, run PodmanPushRun) (exitCode int, err error) {
-	cfg.Store, err = cfg.Store.withStagedStore(run.UserCacheDir)
+	var staged bool
+
+	cfg.Store, staged, err = cfg.Store.withStagedStore(run.UserCacheDir)
 	if err != nil {
 		return 0, fmt.Errorf("podman push: %w", err)
 	}
@@ -62,6 +64,12 @@ func PodmanPush(ctx context.Context, cfg Config, run PodmanPushRun) (exitCode in
 	image, err := checkPush(cfg, run)
 	if err != nil {
 		return 0, fmt.Errorf("podman push: %w", err)
+	}
+
+	if staged {
+		if err := createStagedStore(cfg.Store.Dir); err != nil {
+			return 0, fmt.Errorf("podman push: %w", err)
+		}
 	}
 
 	return runPodman(ctx, cfg, PodmanRun{Stdout: run.Stdout, Stderr: run.Stderr}, podmanPlan{

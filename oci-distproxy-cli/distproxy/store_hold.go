@@ -48,12 +48,18 @@ type StoreHoldLine struct {
 // directory unless run.ReadOnly is set. A tar, url or s3 store is refused.
 // The end of ctx during the wait for the lock returns the error of ctx.
 func StoreHold(ctx context.Context, cfg Config, run StoreHoldRun) (err error) {
-	dir, err := storeHoldDir(cfg.Store, run)
+	dir, staged, err := storeHoldDir(cfg.Store, run)
 	if err != nil {
 		return fmt.Errorf("store hold: %w", err)
 	}
 
-	if !run.ReadOnly {
+	switch {
+	case run.ReadOnly:
+	case staged:
+		if err := createStagedStore(dir); err != nil {
+			return fmt.Errorf("store hold: %w", err)
+		}
+	default:
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("store hold: create store directory %q: %w", dir, err)
 		}
@@ -92,15 +98,15 @@ func StoreHold(ctx context.Context, cfg Config, run StoreHoldRun) (err error) {
 }
 
 // storeHoldDir returns the absolute store directory of c, or of the staged
-// store when c locates no store.
-func storeHoldDir(c StoreConfig, run StoreHoldRun) (string, error) {
-	c, err := c.withStagedStore(run.UserCacheDir)
+// store when c locates no store, and reports whether it is the staged store.
+func storeHoldDir(c StoreConfig, run StoreHoldRun) (dir string, staged bool, err error) {
+	c, staged, err = c.withStagedStore(run.UserCacheDir)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 
 	if _, err := c.validate(""); err != nil {
-		return "", err
+		return "", false, err
 	}
 
 	var other []string
@@ -119,18 +125,18 @@ func storeHoldDir(c StoreConfig, run StoreHoldRun) (string, error) {
 	}
 
 	if len(other) > 0 {
-		return "", fmt.Errorf(
+		return "", false, fmt.Errorf(
 			"%s is set: store hold takes a store directory with --dir",
 			strings.Join(other, " and "),
 		)
 	}
 
-	dir, err := filepath.Abs(c.Dir)
+	dir, err = filepath.Abs(c.Dir)
 	if err != nil {
-		return "", fmt.Errorf("store directory %q: %w", c.Dir, err)
+		return "", false, fmt.Errorf("store directory %q: %w", c.Dir, err)
 	}
 
-	return dir, nil
+	return dir, staged, nil
 }
 
 // waitStdinEof returns when stdin reaches EOF or ctx ends. A nil stdin waits
