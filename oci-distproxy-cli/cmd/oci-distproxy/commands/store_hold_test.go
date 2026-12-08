@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -153,6 +154,64 @@ func TestInterruptEndsLockWait(t *testing.T) {
 			if !strings.Contains(waiter.stderrText(), "signal") {
 				t.Errorf("stderr of the interrupted %s = %q, want the signal",
 					tc.name, waiter.stderrText())
+			}
+		})
+	}
+}
+
+// TestOppositeCopiesFinish runs two copies between the same two store
+// directories in opposite directions. Readers hold both directories, so
+// both copies wait for the exclusive lock of their destination. A copy that
+// held its source while it waited out of order would deadlock with the
+// other one once the readers leave.
+func TestOppositeCopiesFinish(t *testing.T) {
+	bin, _ := recordingPodman(t, 0)
+	image := "registry.corp:5000/team/app:v1"
+
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"skopeo copy", []string{"skopeo", "copy", "--skopeo-bin", bin}},
+		{"oras cp", []string{"oras", "cp", "--oras-bin", bin}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// skopeo copy lists the referrers of the image in the source after
+			// the copy, so both stores hold it.
+			a, b := gpgCommandStore(t), gpgCommandStore(t)
+
+			var readers []*cliProc
+
+			for _, dir := range []string{a, b} {
+				r := startCli(t, "store", "hold", "--read-only", "--dir", dir)
+				assertHoldLine(t, r.line(t), dir)
+				readers = append(readers, r)
+			}
+
+			copies := []*cliProc{
+				startCli(
+					t,
+					append(slices.Clone(tc.args), "--src-dir", a, "--dest-dir", b, image)...),
+				startCli(
+					t,
+					append(slices.Clone(tc.args), "--src-dir", b, "--dest-dir", a, image)...),
+			}
+
+			copies[0].waitNote(t, b)
+			copies[1].waitNote(t, a)
+
+			for _, r := range readers {
+				r.closeStdin(t)
+
+				if code := r.wait(t); code != 0 {
+					t.Errorf("reader exited with %d", code)
+				}
+			}
+
+			for _, c := range copies {
+				if code := c.wait(t); code != 0 {
+					t.Errorf("%q exited with %d; stderr:\n%s", c.cmd.Args, code, c.stderrText())
+				}
 			}
 		})
 	}
