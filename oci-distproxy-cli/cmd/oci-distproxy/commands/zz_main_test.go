@@ -3,6 +3,7 @@ package commands
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
@@ -13,7 +14,8 @@ import (
 const runCliEnv = "OCI_DISTPROXY_TEST_RUN_CLI"
 
 // TestMain points os.UserCacheDir at a temporary directory, so that no test
-// reaches the staged store of the user through a command without a store.
+// reaches the staged store of the user through a command without a store. HOME
+// moves too, because os.UserCacheDir reads HOME alone on macOS.
 func TestMain(m *testing.M) {
 	if os.Getenv(runCliEnv) == "1" {
 		os.Exit(runCli())
@@ -23,17 +25,27 @@ func TestMain(m *testing.M) {
 }
 
 func runTests(m *testing.M) int {
-	cache, err := os.MkdirTemp("", "oci-distproxy-test-cache-*")
+	root, err := os.MkdirTemp("", "oci-distproxy-test-home-*")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 
-	defer func() { _ = os.RemoveAll(cache) }()
+	defer func() { _ = os.RemoveAll(root) }()
 
-	if err := os.Setenv("XDG_CACHE_HOME", cache); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+	for name, dir := range map[string]string{
+		"HOME":           filepath.Join(root, "home"),
+		"XDG_CACHE_HOME": filepath.Join(root, "cache"),
+	} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+
+		if err := os.Setenv(name, dir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 	}
 
 	return m.Run()
