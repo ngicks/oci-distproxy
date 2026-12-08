@@ -53,8 +53,8 @@ func PodmanWrapperError(err error) error {
 	return &ExitCodeError{Code: PodmanWrapperFailure, Err: err}
 }
 
-// SkopeoWrapperFailure is the exit code of the skopeo, gpg and oras commands
-// when the wrapper itself fails. It equals PodmanWrapperFailure, so every
+// SkopeoWrapperFailure is the exit code of the skopeo, gpg, oras and store
+// hold commands when the wrapper itself fails. It equals PodmanWrapperFailure, so every
 // wrapper reports its own failures alike. For skopeo copy, gpg sign, gpg
 // verify and oras cp, exit code 1 means that a ref failed.
 const SkopeoWrapperFailure = PodmanWrapperFailure

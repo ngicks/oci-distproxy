@@ -38,6 +38,31 @@ func readStoreFlags(f distproxy.PartialFlagSet) (distproxy.StoreConfigPartial, e
 	return store, nil
 }
 
+// storeConfig loads the config of a command with the store flags of cmd on
+// top, and writes the warnings to the stderr of cmd.
+func storeConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, error) {
+	store, err := storeFlags(cmd)
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
+		Path:  flagConfig,
+		Flags: distproxy.ConfigPartial{Store: und.Defined(store)},
+	})
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	cli.Warnings(cmd.ErrOrStderr(), warnings)
+
+	if err := cfg.Validate(); err != nil {
+		return distproxy.Config{}, err
+	}
+
+	return cfg, nil
+}
+
 // registerPodmanFlags defines the store, s3 and podman flags of a podman
 // command, and makes a flag error a failure of the wrapper. podmanConfig
 // reads the flags back through FromFlagSet. RegisterFlags keeps nothing of

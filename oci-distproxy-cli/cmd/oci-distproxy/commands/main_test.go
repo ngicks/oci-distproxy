@@ -1,14 +1,26 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"testing"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/distproxy/cli"
 )
+
+// runCliEnv makes the test binary run the command tree with its arguments
+// in place of the tests, so a test runs oci-distproxy as another process.
+const runCliEnv = "OCI_DISTPROXY_TEST_RUN_CLI"
 
 // TestMain points os.UserCacheDir at a temporary directory, so that no test
 // reaches the staged store of the user through a command without a store.
 func TestMain(m *testing.M) {
+	if os.Getenv(runCliEnv) == "1" {
+		os.Exit(runCli(os.Args[1:]))
+	}
+
 	os.Exit(runTests(m))
 }
 
@@ -27,4 +39,20 @@ func runTests(m *testing.M) int {
 	}
 
 	return m.Run()
+}
+
+// runCli runs the command tree as main does, with an interrupt ending its
+// context.
+func runCli(args []string) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	root := rootCmd()
+	root.SetArgs(args)
+
+	if err := root.ExecuteContext(ctx); err != nil {
+		return cli.Exit(os.Stderr, err)
+	}
+
+	return 0
 }
