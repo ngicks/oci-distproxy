@@ -71,9 +71,9 @@ type copySide struct {
 // sides, also after an error.
 //
 // Two copies in opposite directions between two store directories would
-// each hold the lock of one directory and wait for the other. Every copy
-// therefore locks its two store directories in the order of their resolved
-// paths, so no cycle of waits can form.
+// each hold the lock of one directory and wait for the other. A copy
+// therefore locks two existing store directories in the order of their
+// resolved paths. copyStartOrder names the one exception.
 func startCopySides(ctx context.Context, cfg Config, stderr io.Writer, src, dest *copySide) error {
 	first, second := copyStartOrder(src, dest)
 
