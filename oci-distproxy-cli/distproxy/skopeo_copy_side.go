@@ -74,41 +74,30 @@ type copySide struct {
 // each hold the lock of one directory and wait for the other. Every copy
 // therefore locks its two store directories in the order of their resolved
 // paths, so no cycle of waits can form.
-//
-// A destination directory that does not exist yet is the exception. The
-// source starts first: a writable directory store is created on start, and
-// a source that fails would leave it behind. The lock of the new directory
-// is then taken out of order and without a wait. When another process took
-// it first, the source closes, and both sides start again in order.
 func startCopySides(ctx context.Context, cfg Config, stderr io.Writer, src, dest *copySide) error {
-	for {
-		first, second, destMissing := copyStartOrder(src, dest)
+	first, second := copyStartOrder(src, dest)
 
-		if err := first.start(ctx, cfg, stderr, false); err != nil {
-			return err
-		}
-
-		err := second.start(ctx, cfg, stderr, destMissing)
-		if !destMissing || !errors.Is(err, errStoreLocked) {
-			return err
-		}
-
-		if err := first.close(); err != nil {
-			return err
-		}
+	if err := first.start(ctx, cfg, stderr); err != nil {
+		return err
 	}
+
+	return second.start(ctx, cfg, stderr)
 }
 
 // copyStartOrder returns the side to start first and the side to start
-// second. destMissing reports a destination directory that does not exist
-// yet, which starts second.
-func copyStartOrder(src, dest *copySide) (first, second *copySide, destMissing bool) {
+// second.
+func copyStartOrder(src, dest *copySide) (first, second *copySide) {
 	if !src.lockedDir() || !dest.lockedDir() {
-		return src, dest, false
+		return src, dest
 	}
 
+	// A destination directory that does not exist yet starts after the
+	// source. The start of a writable directory store creates the directory,
+	// and a source that fails would leave it behind. This order ignores the
+	// paths. Two opposite copies can therefore wait for each other until an
+	// interrupt when one of them creates its destination during the run.
 	if _, err := os.Stat(dest.store.Dir); errors.Is(err, fs.ErrNotExist) {
-		return src, dest, true
+		return src, dest
 	}
 
 	srcPath, srcErr := resolvePath(src.store.Dir)
@@ -117,10 +106,10 @@ func copyStartOrder(src, dest *copySide) (first, second *copySide, destMissing b
 	// A path that does not resolve keeps the source first. The open of its
 	// store fails on the same path anyway.
 	if srcErr == nil && destErr == nil && destPath < srcPath {
-		return dest, src, false
+		return dest, src
 	}
 
-	return src, dest, false
+	return src, dest
 }
 
 // lockedDir reports whether s is a store directory, whose session holds the
@@ -129,10 +118,8 @@ func (s *copySide) lockedDir() bool {
 	return !s.remote && s.store.Dir != ""
 }
 
-// start serves the store of a store side. With lockNoWait the lock of a
-// store directory that another process holds fails at once with an error
-// that wraps errStoreLocked.
-func (s *copySide) start(ctx context.Context, cfg Config, stderr io.Writer, lockNoWait bool) error {
+// start serves the store of a store side.
+func (s *copySide) start(ctx context.Context, cfg Config, stderr io.Writer) error {
 	if s.remote {
 		return nil
 	}
@@ -148,11 +135,10 @@ func (s *copySide) start(ctx context.Context, cfg Config, stderr io.Writer, lock
 		ctx,
 		sideCfg,
 		SessionOption{
-			ReadOnly:   s.readOnly,
-			Stderr:     stderr,
-			flags:      s.storeFlags(),
-			detached:   true,
-			lockNoWait: lockNoWait,
+			ReadOnly: s.readOnly,
+			Stderr:   stderr,
+			flags:    s.storeFlags(),
+			detached: true,
 		},
 	)
 	if err != nil {

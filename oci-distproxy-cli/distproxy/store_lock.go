@@ -28,23 +28,6 @@ func lockStoreDir(
 	exclusive bool,
 	stderr io.Writer,
 ) (release func() error, err error) {
-	return takeStoreLock(dir, func(f *os.File) error {
-		return waitStoreLock(ctx, f, exclusive, dir, stderr)
-	})
-}
-
-// tryLockStoreDir is lockStoreDir without the wait and without the note. A
-// lock that another process holds fails at once with an error that wraps
-// errStoreLocked.
-func tryLockStoreDir(dir string, exclusive bool) (release func() error, err error) {
-	return takeStoreLock(dir, func(f *os.File) error {
-		return storeLockError(dir, tryStoreLock(f, exclusive))
-	})
-}
-
-// takeStoreLock opens the store directory dir, takes its lock with lock and
-// returns the function that releases it.
-func takeStoreLock(dir string, lock func(f *os.File) error) (release func() error, err error) {
 	f, err := os.Open(dir)
 	if err != nil {
 		return nil, fmt.Errorf("lock store directory %q: %w", dir, err)
@@ -65,7 +48,7 @@ func takeStoreLock(dir string, lock func(f *os.File) error) (release func() erro
 		return nil, fmt.Errorf("lock store directory %q: not a directory", dir)
 	}
 
-	if err := lock(f); err != nil {
+	if err := waitStoreLock(ctx, f, exclusive, dir, stderr); err != nil {
 		return nil, err
 	}
 

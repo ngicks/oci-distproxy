@@ -42,7 +42,7 @@ func TestSessionsSignaturesHeader(t *testing.T) {
 				cfg := newCfg(t)
 				side := &copySide{name: sourceSide, flag: "src", store: cfg.Store, readOnly: true}
 
-				if err := side.start(t.Context(), cfg, io.Discard, false); err != nil {
+				if err := side.start(t.Context(), cfg, io.Discard); err != nil {
 					t.Fatal(err)
 				}
 

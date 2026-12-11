@@ -62,14 +62,14 @@ type openedStore struct {
 // The caller calls close of the result when done.
 //
 // A store directory stays locked until close, shared with readOnly and
-// exclusive without it. wait says how to wait for the lock, and the end of
-// ctx ends the wait. See lockStoreDir.
+// exclusive without it. The note about a wait for the lock goes to stderr,
+// and the end of ctx ends the wait. See lockStoreDir.
 func openStore(
 	ctx context.Context,
 	cfg StoreConfig,
 	readOnly bool,
 	flags storeFlags,
-	wait storeLockWait,
+	stderr io.Writer,
 ) (openedStore, error) {
 	layout, err := cfg.validate(flags)
 	if err != nil {
@@ -80,7 +80,7 @@ func openStore(
 
 	switch {
 	case cfg.Dir != "":
-		s, err = openDirStore(ctx, cfg.Dir, !readOnly, readOnly, wait)
+		s, err = openDirStore(ctx, cfg.Dir, !readOnly, readOnly, stderr)
 	case cfg.Tar != "":
 		s, err = openTarStore(cfg.Tar, layout, flags)
 	case cfg.Url != "":
@@ -223,27 +223,18 @@ func (c StoreConfig) validateUrlWrite(flags storeFlags) error {
 	return nil
 }
 
-// storeLockWait says how openStore waits for the lock of a store directory.
-type storeLockWait struct {
-	// stderr receives the note about a wait.
-	stderr io.Writer
-	// none takes no wait: a lock that another process holds fails at once
-	// with an error that wraps errStoreLocked.
-	none bool
-}
-
 // openDirStore opens the store directory dir. With create it creates a
 // missing directory, and without it a missing directory is an error. With
 // readOnly every write through the store fails.
 //
 // The store holds the lock of lockStoreDir on dir until close: a shared lock
-// with readOnly and an exclusive lock without it. ctx and wait serve the
+// with readOnly and an exclusive lock without it. ctx and stderr serve the
 // wait for the lock.
 func openDirStore(
 	ctx context.Context,
 	dir string,
 	create, readOnly bool,
-	wait storeLockWait,
+	stderr io.Writer,
 ) (openedStore, error) {
 	location := fmt.Sprintf("store directory %q", dir)
 
@@ -260,13 +251,7 @@ func openDirStore(
 
 	// The lock comes after the open, so a missing directory of a read-only
 	// store fails with the error of the open.
-	var release func() error
-	if wait.none {
-		release, err = tryLockStoreDir(dir, !readOnly)
-	} else {
-		release, err = lockStoreDir(ctx, dir, !readOnly, wait.stderr)
-	}
-
+	release, err := lockStoreDir(ctx, dir, !readOnly, stderr)
 	if err != nil {
 		return openedStore{}, err
 	}

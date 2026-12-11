@@ -130,7 +130,7 @@ func openPruneStore(
 
 	var s openedStore
 	if cfg.Dir != "" {
-		s, err = openDirStore(ctx, cfg.Dir, false, false, storeLockWait{stderr: stderr})
+		s, err = openDirStore(ctx, cfg.Dir, false, false, stderr)
 	} else {
 		s, err = openS3Store(ctx, cfg.S3)
 	}

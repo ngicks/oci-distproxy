@@ -56,10 +56,6 @@ type SessionOption struct {
 	// the lock of a store directory. A wrapper whose child may still use the
 	// store while it handles an interrupt sets it.
 	detached bool
-	// lockNoWait fails at once with an error that wraps errStoreLocked when
-	// another process holds the lock of the store directory. A copy sets it
-	// for a lock that it takes out of the order of startCopySides.
-	lockNoWait bool
 }
 
 // StartSession opens the store of cfg and serves it on a random port of
@@ -87,7 +83,7 @@ func StartSession(ctx context.Context, cfg Config, opt SessionOption) (*Session,
 
 	s, err := startSession(
 		ctx, cfg, opt.ReadOnly || cfg.Serve.ReadOnly, !opt.NoListen, opt.Signatures, "127.0.0.1:0",
-		opt.flags, storeLockWait{stderr: stderr, none: opt.lockNoWait}, opt.detached,
+		opt.flags, stderr, opt.detached,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("start session: %w", err)
@@ -131,9 +127,8 @@ const (
 // startSession is StartSession and the start of Serve. It listens on addr
 // when listen is set, and serves through the handler only otherwise. It
 // serves the signatures extension when signatures is set.
-// It writes the warnings about the store to wait.stderr, and wait says how
-// to wait for the lock of a store directory. Its errors name the store and
-// carry no prefix of the caller. They name the store flags with
+// It writes the warnings about the store to stderr. Its errors name the
+// store and carry no prefix of the caller. They name the store flags with
 // the prefix flags. With detached it serves after ctx ended, until Close.
 // ctx then bounds the open of the store only.
 //
@@ -147,12 +142,10 @@ func startSession(
 	readOnly, listen, signatures bool,
 	addr string,
 	flags storeFlags,
-	wait storeLockWait,
+	stderr io.Writer,
 	detached bool,
 ) (_ *Session, err error) {
-	stderr := wait.stderr
-
-	store, err := openStore(ctx, cfg.Store, readOnly, flags, wait)
+	store, err := openStore(ctx, cfg.Store, readOnly, flags, stderr)
 	if err != nil {
 		return nil, err
 	}
