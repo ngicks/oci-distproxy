@@ -243,6 +243,16 @@ func gpgCommandStore(t *testing.T) string {
 	t.Helper()
 
 	dir := filepath.Join(t.TempDir(), "store")
+	writeTestImage(t, dir)
+
+	return dir
+}
+
+// writeTestImage writes one image as registry.corp:5000/team/app:v1 into the
+// store directory dir of the registry layout.
+func writeTestImage(t *testing.T, dir string) {
+	t.Helper()
+
 	cfg := distproxy.DefaultConfig()
 	cfg.Store.Dir = dir
 
@@ -282,8 +292,6 @@ func gpgCommandStore(t *testing.T) string {
 		mediaType, sha256Digest(config), len(config), sha256Digest([]byte("layer")),
 	)
 	gpgCommandSend(t, http.MethodPut, base+"/manifests/v1", mediaType, manifest)
-
-	return dir
 }
 
 func gpgCommandSend(t *testing.T, method, url, contentType string, body []byte) *http.Response {

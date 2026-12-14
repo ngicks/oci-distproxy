@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -378,11 +379,29 @@ func startCli(t *testing.T, args ...string) *cliProc {
 func startCliEnv(t *testing.T, env []string, args ...string) *cliProc {
 	t.Helper()
 
+	return startCliProc(t, env, false, args...)
+}
+
+// startCliGroup is startCli in a process group of its own, which the
+// children of the process join, as a shell starts a job in a terminal.
+// interruptGroup then interrupts the group as Ctrl-C does.
+func startCliGroup(t *testing.T, args ...string) *cliProc {
+	t.Helper()
+
+	return startCliProc(t, nil, true, args...)
+}
+
+func startCliProc(t *testing.T, env []string, group bool, args ...string) *cliProc {
+	t.Helper()
+
 	args = append([]string{"--config", filepath.Join(t.TempDir(), "absent.yaml")}, args...)
 
 	cmd := exec.Command(os.Args[0], args...)
 
 	cmd.Env = append(append(os.Environ(), runCliEnv+"=1"), env...)
+	if group {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -401,6 +420,12 @@ func startCliEnv(t *testing.T, env []string, args ...string) *cliProc {
 
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
+	}
+
+	if group {
+		// The cleanup below runs first and ends the process. A child that
+		// outlives it would keep the pipes of the test open.
+		t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
 	}
 
 	p := &cliProc{
@@ -495,6 +520,16 @@ func (p *cliProc) waitNote(t *testing.T, dir string) {
 		case <-timeout:
 			t.Fatalf("%q printed no note; stderr:\n%s", p.cmd.Args, p.stderr.String())
 		}
+	}
+}
+
+// interruptGroup sends SIGINT to the process group of a process of
+// startCliGroup.
+func (p *cliProc) interruptGroup(t *testing.T) {
+	t.Helper()
+
+	if err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
 	}
 }
 
