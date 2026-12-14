@@ -136,7 +136,7 @@ func orasRunCommand(
 	}
 
 	defer func() {
-		if cerr := sess.Close(); cerr != nil {
+		if cerr := sess.closeAfter(ctx); cerr != nil {
 			err = errors.Join(err, fmt.Errorf("%s: %w", name, cerr))
 		}
 	}()

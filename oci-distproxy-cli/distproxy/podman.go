@@ -188,7 +188,7 @@ func runPodman(
 	}
 
 	defer func() {
-		if cerr := sess.Close(); cerr != nil && err == nil {
+		if cerr := sess.closeAfter(ctx); cerr != nil && err == nil {
 			err = fmt.Errorf("podman: %w", cerr)
 		}
 	}()

@@ -150,8 +150,9 @@ func (s *copySide) start(ctx context.Context, cfg Config, stderr io.Writer) erro
 	return nil
 }
 
-// close closes the session of s, and a later close does nothing.
-func (s *copySide) close() error {
+// close closes the session of s at the end of a run whose context is ctx,
+// and a later close does nothing.
+func (s *copySide) close(ctx context.Context) error {
 	if s.sess == nil {
 		return nil
 	}
@@ -159,7 +160,7 @@ func (s *copySide) close() error {
 	sess := s.sess
 	s.sess = nil
 
-	if err := sess.Close(); err != nil {
+	if err := sess.closeAfter(ctx); err != nil {
 		return fmt.Errorf("%s: %w", s.name, err)
 	}
 

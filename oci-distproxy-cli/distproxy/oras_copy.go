@@ -119,7 +119,7 @@ func orasCopy(
 
 	defer func() {
 		for _, side := range []*copySide{&dest, &src} {
-			if cerr := side.close(); cerr != nil {
+			if cerr := side.close(ctx); cerr != nil {
 				err = errors.Join(err, fmt.Errorf("oras cp: %w", cerr))
 			}
 		}
