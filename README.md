@@ -545,7 +545,7 @@ oci-distproxy scp push build-host docker.io/example/app:v1 docker.io/example/db:
 
 - Each push writes `zstd:chunked` layers, as `oci-distproxy podman push` does.
 - Write the host as ssh takes it. A host with a colon fails, because scp always uses the staged store of the far node.
-- Each ref needs its full name with a registry host and a tag, such as `docker.io/example/app:v1`.
+- Each ref needs its full name with a registry host, such as `docker.io/example/app:v1`. A ref without a tag names the tag `latest`.
 - The options after `--` go to the podman of this node. `scp pull` passes them to `podman pull`, and `scp push` passes them to `podman push`. The far podman gets no option.
 - The far staged store keeps the images after the run. This node uses no staged store of its own.
 - The far node takes the lock of its staged store in each step and releases it at the end of the step. Another process may change the far staged store between two steps.
