@@ -95,6 +95,7 @@ func TestInterruptEndsLockWait(t *testing.T) {
 	podman, _ := recordingPodman(t, 0)
 	child, _ := recordingPodman(t, 0)
 	image := "registry.corp:5000/team/app:v1"
+	ssh := newFakeSsh(t)
 
 	for _, tc := range []struct {
 		name string
@@ -112,6 +113,17 @@ func TestInterruptEndsLockWait(t *testing.T) {
 				return []string{
 					"podman", "push", "--dir", dir, "--podman-bin", podman,
 					"docker.io/example/app:v1",
+				}
+			},
+			cli.PodmanWrapperFailure,
+		},
+		{
+			// store hold on the far node waits and prints the note.
+			"podman push --ssh",
+			func(dir string) []string {
+				return []string{
+					"podman", "push", "--ssh", "fake-host:" + dir, "--ssh-bin", ssh.bin,
+					"--remote-bin", ssh.farBin, "--podman-bin", podman, "docker.io/example/app:v1",
 				}
 			},
 			cli.PodmanWrapperFailure,

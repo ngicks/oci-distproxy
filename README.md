@@ -818,7 +818,7 @@ The `--config` flag names the config file. Without it, the `OCI_DISTPROXY_CONF` 
 Without both, the server reads the first of `config.yaml`, `config.yml` and `config.json` in `oci-distproxy` under the user config directory, such as `~/.config/oci-distproxy/config.yaml` on Linux.
 A missing config file is no error. A key without a value keeps the value of the lower layer.
 A string variable set to the empty string counts as unset. An empty boolean variable and an empty list variable fail.
-A store location flag with an empty value fails, such as `--dir ""` from an unset shell variable in `--dir "$STORE"`. This applies to `--dir`, `--tar`, `--url` and `--s3-bucket` and to their `--src-` and `--dest-` forms. The wrappers and `store hold` exit with 125 for it.
+A store location flag with an empty value fails, such as `--dir ""` from an unset shell variable in `--dir "$STORE"`. This applies to `--dir`, `--tar`, `--url`, `--s3-bucket` and `--ssh` and to their `--src-` and `--dest-` forms. The wrappers and `store hold` exit with 125 for it.
 An unknown key produces a warning such as `warning: oci-distproxy: unknown config key: ./config.yaml: serve.colour`.
 
 ```yaml
@@ -845,6 +845,7 @@ serve:
 | `store.s3.region` | `OCI_DISTPROXY_STORE_S3_REGION` | `--s3-region` |
 | `store.s3.endpoint` | `OCI_DISTPROXY_STORE_S3_ENDPOINT` | `--s3-endpoint` |
 | `store.s3.path_style` | `OCI_DISTPROXY_STORE_S3_PATH_STYLE` | `--s3-path-style` |
+| `store.ssh` | `OCI_DISTPROXY_STORE_SSH` | `--ssh` |
 | `store.layout` | `OCI_DISTPROXY_STORE_LAYOUT` | `--layout` |
 | `serve.addr` | `OCI_DISTPROXY_SERVE_ADDR` | `--addr` |
 | `serve.read_only` | `OCI_DISTPROXY_SERVE_READ_ONLY` | `--read-only` |
@@ -857,6 +858,8 @@ serve:
 | `copy.dest_remote` | `OCI_DISTPROXY_COPY_DEST_REMOTE` | `--dest-remote` |
 | `skopeo.bin` | `OCI_DISTPROXY_SKOPEO_BIN` | `--skopeo-bin` |
 | `oras.bin` | `OCI_DISTPROXY_ORAS_BIN` | `--oras-bin` |
+| `ssh.bin` | `OCI_DISTPROXY_SSH_BIN` | `--ssh-bin` |
+| `scp.remote_bin` | `OCI_DISTPROXY_SCP_REMOTE_BIN` | `--remote-bin` |
 | `gpg.sign.key` | `OCI_DISTPROXY_GPG_SIGN_KEY` | `--key` |
 | `gpg.sign.passphrase_file` | `OCI_DISTPROXY_GPG_SIGN_PASSPHRASE_FILE` | `--passphrase-file` |
 | `gpg.verify.key_file` | `OCI_DISTPROXY_GPG_VERIFY_KEY_FILE` | `--key-file` |
