@@ -362,6 +362,8 @@ func TestParseSshLocation(t *testing.T) {
 		{loc: ":/srv", err: "names no host"},
 		{loc: "-oProxyCommand=x:/srv", err: "which ssh would read as an option"},
 		{loc: "host:", err: "the directory after the colon is empty"},
+		{loc: "[::1]:/srv/store", err: "Host alias in ~/.ssh/config"},
+		{loc: "[fe80::1%eth0]", err: "Host alias in ~/.ssh/config"},
 	} {
 		host, dir, err := parseSshLocation(tc.loc, "src-")
 

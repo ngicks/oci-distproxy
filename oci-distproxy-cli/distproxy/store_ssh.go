@@ -145,6 +145,13 @@ func parseSshLocation(loc string, flags storeFlags) (host, dir string, err error
 			flags.flag("ssh"),
 			loc,
 		)
+	case strings.HasPrefix(loc, "["):
+		// The first colon of a bracketed IPv6 address would split the host.
+		return "", "", fmt.Errorf(
+			"%s %q: a bracketed IPv6 address is not supported: "+
+				"name the address with a Host alias in ~/.ssh/config",
+			flags.flag("ssh"), loc,
+		)
 	case strings.HasPrefix(host, "-"):
 		return "", "", fmt.Errorf(
 			"%s %q: the host starts with -, which ssh would read as an option",
