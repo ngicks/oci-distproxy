@@ -66,15 +66,9 @@ func openSshStore(
 		)
 	}
 
-	sshBin, err := lookBin("ssh", remote.bin, "--ssh-bin or ssh.bin")
+	sshBin, err := remote.look()
 	if err != nil {
 		return openedStore{}, err
-	}
-
-	if remote.farBin == "" {
-		return openedStore{}, errors.New(
-			"no oci-distproxy executable of the far node: set --remote-bin or scp.remote_bin",
-		)
 	}
 
 	hold, farDir, err := startFarHold(ctx, sshBin, host, dir, remote.farBin, readOnly, stderr)
@@ -121,6 +115,23 @@ func openSshStore(
 // so a 4 MiB buffer keeps the requests of a blob upload in flight together
 // in place of one 32 KiB request per round trip.
 const sshWriteBuffer = 4 << 20
+
+// look resolves the local ssh executable of r and refuses r without a far
+// executable.
+func (r sshRemote) look() (string, error) {
+	sshBin, err := lookBin("ssh", r.bin, "--ssh-bin or ssh.bin")
+	if err != nil {
+		return "", err
+	}
+
+	if r.farBin == "" {
+		return "", errors.New(
+			"no oci-distproxy executable of the far node: set --remote-bin or scp.remote_bin",
+		)
+	}
+
+	return sshBin, nil
+}
 
 // parseSshLocation splits loc, <host>[:<dir>], at its first colon into the
 // host and the dir. dir is empty without a colon.
@@ -239,12 +250,8 @@ func parseHoldLine(line []byte, readErr error) (string, error) {
 // print their messages to stderr, which the user sees above this error.
 func farHoldError(name, host, farBin string, end childEnd, err error) error {
 	switch {
-	case end.code == 127 || end.code == 126:
-		return fmt.Errorf(
-			"%s: the far node %s has no executable oci-distproxy %q (exit status %d): "+
-				"install oci-distproxy there or set --remote-bin or scp.remote_bin",
-			name, host, farBin, end.code,
-		)
+	case isFarBinMissing(end):
+		return farBinMissingError(name, host, farBin, end)
 	case end.code == 255:
 		return fmt.Errorf("%s: ssh failed with exit status 255: %w", name, err)
 	case end.code != 0:
@@ -253,6 +260,20 @@ func farHoldError(name, host, farBin string, end childEnd, err error) error {
 
 	return fmt.Errorf(
 		"%s: %w: is %q oci-distproxy? set --remote-bin or scp.remote_bin", name, err, farBin,
+	)
+}
+
+// isFarBinMissing reports the exit status of a far shell that did not find
+// or could not run the far command.
+func isFarBinMissing(end childEnd) bool {
+	return end.signal == 0 && (end.code == 127 || end.code == 126)
+}
+
+func farBinMissingError(name, host, farBin string, end childEnd) error {
+	return fmt.Errorf(
+		"%s: the far node %s has no executable oci-distproxy %q (exit status %d): "+
+			"install oci-distproxy there or set --remote-bin or scp.remote_bin",
+		name, host, farBin, end.code,
 	)
 }
 
