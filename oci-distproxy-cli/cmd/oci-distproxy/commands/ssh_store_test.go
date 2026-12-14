@@ -326,3 +326,84 @@ func TestSshFlagsReachTheConfig(t *testing.T) {
 		}
 	}
 }
+
+// TestSshFlagsReachTheStore gives --ssh-bin and --remote-bin as flags to
+// every command that opens a store, and expects the error about each named
+// executable.
+func TestSshFlagsReachTheStore(t *testing.T) {
+	tool := writeScript(t, filepath.Join(t.TempDir(), "tool"), "exit 0\n")
+	keys := filepath.Join(t.TempDir(), "keys.asc")
+
+	if err := os.WriteFile(keys, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		// args returns the command line with the store loc and the ssh flags
+		// before the operands.
+		args func(loc, dest string, ssh []string) []string
+	}{
+		{"serve", func(loc, _ string, ssh []string) []string {
+			return slices.Concat([]string{"serve", "--ssh", loc}, ssh)
+		}},
+		{"skopeo copy", func(loc, dest string, ssh []string) []string {
+			return slices.Concat(
+				[]string{"skopeo", "copy", "--skopeo-bin", tool, "--src-ssh", loc, "--dest-dir", dest},
+				ssh, []string{"docker.io/x/y:v1"},
+			)
+		}},
+		{"oras cp", func(loc, dest string, ssh []string) []string {
+			return slices.Concat(
+				[]string{"oras", "cp", "--oras-bin", tool, "--src-ssh", loc, "--dest-dir", dest},
+				ssh, []string{"docker.io/x/y:v1"},
+			)
+		}},
+		{"oras manifest fetch", func(loc, _ string, ssh []string) []string {
+			return slices.Concat(
+				[]string{"oras", "manifest", "fetch", "--oras-bin", tool, "--ssh", loc},
+				ssh, []string{"docker.io/x/y:v1"},
+			)
+		}},
+		{"gpg sign", func(loc, _ string, ssh []string) []string {
+			return slices.Concat(
+				[]string{
+					"gpg", "sign", "--skopeo-bin", tool,
+					"--key", "0123456789ABCDEF0123456789ABCDEF01234567", "--ssh", loc,
+				},
+				ssh, []string{"docker.io/x/y:v1"},
+			)
+		}},
+		{"gpg verify", func(loc, _ string, ssh []string) []string {
+			return slices.Concat(
+				[]string{"gpg", "verify", "--skopeo-bin", tool, "--key-file", keys, "--ssh", loc},
+				ssh, []string{"docker.io/x/y:v1"},
+			)
+		}},
+	} {
+		t.Run(tc.name+" --ssh-bin", func(t *testing.T) {
+			sshBin := filepath.Join(t.TempDir(), "absent-ssh")
+
+			args := tc.args("fake-host:"+t.TempDir(), t.TempDir(), []string{"--ssh-bin", sshBin})
+
+			code, stderr := executeScp(t, args...)
+			if code == 0 || !strings.Contains(stderr, `ssh executable "`+sshBin+`"`) {
+				t.Errorf("%q = %d, %q; want the error about %s", args, code, stderr, sshBin)
+			}
+		})
+
+		t.Run(tc.name+" --remote-bin", func(t *testing.T) {
+			f := newFakeSsh(t)
+			farBin := filepath.Join(t.TempDir(), "absent-oci-distproxy")
+
+			args := tc.args("fake-host:"+t.TempDir(), t.TempDir(),
+				[]string{"--ssh-bin", f.bin, "--remote-bin", farBin})
+
+			code, stderr := executeScp(t, args...)
+			if code == 0 ||
+				!strings.Contains(stderr, `has no executable oci-distproxy "`+farBin+`"`) {
+				t.Errorf("%q = %d, %q; want the error about %s", args, code, stderr, farBin)
+			}
+		})
+	}
+}
