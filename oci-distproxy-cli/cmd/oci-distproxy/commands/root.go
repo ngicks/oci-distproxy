@@ -37,6 +37,7 @@ func rootCmd() *cobra.Command {
 	gpgCmd(cmd, &flagConfig)
 	orasCmd(cmd, &flagConfig)
 	storeCmd(cmd, &flagConfig)
+	scpCmd(cmd, &flagConfig)
 	versionCmd(cmd)
 
 	return cmd
