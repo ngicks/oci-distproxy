@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -174,6 +176,52 @@ func TestPodmanPushPullOverSsh(t *testing.T) {
 	if err != nil || files == 0 {
 		t.Errorf("far store holds %d entries below docker, %v; want the pushed image", files, err)
 	}
+}
+
+// TestPodmanPushPullOverSshStagedStore pushes into the staged store of the
+// far node and pulls from it, with --ssh naming the host only. The far node
+// shares the user cache directory of the test, so the image lands in the
+// staged store of this directory. The four ssh commands prove that the
+// image travelled through ssh.
+func TestPodmanPushPullOverSshStagedStore(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("XDG_CACHE_HOME names the user cache directory on Linux only")
+	}
+
+	requirePodman(t)
+
+	f := newFakeSsh(t)
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+
+	ref := testImageRef("ssh-staged")
+	importPodmanImage(t, ref, "ssh staged image")
+
+	sshFlags := []string{"--ssh", "fake-host", "--ssh-bin", f.bin, "--remote-bin", f.farBin}
+
+	if err := executePodman(t, slices.Concat(
+		[]string{"podman", "push"}, sshFlags, []string{ref, "--", "--quiet"},
+	)...); err != nil {
+		t.Fatalf("podman push --ssh fake-host: %v", err)
+	}
+
+	podman(t, "rmi", ref)
+
+	if err := executePodman(t, slices.Concat(
+		[]string{"podman", "pull"}, sshFlags, []string{ref, "--", "--quiet"},
+	)...); err != nil {
+		t.Fatalf("podman pull --ssh fake-host: %v", err)
+	}
+
+	if !podmanImageExists(t, ref) {
+		t.Errorf("podman pull --ssh fake-host of the pushed %s left no image", ref)
+	}
+
+	if _, err := os.Stat(filepath.Join(cache, "oci-distproxy", "store", "docker")); err != nil {
+		t.Errorf("staged store of the far node holds no registry layout: %v", err)
+	}
+
+	f.assertGone(t, 4)
 }
 
 func TestSshStoreFailuresExitWith125(t *testing.T) {
