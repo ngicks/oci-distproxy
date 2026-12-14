@@ -241,9 +241,10 @@ func farEnviron() []string {
 
 func subsystem(name string) int {
 	if name != "sftp" || os.Getenv(EnvNoSftp) != "" {
-		// The message of OpenSSH for a subsystem the server refuses.
+		// The message and the exit status of OpenSSH 10.6 for a subsystem
+		// the server refuses.
 		_, _ = fmt.Fprintln(os.Stderr, "subsystem request failed on channel 0")
-		return 1
+		return 255
 	}
 
 	if err := recordPid(os.Getenv(EnvSftpPids)); err != nil {
