@@ -76,6 +76,43 @@ func TestServeSshInterruptedFromTerminal(t *testing.T) {
 	assertLockFree(t, far)
 }
 
+// TestPodmanPushSshInterruptedFromTerminal interrupts podman push --ssh as
+// Ctrl-C does while podman runs. The interrupt also ends both ssh commands,
+// and the wrapper exits with the status of the podman that the interrupt
+// ended.
+func TestPodmanPushSshInterruptedFromTerminal(t *testing.T) {
+	f := newFakeSsh(t)
+	farPids := f.sshd(t)
+	far := t.TempDir()
+	podmanBin, ready, podmanPid := sleepingPodman(t)
+
+	p := startCliGroup(t,
+		"podman", "push", "--podman-bin", podmanBin, "--ssh", "fake-host:"+far,
+		"--ssh-bin", f.bin, "--remote-bin", f.farBin, "docker.io/example/app:v1",
+	)
+
+	if !waitForPath(ready) {
+		t.Fatalf("podman did not start; stderr:\n%s", p.drainStderr())
+	}
+
+	p.interruptGroup(t)
+
+	if code, want := p.wait(t), 128+int(syscall.SIGINT); code != want {
+		t.Errorf("interrupted podman push --ssh exited with %d, want %d; stderr:\n%s",
+			code, want, p.stderrText())
+	}
+
+	if strings.Contains(p.stderrText(), "exited with status") {
+		t.Errorf("stderr of the interrupted podman push --ssh names an ssh status:\n%s",
+			p.stderrText())
+	}
+
+	waitFarGone(t, podmanPid, 1)
+	f.assertGone(t, 2)
+	waitFarGone(t, farPids, 1)
+	assertLockFree(t, far)
+}
+
 // TestScpInterruptEndsFarPodman interrupts scp as Ctrl-C does while the
 // podman of the far node runs. The far podman ends, and the far lock is
 // free afterwards.
