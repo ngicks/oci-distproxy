@@ -40,6 +40,10 @@ const (
 	// EnvSftpHang names a file that an SFTP session creates before it waits
 	// without an answer until a signal ends it.
 	EnvSftpHang = "FAKE_SSH_SFTP_HANG"
+	// EnvFar holds NAME=VALUE lines that the far command gets on top of the
+	// environment of the run, so that the far node can differ from this one,
+	// e.g. in its podman storage and its cache directory.
+	EnvFar = "FAKE_SSH_FAR_ENV"
 )
 
 // Main runs ssh with args, the arguments after the program name, and
@@ -103,10 +107,38 @@ func command(line string) int {
 		return 255
 	}
 
-	err = syscall.Exec(sh, []string{"sh", "-c", "exec " + line}, os.Environ())
+	err = syscall.Exec(sh, []string{"sh", "-c", "exec " + line}, farEnviron())
 	_, _ = fmt.Fprintf(os.Stderr, "fake ssh: exec %s: %v\n", sh, err)
 
 	return 255
+}
+
+// farEnviron returns the environment of the run with the lines of EnvFar in
+// place of the variables they name, and without EnvFar.
+func farEnviron() []string {
+	replaced := map[string]bool{EnvFar: true}
+
+	var extra []string
+
+	for kv := range strings.Lines(os.Getenv(EnvFar)) {
+		kv = strings.TrimSuffix(kv, "\n")
+		if name, _, ok := strings.Cut(kv, "="); ok {
+			replaced[name] = true
+
+			extra = append(extra, kv)
+		}
+	}
+
+	env := make([]string, 0, len(os.Environ())+len(extra))
+
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if !replaced[name] {
+			env = append(env, kv)
+		}
+	}
+
+	return append(env, extra...)
 }
 
 func subsystem(name string) int {
