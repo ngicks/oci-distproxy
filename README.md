@@ -158,7 +158,7 @@ Many readers run together. A writer runs alone.
 - A process that finds the lock taken prints one note that names the directory on standard error and waits. An interrupt ends the wait. A wrapper and `store hold` then exit with 125. `serve` and `prune` then exit with 1.
 - `skopeo copy` and `oras cp` lock their two store directories in the order of their paths. Two copies in opposite directions therefore both finish. A copy locks a destination directory that it creates after its source. Two copies in opposite directions can then wait for each other until an interrupt.
 - A copy waits for its own lock until an interrupt when its source and its destination are two mounts of one directory or two other paths that the wrapper cannot recognise as one directory.
-- Tar, URL and S3 stores take no lock.
+- Tar, URL and S3 stores take no lock. An ssh store takes the lock of the store directory on the far node.
 - The lock works on Linux and macOS. flock on a directory over NFS depends on the server.
 
 `oci-distproxy store hold` takes the lock and holds it for another program.
@@ -172,7 +172,7 @@ $ oci-distproxy store hold --dir ./store
 - It holds the lock until its standard input reaches end of file or an interrupt arrives, and then exits with 0.
 - It takes the exclusive lock. `--read-only` takes the shared lock.
 - Without a store flag it holds the staged store. See [Staged store](#staged-store). It creates a missing directory unless `--read-only` is set.
-- It refuses a tar, URL or S3 store. A failure exits with 125.
+- It refuses a tar, URL, S3 or ssh store. A failure exits with 125.
 
 ## Export layouts are not durable forms
 
@@ -355,7 +355,7 @@ Prune works offline. Stop every server on the store before running it, because a
 Prune holds the exclusive lock of a store directory, so it waits for every server on the same directory to stop. An S3 store has no lock.
 Prune handles a directory or an S3 store of the layout `modified-oci` or `flat`. The default layout is `registry`, so pass `--layout`.
 It refuses the `registry` layout with `store layout "registry" is not supported`.
-It refuses a tar store with `--tar is set: prune needs a store it can list and write`. A URL store fails the same way with `--url is set`, with or without `--url-write`.
+It refuses a tar store with `--tar is set: prune needs a store it can list and write`. A URL store fails the same way with `--url is set`, with or without `--url-write`. An ssh store fails the same way with `--ssh is set`.
 Prune also refuses a store where a reachable manifest names a blob by a non-sha256 digest that the pool lacks, a ref directory whose name lies outside the path alphabet of the storage driver, and a `refset.json` that is a directory.
 Earlier versions left the first kind of store, and pushing the image again with this version mends it. A refused run reports `nothing changed` and leaves the store as it is.
 

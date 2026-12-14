@@ -38,8 +38,8 @@ type sshRemote struct {
 // with readOnly and exclusive without it, and prints the absolute
 // directory. Without readOnly it also creates a missing directory. The
 // second runs the SFTP subsystem, and the store reads and writes the far
-// directory through it. The wrapper passes ssh nothing but the host and the
-// command, so every setting of the ssh configuration of the user applies.
+// directory through it. The wrapper passes ssh no option that changes the
+// connection, so every setting of the ssh configuration of the user applies.
 //
 // close ends the SFTP session first and the hold after it, so the far lock
 // outlives every access. The end of ctx ends the open with an error that

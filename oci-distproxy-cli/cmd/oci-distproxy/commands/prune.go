@@ -26,8 +26,8 @@ removes the files the report lists and the empty directories that finished
 uploads leave under .uploads.
 
 prune takes a store directory or an s3 store of the layout modified-oci or
-flat. It never touches a store of the layout registry, and it refuses a tar
-or url store.
+flat. It never touches a store of the layout registry, and it refuses a tar,
+url or ssh store.
 Pass --layout, because the default layout is registry.
 
 prune is offline. No server may run on the store while prune runs: a blob
