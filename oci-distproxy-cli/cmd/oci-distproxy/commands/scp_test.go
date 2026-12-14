@@ -130,6 +130,12 @@ func TestScpRefReachesFarNodeUnchanged(t *testing.T) {
 // exit status from scp. The far oci-distproxy is the real one with a fake
 // podman.
 func TestScpPassesPodmanExitStatus(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip(
+			"XDG_CACHE_HOME names the user cache directory of the far node on Linux only",
+		)
+	}
+
 	for _, tc := range []struct {
 		name      string
 		verb      string
@@ -300,6 +306,12 @@ func TestScpInterruptDuringFarCommand(t *testing.T) {
 // node whose podman uses a driver other than overlay, and none from an
 // overlay node.
 func TestScpPullNotesWholeLayers(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip(
+			"XDG_CACHE_HOME names the user cache directory of the far node on Linux only",
+		)
+	}
+
 	for _, tc := range []struct {
 		driver string
 		want   int
