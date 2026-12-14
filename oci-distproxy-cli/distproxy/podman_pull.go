@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 )
@@ -76,8 +77,10 @@ type PodmanPullRun struct {
 // StagedStoreDir. A missing staged store is an error, because a pull never
 // creates a store.
 func PodmanPull(ctx context.Context, cfg Config, run PodmanPullRun) (exitCode int, err error) {
-	return podmanPull(ctx, cfg, run, pullBatchLimit{refs: pullBatchRefs, bytes: pullBatchBytes})
+	return podmanPull(ctx, cfg, run, defaultPullBatchLimit, 0)
 }
+
+var defaultPullBatchLimit = pullBatchLimit{refs: pullBatchRefs, bytes: pullBatchBytes}
 
 const (
 	// pullBatchRefs and pullBatchBytes bound one podman pull. Linux takes
@@ -93,11 +96,14 @@ type pullBatchLimit struct {
 	bytes int
 }
 
+// podmanPull is PodmanPull with the bounds limit of one podman pull and the
+// termGrace of podmanPlan.
 func podmanPull(
 	ctx context.Context,
 	cfg Config,
 	run PodmanPullRun,
 	limit pullBatchLimit,
+	termGrace time.Duration,
 ) (int, error) {
 	options, allTags := takeAllTags(run.Args)
 
@@ -134,6 +140,7 @@ func podmanPull(
 		readOnly:   true,
 		extraHosts: hosts,
 		policy:     policy,
+		termGrace:  termGrace,
 		args: func(_ string, files podmanFiles, sess *Session) ([][]string, error) {
 			names, err := pullNames(ctx, sess, run.All, allTags, refs)
 			if err != nil {

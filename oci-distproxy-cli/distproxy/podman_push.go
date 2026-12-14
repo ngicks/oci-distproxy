@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 )
 
 // PodmanPushRun is one run of podman push through PodmanPush.
@@ -55,6 +56,16 @@ type PodmanPushRun struct {
 // StagedStoreDir, which is created when missing. A missing podman and a
 // remote podman leave no staged store behind.
 func PodmanPush(ctx context.Context, cfg Config, run PodmanPushRun) (exitCode int, err error) {
+	return podmanPush(ctx, cfg, run, 0)
+}
+
+// podmanPush is PodmanPush with the termGrace of podmanPlan.
+func podmanPush(
+	ctx context.Context,
+	cfg Config,
+	run PodmanPushRun,
+	termGrace time.Duration,
+) (exitCode int, err error) {
 	var staged bool
 
 	cfg.Store, staged, err = cfg.Store.withStagedStore(run.UserCacheDir)
@@ -71,6 +82,7 @@ func PodmanPush(ctx context.Context, cfg Config, run PodmanPushRun) (exitCode in
 		args: func(addr string, _ podmanFiles, _ *Session) ([][]string, error) {
 			return [][]string{pushArgs(addr, image, run.Args)}, nil
 		},
+		termGrace: termGrace,
 	}
 
 	// A push that podman refuses to run leaves no staged store behind.

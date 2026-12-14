@@ -32,10 +32,12 @@ type ScpRun struct {
 // into the podman storage of this node, and returns the exit code of the
 // podman that failed.
 //
-// For each ref, the far oci-distproxy cfg.Scp.RemoteBin runs podman push of
-// the ref into its staged store through ssh. PodmanPull then pulls every ref
-// from that staged store as the store --ssh run.Host. Each far command takes
-// the lock of the far store by itself and releases it when it ends.
+// The far oci-distproxy cfg.Scp.RemoteBin runs ScpFarPush of run.Refs
+// through ssh, which pushes each ref into the staged store of the far node.
+// PodmanPull then pulls every ref from that staged store as the store --ssh
+// run.Host. Each far command takes the lock of the far store by itself and
+// releases it when it ends. The far command reads its stdin until EOF, and
+// ScpPull closes it when ctx ends, so the far command ends with the run.
 //
 // ScpPull prints one note to run.Stderr before the local pull when podman
 // info of this node names a storage driver other than overlay. podman then
@@ -46,7 +48,8 @@ type ScpRun struct {
 // podman, or 125 for a failure of the far wrapper. The error reports a
 // failure of the wrapper: a bad host or ref, a missing ssh or podman, a far
 // node without the oci-distproxy executable, a failure of ssh itself, an
-// error of PodmanPull and the end of ctx while a far command runs.
+// error of PodmanPull, a far oci-distproxy too old for scp, and the end of
+// ctx while a far command runs.
 func ScpPull(ctx context.Context, cfg Config, run ScpRun) (exitCode int, err error) {
 	const name = "scp pull"
 
@@ -61,10 +64,8 @@ func ScpPull(ctx context.Context, cfg Config, run ScpRun) (exitCode int, err err
 		return 0, fmt.Errorf("%s: %w", name, err)
 	}
 
-	for _, ref := range run.Refs {
-		if code, err := far.run(ctx, run, "podman", "push", ref); err != nil || code != 0 {
-			return code, wrapScpError(name, err)
-		}
+	if code, err := far.run(ctx, run, "push"); err != nil || code != 0 {
+		return code, wrapScpError(name, err)
 	}
 
 	if ctx.Err() != nil {
@@ -87,8 +88,8 @@ func ScpPull(ctx context.Context, cfg Config, run ScpRun) (exitCode int, err err
 //
 // PodmanPush pushes each ref into the staged store of the far node as the
 // store --ssh run.Host. The far oci-distproxy cfg.Scp.RemoteBin then runs
-// podman pull of every ref from its staged store through ssh. Exit code and
-// error follow ScpPull.
+// ScpFarPull of every ref through ssh, which pulls from its staged store.
+// The far command, exit code and error follow ScpPull.
 func ScpPush(ctx context.Context, cfg Config, run ScpRun) (exitCode int, err error) {
 	const name = "scp push"
 
@@ -115,7 +116,7 @@ func ScpPush(ctx context.Context, cfg Config, run ScpRun) (exitCode int, err err
 		}
 	}
 
-	code, err := far.run(ctx, run, slices.Concat([]string{"podman", "pull"}, run.Refs)...)
+	code, err := far.run(ctx, run, "pull")
 
 	return code, wrapScpError(name, err)
 }
@@ -176,25 +177,23 @@ func (c Config) withScpStore(host string) Config {
 	return c
 }
 
-// run runs the far oci-distproxy with args and returns its exit status. The
-// streams of the far command are the streams of run, and stdin is empty.
-func (f scpFar) run(ctx context.Context, run ScpRun, args ...string) (int, error) {
-	name := fmt.Sprintf("%s on %s", strings.Join(args[:2], " "), f.host)
+// run runs scp far <verb> of the far oci-distproxy with the refs of run,
+// and returns its exit status. The streams of the far command are the
+// streams of run.
+func (f scpFar) run(ctx context.Context, run ScpRun, verb string) (int, error) {
+	name := fmt.Sprintf("scp far %s on %s", verb, f.host)
 
 	if ctx.Err() != nil {
 		return 0, fmt.Errorf("%s: %w", name, context.Cause(ctx))
 	}
 
-	end, err := runChildEnd(ctx, childProcess{
-		name:   name,
-		bin:    f.sshBin,
-		args:   []string{f.host, shellQuote(slices.Concat([]string{f.farBin}, args))},
-		stdout: run.Stdout,
-		stderr: run.Stderr,
-		// ssh passes no signal to the far command. The end of ssh closes the
-		// connection, which is the only interrupt the far node gets.
-		termGrace: 0,
-		killGrace: sshStopGrace,
+	far, err := runFarCommand(ctx, farCommand{
+		name:    name,
+		sshBin:  f.sshBin,
+		host:    f.host,
+		farArgs: slices.Concat([]string{f.farBin, "scp", "far", verb}, run.Refs),
+		stdout:  run.Stdout,
+		stderr:  run.Stderr,
 	})
 
 	// A signal of the terminal reaches ssh as well, and ssh may end before
@@ -203,11 +202,15 @@ func (f scpFar) run(ctx context.Context, run ScpRun, args ...string) (int, error
 		return 0, fmt.Errorf("%s: %w", name, context.Cause(ctx))
 	}
 
+	end := far.end
+
 	switch {
 	case err != nil:
 		return 0, err
 	case isFarBinMissing(end):
 		return 0, farBinMissingError(name, f.host, f.farBin, end)
+	case far.line == nil && isFarTooOld(end, far.stderrTail):
+		return 0, farTooOldError(name, f.host, f.farBin)
 	case end.signal != 0:
 		return 0, fmt.Errorf("%s: ssh ended by signal %v", name, end.signal)
 	case end.code == 255:

@@ -111,7 +111,18 @@ func TestScpRefReachesFarNodeUnchanged(t *testing.T) {
 		t.Errorf("scp pull = %d, want the exit status 7 of the far node; stderr:\n%s", code, stderr)
 	}
 
-	if got, want := readArgv(t, argv), []string{"podman", "push", ref}; !slices.Equal(got, want) {
+	if got, want := readArgv(
+		t,
+		argv,
+	), []string{
+		"scp",
+		"far",
+		"push",
+		ref,
+	}; !slices.Equal(
+		got,
+		want,
+	) {
 		t.Errorf("far arguments = %q, want %q", got, want)
 	}
 
@@ -255,12 +266,14 @@ func TestScpWrapperFailuresExitWith125(t *testing.T) {
 }
 
 // TestScpInterruptDuringFarCommand interrupts scp pull while the far
-// command runs. The far command ends with ssh, and no local pull follows.
+// command runs. The far command sees the EOF of its stdin, and no local pull
+// follows.
 func TestScpInterruptDuringFarCommand(t *testing.T) {
 	f := newFakeSsh(t)
-	ready := filepath.Join(t.TempDir(), "ready")
-	far := writeScript(t, filepath.Join(f.farDir, "sleeper"),
-		": > "+shellWord(ready)+"\nexec sleep 60\n")
+	dir := t.TempDir()
+	ready, eof := filepath.Join(dir, "ready"), filepath.Join(dir, "eof")
+	far := writeScript(t, filepath.Join(f.farDir, "reader"),
+		": > "+shellWord(ready)+"\ncat > /dev/null\n: > "+shellWord(eof)+"\n")
 	local, localArgv := scpPodman(t, "vfs", 0)
 
 	p := startCli(t,
@@ -297,6 +310,10 @@ func TestScpInterruptDuringFarCommand(t *testing.T) {
 
 	if _, err := os.Stat(localArgv); err == nil {
 		t.Error("the local podman ran after the interrupt")
+	}
+
+	if _, err := os.Stat(eof); err != nil {
+		t.Errorf("the far command saw no EOF of its stdin: %v", err)
 	}
 
 	f.assertGone(t, 1)

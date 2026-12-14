@@ -23,11 +23,15 @@ without a store flag.
 
 --ssh-bin (ssh.bin) names the ssh executable, and --remote-bin
 (scp.remote_bin) the oci-distproxy executable of the far node. The far
-oci-distproxy reads its own config file and environment.`,
+oci-distproxy reads its own config file and environment, except the store
+settings: it always uses its staged store. The far oci-distproxy must know
+scp, or scp fails with 125. An interrupt or a lost connection ends the far
+podman.`,
 	}
 
 	scpPullCmd(cmd, flagConfig)
 	scpPushCmd(cmd, flagConfig)
+	scpFarCmd(cmd, flagConfig)
 
 	parent.AddCommand(cmd)
 }
