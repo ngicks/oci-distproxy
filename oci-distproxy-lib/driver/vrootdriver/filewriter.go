@@ -1,7 +1,6 @@
 package vrootdriver
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +14,7 @@ type fileWriter struct {
 	fsys      vroot.Fs[vroot.File]
 	subPath   string
 	file      vroot.File
-	bw        *bufio.Writer
+	bw        *writeBuffer
 	size      int64
 	closed    bool
 	committed bool

@@ -3,7 +3,6 @@
 package vrootdriver
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -61,7 +60,8 @@ type Option func(*options)
 
 // WithWriteBufferSize sets the size of the buffer of each writer of the
 // Driver. Without it, or with a size of 0 or less, the buffer has the size of
-// bufio.NewWriter.
+// bufio.NewWriter. The buffer of a writer grows with the data it holds, so a
+// small file costs no buffer of the full size.
 //
 // The registry writes a blob in small pieces. A file system whose every
 // write costs a round trip, such as one over SFTP, gets the pieces in large
@@ -185,17 +185,9 @@ func (d *driver) Writer(
 		fsys:    d.fsys,
 		subPath: subPath,
 		file:    f,
-		bw:      d.newBufWriter(f),
+		bw:      newWriteBuffer(f, d.writeBufferSize),
 		size:    size,
 	}, nil
-}
-
-func (d *driver) newBufWriter(f vroot.File) *bufio.Writer {
-	if d.writeBufferSize > 0 {
-		return bufio.NewWriterSize(f, d.writeBufferSize)
-	}
-
-	return bufio.NewWriter(f)
 }
 
 func (d *driver) Stat(_ context.Context, subPath string) (storagedriver.FileInfo, error) {

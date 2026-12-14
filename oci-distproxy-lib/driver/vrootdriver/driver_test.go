@@ -96,6 +96,112 @@ func TestDriverWriteBufferJoinsWrites(t *testing.T) {
 	}
 }
 
+func TestDriverWriteBufferSizes(t *testing.T) {
+	const size = 64 << 10
+
+	for _, tc := range []struct {
+		name   string
+		size   int
+		pieces []int
+		want   []int
+	}{
+		{"write larger than the buffer", size, []int{size + 1}, []int{size + 1}},
+		{"buffer size and a tail", size, repeat(1<<10, 64+3), []int{size, 3 << 10}},
+		{"small write", size, []int{10}, []int{10}},
+		{"size 0 keeps the default", 0, repeat(1<<10, 8), []int{4096, 4096}},
+		{"negative size keeps the default", -1, repeat(1<<10, 8), []int{4096, 4096}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			fsys := newOsFs(t)
+
+			var sizes []int
+
+			d := vrootdriver.New(
+				writeSizesFs{Fs: fsys, sizes: &sizes},
+				vrootdriver.WithWriteBufferSize(tc.size),
+			)
+
+			w, err := d.Writer(ctx, "/blob", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var written []byte
+
+			for i, n := range tc.pieces {
+				piece := bytes.Repeat([]byte{byte('a' + i%26)}, n)
+				written = append(written, piece...)
+
+				if _, err := w.Write(piece); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if err := w.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			if !slices.Equal(sizes, tc.want) {
+				t.Errorf("writes of the file = %v, want %v", sizes, tc.want)
+			}
+
+			got, err := d.GetContent(ctx, "/blob")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !bytes.Equal(got, written) {
+				t.Errorf(
+					"content of %d bytes differs from the %d bytes written",
+					len(got),
+					len(written),
+				)
+			}
+		})
+	}
+}
+
+func TestDriverWriteBufferCancel(t *testing.T) {
+	ctx := t.Context()
+
+	var sizes []int
+
+	d := vrootdriver.New(
+		writeSizesFs{Fs: newOsFs(t), sizes: &sizes},
+		vrootdriver.WithWriteBufferSize(1<<20),
+	)
+
+	w, err := d.Writer(ctx, "/blob", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := w.Write([]byte("unflushed")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.Cancel(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(sizes) != 0 {
+		t.Errorf("writes of the cancelled file = %v, want none", sizes)
+	}
+
+	if _, err := d.Stat(ctx, "/blob"); err == nil {
+		t.Error("the cancelled file exists")
+	}
+}
+
+func repeat(n, count int) []int {
+	return slices.Repeat([]int{n}, count)
+}
+
 // writeSizesFs records the size of each write to a file it opens.
 type writeSizesFs struct {
 	vroot.Fs[vroot.File]
