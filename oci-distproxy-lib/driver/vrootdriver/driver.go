@@ -44,12 +44,40 @@ type baseEmbed struct {
 // New returns a Driver that stores registry content in fsys.
 //
 // A read-only fsys makes every mutating method return an error.
-func New(fsys vroot.Fs[vroot.File]) *Driver {
-	return &Driver{baseEmbed{base.Base{StorageDriver: &driver{fsys: fsys}}}}
+func New(fsys vroot.Fs[vroot.File], opts ...Option) *Driver {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+
+	return &Driver{baseEmbed{base.Base{StorageDriver: &driver{
+		fsys:            fsys,
+		writeBufferSize: o.writeBufferSize,
+	}}}}
+}
+
+// Option configures a Driver.
+type Option func(*options)
+
+// WithWriteBufferSize sets the size of the buffer of each writer of the
+// Driver. Without it, or with a size of 0 or less, the buffer has the size of
+// bufio.NewWriter.
+//
+// The registry writes a blob in small pieces. A file system whose every
+// write costs a round trip, such as one over SFTP, gets the pieces in large
+// writes through a large buffer, and may send the parts of one write at
+// once.
+func WithWriteBufferSize(size int) Option {
+	return func(o *options) { o.writeBufferSize = size }
+}
+
+type options struct {
+	writeBufferSize int
 }
 
 type driver struct {
-	fsys vroot.Fs[vroot.File]
+	fsys            vroot.Fs[vroot.File]
+	writeBufferSize int
 }
 
 func (d *driver) Name() string {
@@ -157,9 +185,17 @@ func (d *driver) Writer(
 		fsys:    d.fsys,
 		subPath: subPath,
 		file:    f,
-		bw:      bufio.NewWriter(f),
+		bw:      d.newBufWriter(f),
 		size:    size,
 	}, nil
+}
+
+func (d *driver) newBufWriter(f vroot.File) *bufio.Writer {
+	if d.writeBufferSize > 0 {
+		return bufio.NewWriterSize(f, d.writeBufferSize)
+	}
+
+	return bufio.NewWriter(f)
 }
 
 func (d *driver) Stat(_ context.Context, subPath string) (storagedriver.FileInfo, error) {

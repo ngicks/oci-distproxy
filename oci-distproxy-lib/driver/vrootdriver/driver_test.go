@@ -3,6 +3,8 @@ package vrootdriver_test
 import (
 	"bytes"
 	"io"
+	"io/fs"
+	"slices"
 	"testing"
 
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
@@ -45,6 +47,78 @@ func TestDriverSuiteMemFs(t *testing.T) {
 	testsuites.Driver(t, func() (storagedriver.StorageDriver, error) {
 		return vrootdriver.New(fsys), nil
 	}, false)
+}
+
+func TestDriverSuiteWriteBuffer(t *testing.T) {
+	if !testing.Short() {
+		t.Skip("memfs suite needs -short: the full suite holds a 5 GiB file in memory")
+	}
+
+	fsys := memfs.New("mem")
+
+	testsuites.Driver(t, func() (storagedriver.StorageDriver, error) {
+		return vrootdriver.New(fsys, vrootdriver.WithWriteBufferSize(4<<20)), nil
+	}, false)
+}
+
+func TestDriverWriteBufferJoinsWrites(t *testing.T) {
+	ctx := t.Context()
+
+	var sizes []int
+
+	d := vrootdriver.New(
+		writeSizesFs{Fs: newOsFs(t), sizes: &sizes},
+		vrootdriver.WithWriteBufferSize(1<<20),
+	)
+
+	w, err := d.Writer(ctx, "/blob", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	piece := bytes.Repeat([]byte("x"), 32<<10)
+	for range 3 * 32 {
+		if _, err := w.Write(piece); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := w.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []int{1 << 20, 1 << 20, 1 << 20}; !slices.Equal(sizes, want) {
+		t.Errorf("writes of the file = %v, want %v", sizes, want)
+	}
+}
+
+// writeSizesFs records the size of each write to a file it opens.
+type writeSizesFs struct {
+	vroot.Fs[vroot.File]
+	sizes *[]int
+}
+
+func (f writeSizesFs) OpenFile(name string, flag int, perm fs.FileMode) (vroot.File, error) {
+	file, err := f.Fs.OpenFile(name, flag, perm)
+	if err != nil {
+		return nil, err
+	}
+
+	return writeSizesFile{File: file, sizes: f.sizes}, nil
+}
+
+type writeSizesFile struct {
+	vroot.File
+	sizes *[]int
+}
+
+func (f writeSizesFile) Write(p []byte) (int, error) {
+	*f.sizes = append(*f.sizes, len(p))
+	return f.File.Write(p)
 }
 
 func TestDriverReadOnlyFs(t *testing.T) {
