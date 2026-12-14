@@ -167,6 +167,11 @@ type LoadConfigOption struct {
 	Path string
 	// Flags is the layer of the explicitly set flags.
 	Flags ConfigPartial
+	// StoreFlagsOnly takes the store from the defaults and Flags only. The
+	// store of the config file and of the environment is left out. A program
+	// that another node starts sets it, so that the store the other node
+	// names is the store it gets.
+	StoreFlagsOnly bool
 	// LookupEnv reads the environment. It is os.LookupEnv when nil.
 	LookupEnv func(key string) (string, bool)
 }
@@ -202,6 +207,10 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 
 	if err := checkStoreLocationFlags(opt.Flags); err != nil {
 		return Config{}, nil, err
+	}
+
+	if opt.StoreFlagsOnly {
+		file.Store, env.Store = und.Undefined[StoreConfigPartial](), und.Undefined[StoreConfigPartial]()
 	}
 
 	var base ConfigPartial

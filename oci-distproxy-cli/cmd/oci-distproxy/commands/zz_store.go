@@ -65,16 +65,22 @@ func readSshFlags(f distproxy.PartialFlagSet, flags *distproxy.ConfigPartial) er
 }
 
 // storeConfig loads the config of a command with the store flags of cmd on
-// top, and writes the warnings to the stderr of cmd.
-func storeConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, error) {
+// top, and writes the warnings to the stderr of cmd. With storeFlagsOnly the
+// store comes from the flags alone.
+func storeConfig(
+	cmd *cobra.Command,
+	flagConfig string,
+	storeFlagsOnly bool,
+) (distproxy.Config, error) {
 	store, err := storeFlags(cmd)
 	if err != nil {
 		return distproxy.Config{}, err
 	}
 
 	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
-		Path:  flagConfig,
-		Flags: distproxy.ConfigPartial{Store: und.Defined(store)},
+		Path:           flagConfig,
+		Flags:          distproxy.ConfigPartial{Store: und.Defined(store)},
+		StoreFlagsOnly: storeFlagsOnly,
 	})
 	if err != nil {
 		return distproxy.Config{}, err

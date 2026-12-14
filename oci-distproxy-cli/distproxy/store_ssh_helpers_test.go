@@ -50,6 +50,8 @@ func farStoreHold(args []string) int {
 			cfg.Store.Dir = dir
 		case a == "--read-only":
 			readOnly = true
+		case a == "--store-flags-only":
+			// The far node of these tests has the default config only.
 		default:
 			_, _ = fmt.Fprintf(os.Stderr, "far oci-distproxy: unsupported argument %q\n", a)
 			return 2

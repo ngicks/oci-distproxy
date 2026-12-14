@@ -8,7 +8,7 @@ import (
 )
 
 func storeHoldCmd(parent *cobra.Command, flagConfig *string) {
-	var flagReadOnly bool
+	var flagReadOnly, flagStoreFlagsOnly bool
 
 	cmd := &cobra.Command{
 		Use:   "hold",
@@ -34,11 +34,25 @@ A failure of hold exits with 125.`,
 		Args:              storeHoldArgs,
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runStoreHold(cmd, args, *flagConfig, flagReadOnly)
+			return runStoreHold(cmd, args, *flagConfig, flagReadOnly, flagStoreFlagsOnly)
 		},
 	}
 
 	cmd.Flags().BoolVar(&flagReadOnly, "read-only", false, "take the shared lock")
+
+	// An --ssh store of another node sends the flag, so that the store of
+	// the config file and the environment of this node cannot replace the
+	// store it names. The flag is a protocol between two oci-distproxy
+	// binaries and stays out of the help.
+	cmd.Flags().BoolVar(
+		&flagStoreFlagsOnly, "store-flags-only", false,
+		"ignore the store of the config file and the environment",
+	)
+
+	if err := cmd.Flags().MarkHidden("store-flags-only"); err != nil {
+		panic(err)
+	}
+
 	registerStoreFlags(cmd.Flags())
 
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
@@ -58,8 +72,13 @@ func storeHoldArgs(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runStoreHold(cmd *cobra.Command, _ []string, flagConfig string, flagReadOnly bool) error {
-	cfg, err := storeConfig(cmd, flagConfig)
+func runStoreHold(
+	cmd *cobra.Command,
+	_ []string,
+	flagConfig string,
+	flagReadOnly, flagStoreFlagsOnly bool,
+) error {
+	cfg, err := storeConfig(cmd, flagConfig, flagStoreFlagsOnly)
 	if err != nil {
 		return cli.SkopeoWrapperError(err)
 	}

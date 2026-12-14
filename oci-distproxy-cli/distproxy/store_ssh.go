@@ -36,7 +36,9 @@ type sshRemote struct {
 // Two ssh commands carry the store. The first runs store hold of the far
 // oci-distproxy, which takes the lock of the far store directory, shared
 // with readOnly and exclusive without it, and prints the absolute
-// directory. Without readOnly it also creates a missing directory. The
+// directory. Without readOnly it also creates a missing directory. The store
+// of the config file and the environment of the far node does not change
+// the directory: store hold gets --store-flags-only. The
 // second runs the SFTP subsystem, and the store reads and writes the far
 // directory through it. The wrapper passes ssh no option that changes the
 // connection, so every setting of the ssh configuration of the user applies.
@@ -178,14 +180,14 @@ const sshStopGrace = 10 * time.Second
 // startFarHold starts store hold of the far oci-distproxy farBin through ssh
 // and returns the command and the absolute store directory of the line that
 // store hold prints once it holds the lock. The hold lasts until the stdin of
-// the command closes.
+// the command closes, and the close of stdin also ends a wait for the lock.
 func startFarHold(
 	ctx context.Context,
 	sshBin, host, dir, farBin string,
 	readOnly bool,
 	stderr io.Writer,
 ) (*sshCommand, string, error) {
-	farArgs := []string{farBin, "store", "hold"}
+	farArgs := []string{farBin, "store", "hold", "--store-flags-only"}
 	if dir != "" {
 		// One word with =, so that a dir that starts with - stays a value.
 		farArgs = append(farArgs, "--dir="+dir)
@@ -195,8 +197,11 @@ func startFarHold(
 		farArgs = append(farArgs, "--read-only")
 	}
 
+	tail := &tailBuffer{limit: farStderrTail}
+
 	hold, err := startSshCommand(
-		fmt.Sprintf("store hold on %s", host), sshBin, []string{host, shellQuote(farArgs)}, stderr,
+		fmt.Sprintf("store hold on %s", host), sshBin, []string{host, shellQuote(farArgs)},
+		teeStderr(stderr, tail),
 	)
 	if err != nil {
 		return nil, "", err
@@ -229,7 +234,7 @@ func startFarHold(
 			return nil, "", errors.Join(err, stopErr)
 		}
 
-		return nil, "", farHoldError(hold.name, host, farBin, end, err)
+		return nil, "", farHoldError(hold.name, host, farBin, end, tail.String(), err)
 	}
 
 	return hold, farDir, nil
@@ -258,19 +263,18 @@ func parseHoldLine(line []byte, readErr error) (string, error) {
 // status 127 of a shell means a command it did not find, and 126 one it
 // could not run. ssh exits with 255 on its own failure. store hold and ssh
 // print their messages to stderr, which the user sees above this error.
-func farHoldError(name, host, farBin string, end childEnd, err error) error {
+// stderrTail is the end of that stderr.
+func farHoldError(name, host, farBin string, end childEnd, stderrTail string, err error) error {
 	switch {
 	case isFarBinMissing(end):
 		return farBinMissingError(name, host, farBin, end)
+	case isFarTooOld(end, stderrTail):
+		return fmt.Errorf("%w: %w", farTooOldError(name, host, farBin), err)
 	case end.code == 255:
 		return fmt.Errorf("%s: ssh failed with exit status 255: %w", name, err)
-	case end.code != 0:
-		return fmt.Errorf("%s: exited with status %d: %w", name, end.code, err)
 	}
 
-	return fmt.Errorf(
-		"%s: %w: is %q oci-distproxy? set --remote-bin or scp.remote_bin", name, err, farBin,
-	)
+	return fmt.Errorf("%s: exited with status %d: %w", name, end.code, err)
 }
 
 // isFarBinMissing reports the exit status of a far shell that did not find
