@@ -82,6 +82,65 @@ func TestStoreHoldEndsWithContext(t *testing.T) {
 	}
 }
 
+// TestStoreHoldEofEndsLockWait closes stdin while StoreHold waits for the
+// lock, as the end of an ssh connection does on the far node.
+func TestStoreHoldEofEndsLockWait(t *testing.T) {
+	ctx := testDeadline(t)
+	dir := t.TempDir()
+
+	release, err := lockStoreDir(ctx, dir, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := DefaultConfig()
+	cfg.Store.Dir = dir
+
+	stdinR, stdinW := io.Pipe()
+	stderr := newNoteWriter()
+
+	var stdout strings.Builder
+
+	done := make(chan error, 1)
+
+	go func() {
+		done <- StoreHold(ctx, cfg, StoreHoldRun{Stdin: stdinR, Stdout: &stdout, Stderr: stderr})
+	}()
+
+	<-stderr.written
+
+	if err := stdinW.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := <-done; !errors.Is(err, errStdinEof) {
+		t.Errorf("StoreHold after the EOF of stdin = %v, want %v", err, errStdinEof)
+	}
+
+	if stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want no line", stdout.String())
+	}
+
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := lockStoreDir(ctx, dir, true, failWriter{t})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = again()
+}
+
+// failWriter fails the test on any write, such as a note about a lock wait.
+type failWriter struct{ t *testing.T }
+
+func (w failWriter) Write(p []byte) (int, error) {
+	w.t.Errorf("unexpected write %q", p)
+	return len(p), nil
+}
+
 func TestStoreHoldStagedStore(t *testing.T) {
 	cache := t.TempDir()
 	userCacheDir := func() (string, error) { return cache, nil }

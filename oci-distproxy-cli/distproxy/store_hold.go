@@ -40,15 +40,17 @@ type StoreHoldLine struct {
 // StoreHold takes the lock of the store directory of cfg, writes one
 // StoreHoldLine as JSON and a newline to run.Stdout, and holds the lock
 // until run.Stdin reaches EOF or ctx ends. Either end returns nil. It
-// starts no server and opens nothing but the lock.
+// starts no server and opens nothing but the lock. The EOF of run.Stdin also
+// ends the wait for the lock, so a hold whose caller went away never takes
+// the lock.
 //
 // The lock is exclusive, or shared with run.ReadOnly, as for any other user
 // of the store directory. See lockStoreDir. A cfg without a store location
 // holds the staged store of StagedStoreDir. StoreHold creates a missing
 // directory unless run.ReadOnly is set. A tar, url, s3 or ssh store is
 // refused.
-// The end of ctx during the wait for the lock returns an error that wraps
-// the cause of ctx.
+// The end of ctx or the EOF of run.Stdin during the wait for the lock
+// returns an error that wraps the cause.
 func StoreHold(ctx context.Context, cfg Config, run StoreHoldRun) (err error) {
 	dir, staged, err := storeHoldDir(cfg.Store, run)
 	if err != nil {
@@ -67,7 +69,10 @@ func StoreHold(ctx context.Context, cfg Config, run StoreHoldRun) (err error) {
 		}
 	}
 
-	release, err := lockStoreDir(ctx, dir, !run.ReadOnly, run.Stderr)
+	held, stop := watchStdin(ctx, run.Stdin)
+	defer stop()
+
+	release, err := lockStoreDir(held, dir, !run.ReadOnly, run.Stderr)
 	if err != nil {
 		return fmt.Errorf("store hold: %w", err)
 	}
@@ -92,8 +97,10 @@ func StoreHold(ctx context.Context, cfg Config, run StoreHoldRun) (err error) {
 		return fmt.Errorf("store hold: write stdout: %w", err)
 	}
 
-	if err := waitStdinEof(ctx, run.Stdin); err != nil {
-		return fmt.Errorf("store hold: read stdin: %w", err)
+	<-held.Done()
+
+	if cause := context.Cause(held); ctx.Err() == nil && !errors.Is(cause, errStdinEof) {
+		return fmt.Errorf("store hold: %w", cause)
 	}
 
 	return nil
@@ -142,29 +149,35 @@ func storeHoldDir(c StoreConfig, run StoreHoldRun) (dir string, staged bool, err
 	return dir, staged, nil
 }
 
-// waitStdinEof returns when stdin reaches EOF or ctx ends. A nil stdin waits
-// for ctx. A read error other than EOF is returned.
+// errStdinEof is the cause of the context of watchStdin when stdin reaches
+// EOF.
+var errStdinEof = errors.New("stdin reached EOF")
+
+// watchStdin returns a context that ends with ctx, or with the cause
+// errStdinEof when stdin reaches EOF. A read error of stdin ends it with that
+// error. A nil stdin is never read. stop ends the context and must be
+// called.
+//
+// The far commands of an --ssh store get no signal when the connection
+// ends, and the EOF of stdin is the only end they see.
 //
 // No read of stdin can be cancelled. The goroutine that reads it is left
-// behind when ctx ends first, and the process exits soon after. An errgroup
-// would wait for that goroutine.
-func waitStdinEof(ctx context.Context, stdin io.Reader) error {
-	if stdin == nil {
-		<-ctx.Done()
-		return nil
+// behind when the context ends first, and the process exits soon after. An
+// errgroup would wait for that goroutine, so the goroutine only cancels.
+func watchStdin(ctx context.Context, stdin io.Reader) (_ context.Context, stop func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+
+	if stdin != nil {
+		go func() {
+			_, err := io.Copy(io.Discard, stdin)
+			if err != nil {
+				cancel(fmt.Errorf("read stdin: %w", err))
+				return
+			}
+
+			cancel(errStdinEof)
+		}()
 	}
 
-	done := make(chan error, 1)
-
-	go func() {
-		_, err := io.Copy(io.Discard, stdin)
-		done <- err
-	}()
-
-	select {
-	case <-ctx.Done():
-		return nil
-	case err := <-done:
-		return err
-	}
+	return ctx, func() { cancel(nil) }
 }

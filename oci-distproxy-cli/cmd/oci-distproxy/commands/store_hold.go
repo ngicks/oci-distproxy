@@ -20,7 +20,8 @@ until stdin reaches EOF or an interrupt arrives, and exits with 0. hold
 starts no server.
 
 hold takes the exclusive lock. --read-only takes the shared lock. A process
-that waits for the lock prints one note to stderr.
+that waits for the lock prints one note to stderr. The EOF of stdin or an
+interrupt ends the wait, and hold then exits with 125.
 
 Without a store flag and without a store in the config file or the
 environment, hold uses the staged store of oci-distproxy podman push. hold

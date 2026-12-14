@@ -172,6 +172,7 @@ $ oci-distproxy store hold --dir ./store
 
 - It prints one line of JSON on standard output once it holds the lock. The line holds the output of `oci-distproxy version` and the absolute store directory.
 - It holds the lock until its standard input reaches end of file or an interrupt arrives, and then exits with 0.
+- The end of file of its standard input also ends a wait for the lock. It then exits with 125.
 - It takes the exclusive lock. `--read-only` takes the shared lock.
 - Without a store flag it holds the staged store. See [Staged store](#staged-store). It creates a missing directory unless `--read-only` is set.
 - It refuses a tar, URL, S3 or ssh store. A failure exits with 125.
