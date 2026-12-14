@@ -17,9 +17,9 @@ func scpCmd(parent *cobra.Command, flagConfig *string) {
 		Long: `scp copies images between the podman storage of this node and the podman
 storage of another node. The ssh command of this node carries every
 connection, and every setting of the ssh configuration of the user applies.
-The far node needs oci-distproxy and podman. Each node stages the images in
-its staged store, the store of oci-distproxy podman push and podman pull
-without a store flag.
+The far node needs oci-distproxy and podman. The images travel through the
+staged store of the far node, the store of oci-distproxy podman push and
+podman pull without a store flag. This node uses no staged store of its own.
 
 --ssh-bin (ssh.bin) names the ssh executable, and --remote-bin
 (scp.remote_bin) the oci-distproxy executable of the far node. The far
