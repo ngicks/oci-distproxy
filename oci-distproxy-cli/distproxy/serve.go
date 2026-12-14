@@ -15,7 +15,9 @@ import (
 // writes the warnings about the store and then "listening on <addr>" to
 // stderr once the server listens. The registry's warnings and errors, and the
 // warning of the export driver about a blob it stores twice, go to stderr as
-// slog text lines. The end of ctx is a clean stop and returns nil.
+// slog text lines. The end of ctx is a clean stop and returns nil. An
+// interrupt of the terminal also ends the ssh commands of an --ssh store,
+// and their end after the end of ctx is part of that clean stop.
 //
 // Serve holds the lock of a store directory while it serves: a shared lock
 // when read-only and an exclusive lock otherwise. It waits for a lock that
@@ -35,7 +37,7 @@ func Serve(ctx context.Context, cfg Config, stderr io.Writer) error {
 
 	s.wait()
 
-	if err := s.Close(); err != nil {
+	if err := s.closeAfter(ctx); err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
 

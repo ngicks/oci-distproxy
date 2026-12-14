@@ -46,6 +46,6 @@ func openTarStore(name string, layout exportlayout.Layout, flags storeFlags) (op
 		inner:    vrootdriver.New(vroot.FromIoFs(fsys, name)),
 		location: location,
 		readOnly: true,
-		close:    f.Close,
+		close:    func(bool) error { return f.Close() },
 	}, nil
 }

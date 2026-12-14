@@ -24,7 +24,7 @@ type Session struct {
 	addr    net.Addr
 	handler http.Handler
 	group   *errgroup.Group
-	close   func() error
+	close   func(interrupted bool) error
 }
 
 // SessionOption configures StartSession.
@@ -115,7 +115,14 @@ func (s *Session) Handler() http.Handler {
 // serving, of the shutdown and of closing the store, and the same error on
 // every later call.
 func (s *Session) Close() error {
-	return s.close()
+	return s.close(false)
+}
+
+// closeAfter is Close at the end of a run whose context is ctx. An ended ctx
+// marks an interrupt, and the store then takes the end of its own programs
+// by the same interrupt as a clean end. See openSshStore.
+func (s *Session) closeAfter(ctx context.Context) error {
+	return s.close(ctx.Err() != nil)
 }
 
 // The values of server.Start, which keeps them unexported.
@@ -157,9 +164,11 @@ func startSession(
 		return nil, err
 	}
 
+	openCtx := ctx
+
 	defer func() {
 		if err != nil {
-			if cerr := store.close(); cerr != nil {
+			if cerr := store.close(openCtx.Err() != nil); cerr != nil {
 				err = errors.Join(err, fmt.Errorf("close %s: %w", store.location, cerr))
 			}
 		}
@@ -224,20 +233,30 @@ func startSession(
 		s.group = serveHandler(serveCtx, ln, handler)
 	}
 
-	s.close = sync.OnceValue(func() error {
-		cancel()
+	var (
+		closeOnce sync.Once
+		closeErr  error
+	)
 
-		// The store closes after the server stopped, so no request reads a
-		// closed store.
-		serveErr := s.group.Wait()
-		closeErr := closeStore(store)
+	s.close = func(interrupted bool) error {
+		closeOnce.Do(func() {
+			cancel()
 
-		if serveErr != nil {
-			return fmt.Errorf("%s: %w", store.location, serveErr)
-		}
+			// The store closes after the server stopped, so no request reads
+			// a closed store.
+			serveErr := s.group.Wait()
+			storeErr := closeStore(store, interrupted)
+
+			if serveErr != nil {
+				closeErr = fmt.Errorf("%s: %w", store.location, serveErr)
+				return
+			}
+
+			closeErr = storeErr
+		})
 
 		return closeErr
-	})
+	}
 
 	return s, nil
 }
@@ -288,8 +307,8 @@ func serveHandler(ctx context.Context, ln net.Listener, handler http.Handler) *e
 	return group
 }
 
-func closeStore(store openedStore) error {
-	if err := store.close(); err != nil {
+func closeStore(store openedStore, interrupted bool) error {
+	if err := store.close(interrupted); err != nil {
 		return fmt.Errorf("close %s: %w", store.location, err)
 	}
 

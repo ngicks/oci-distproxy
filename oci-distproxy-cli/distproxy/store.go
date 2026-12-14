@@ -53,7 +53,9 @@ type openedStore struct {
 	readOnly bool
 	// flags names the store flags in error messages.
 	flags storeFlags
-	close func() error
+	// close releases the store. interrupted reports that the run ended by
+	// an interrupt, which may have reached the programs of the store too.
+	close func(interrupted bool) error
 }
 
 // openStore opens the store cfg locates. A store opened with readOnly is not
@@ -272,6 +274,6 @@ func openDirStore(
 	return openedStore{
 		inner:    vrootdriver.New(fsys),
 		location: location,
-		close:    release,
+		close:    func(bool) error { return release() },
 	}, nil
 }

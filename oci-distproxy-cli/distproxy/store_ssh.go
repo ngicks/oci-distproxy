@@ -44,6 +44,12 @@ type sshRemote struct {
 // close ends the SFTP session first and the hold after it, so the far lock
 // outlives every access. The end of ctx ends the open with an error that
 // wraps the cause of ctx. Both commands end on every failed open.
+//
+// ssh runs in the foreground process group of the terminal, so Ctrl-C ends
+// both commands as it ends the wrapper, and OpenSSH then exits with 255.
+// close with interrupted takes an end by signal or with a status other than
+// 0 as that interrupt. Without interrupted such an end is an error, because
+// a command that died during the run may have cut the store short.
 func openSshStore(
 	ctx context.Context,
 	loc string,
@@ -98,13 +104,10 @@ func openSshStore(
 	return openedStore{
 		inner:    vrootdriver.New(fsys, vrootdriver.WithWriteBufferSize(sshWriteBuffer)),
 		location: fmt.Sprintf("store directory %q on %s", farDir, host),
-		close: func() error {
+		close: func(interrupted bool) error {
 			_ = client.Close()
 
-			return errors.Join(
-				session.endError(session.stop(sshStopGrace)),
-				hold.endError(hold.stop(sshStopGrace)),
-			)
+			return errors.Join(session.close(interrupted), hold.close(interrupted))
 		},
 	}, nil
 }
@@ -392,12 +395,16 @@ func (c *sshCommand) stop(termGrace time.Duration) (childEnd, error) {
 	return endOfChild(c.name, c.bin, c.cmd.ProcessState, waitErr)
 }
 
-// endError turns the end of a command stopped by close into its error: a
-// command that does not exit with 0 after its stdin closed failed.
-func (c *sshCommand) endError(end childEnd, err error) error {
+// close stops c and returns the error of its end: a command that does not
+// exit with 0 after its stdin closed failed, unless the run was interrupted.
+func (c *sshCommand) close(interrupted bool) error {
+	end, err := c.stop(sshStopGrace)
+
 	switch {
 	case err != nil:
 		return err
+	case interrupted:
+		return nil
 	case end.signal != 0:
 		return fmt.Errorf("%s: ended by signal %v after its stdin closed", c.name, end.signal)
 	case end.code != 0:

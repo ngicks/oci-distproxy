@@ -76,7 +76,7 @@ func TestSshStoreReadsAndWritesTheFarDirectory(t *testing.T) {
 			len(read), err, len(blob)-5)
 	}
 
-	if err := s.close(); err != nil {
+	if err := s.close(false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -111,7 +111,7 @@ func TestSshStoreModesFollowTheUmask(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.close(); err != nil {
+	if err := s.close(false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -149,7 +149,7 @@ func TestSshStoreStagedStoreOfTheFarNode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.close(); err != nil {
+	if err := s.close(false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -210,7 +210,7 @@ func TestSshStoreHoldsTheFarLock(t *testing.T) {
 				}
 			}
 
-			if err := s.close(); err != nil {
+			if err := s.close(false); err != nil {
 				t.Fatal(err)
 			}
 
@@ -292,7 +292,7 @@ func TestSshStoreInterruptedHold(t *testing.T) {
 	go func() {
 		s, err := openStore(ctx, f.config("fake-host:"+far).Store, f.remote, false, "", stderr)
 		if err == nil {
-			_ = s.close()
+			_ = s.close(false)
 		}
 
 		opened <- err
@@ -329,7 +329,7 @@ func TestSshStoreInterruptedSftp(t *testing.T) {
 	go func() {
 		s, err := openStore(ctx, f.config("fake-host:"+far).Store, f.remote, false, "", io.Discard)
 		if err == nil {
-			_ = s.close()
+			_ = s.close(false)
 		}
 
 		opened <- err

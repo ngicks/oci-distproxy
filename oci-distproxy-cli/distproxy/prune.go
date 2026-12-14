@@ -60,7 +60,7 @@ func Prune(
 	}
 
 	defer func() {
-		if cerr := s.close(); cerr != nil && err == nil {
+		if cerr := s.close(false); cerr != nil && err == nil {
 			err = fmt.Errorf("prune: close %s: %w", s.location, cerr)
 		}
 	}()
@@ -145,7 +145,7 @@ func openPruneStore(
 	// A refused store releases its lock at once.
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, s.close())
+			err = errors.Join(err, s.close(false))
 		}
 	}()
 

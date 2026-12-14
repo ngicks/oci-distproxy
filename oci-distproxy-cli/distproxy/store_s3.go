@@ -31,7 +31,7 @@ func openS3Store(ctx context.Context, cfg S3Config) (openedStore, error) {
 	return openedStore{
 		inner:    d,
 		location: location,
-		close:    func() error { return nil },
+		close:    func(bool) error { return nil },
 	}, nil
 }
 
