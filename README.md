@@ -157,7 +157,9 @@ Many readers run together. A writer runs alone.
 - The lock is `flock(2)` on the directory itself. No lock file enters the store.
 - A process that finds the lock taken prints one note that names the directory on standard error and waits. An interrupt ends the wait. A wrapper and `store hold` then exit with 125. `serve` and `prune` then exit with 1.
 - `skopeo copy` and `oras cp` lock their two store directories in the order of their paths. Two copies in opposite directions therefore both finish. A copy locks a destination directory that it creates after its source. Two copies in opposite directions can then wait for each other until an interrupt.
+- The path order covers local store directories only. A copy with an ssh side locks its source first.
 - A copy waits for its own lock until an interrupt when its source and its destination are two mounts of one directory or two other paths that the wrapper cannot recognise as one directory.
+- The wrapper compares two ssh stores by the host as written and by the cleaned directory. Only the far node resolves a relative directory, a symlink or a second name of the host such as `user@host` for `host`. The wrapper does not recognise such a pair as one store.
 - Tar, URL and S3 stores take no lock. An ssh store takes the lock of the store directory on the far node.
 - The lock works on Linux and macOS. flock on a directory over NFS depends on the server.
 

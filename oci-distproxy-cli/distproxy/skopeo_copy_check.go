@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -125,10 +126,31 @@ func sameStore(a, b StoreConfig) bool {
 			strings.Trim(a.S3.Prefix, "/") == strings.Trim(b.S3.Prefix, "/") &&
 			strings.TrimRight(a.S3.Endpoint, "/") == strings.TrimRight(b.S3.Endpoint, "/")
 	case a.Ssh != "" && b.Ssh != "":
-		return a.Ssh == b.Ssh
+		return sameSshStore(a.Ssh, b.Ssh)
 	}
 
 	return false
+}
+
+// sameSshStore compares two <host>[:<dir>] locations as far as this node can
+// tell without a connection: the host exactly and the cleaned dir. Only the
+// far node resolves an alias of the host, a relative dir or a symlink, so
+// such a pair compares different.
+func sameSshStore(a, b string) bool {
+	hostA, dirA, _ := strings.Cut(a, ":")
+	hostB, dirB, _ := strings.Cut(b, ":")
+
+	return hostA == hostB && cleanFarDir(dirA) == cleanFarDir(dirB)
+}
+
+// cleanFarDir cleans a dir of an --ssh location with the slash of the far
+// node. The empty dir names the staged store and stays empty.
+func cleanFarDir(dir string) string {
+	if dir == "" {
+		return ""
+	}
+
+	return path.Clean(dir)
 }
 
 // samePath compares the resolved forms of a and b, so that two paths to one
