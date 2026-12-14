@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -386,5 +388,217 @@ func TestShellQuote(t *testing.T) {
 
 	if got != want {
 		t.Errorf("shellQuote = %s, want %s", got, want)
+	}
+}
+
+// TestSshStoreFarDirReachesFarNodeUnchanged names a far dir full of shell
+// syntax that starts with -. It is relative, so it lies below the working
+// directory of the far command, which the fake ssh shares with the test.
+func TestSshStoreFarDirReachesFarNodeUnchanged(t *testing.T) {
+	f := newFakeSsh(t)
+	wd := t.TempDir()
+	t.Chdir(wd)
+
+	dir := "-far dir $HOME; `touch pwned` 'q'"
+
+	s, err := openStore(
+		t.Context(),
+		f.config("fake-host:"+dir).Store,
+		f.remote,
+		false,
+		"",
+		io.Discard,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := `store directory "` + filepath.Join(wd, dir) + `" on fake-host`; s.location != want {
+		t.Errorf("location = %s, want %s", s.location, want)
+	}
+
+	if err := s.close(false); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := os.ReadDir(wd)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(entries) != 1 || entries[0].Name() != dir || !entries[0].IsDir() {
+		t.Errorf("working directory of the far node holds %v, want only the directory %q",
+			entries, dir)
+	}
+
+	f.assertGone(t, 2)
+}
+
+func TestParseHoldLine(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		line    string
+		readErr error
+		want    string
+	}{
+		{"empty", "", io.EOF, "no store hold line"},
+		{"not json", "usage: oci-distproxy\n", nil, "is no store hold line"},
+		{"relative dir", `{"version":"v1","dir":"store"}` + "\n", nil, "names no absolute directory"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseHoldLine([]byte(tc.line), tc.readErr)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("parseHoldLine(%q) = %v, want %q", tc.line, err, tc.want)
+			}
+		})
+	}
+
+	dir, err := parseHoldLine([]byte(`{"version":"v1","dir":"/srv/store"}`+"\n"), nil)
+	if err != nil || dir != "/srv/store" {
+		t.Errorf("parseHoldLine of a good line = %q, %v; want /srv/store", dir, err)
+	}
+}
+
+func TestFarHoldError(t *testing.T) {
+	lineErr := errors.New("no store hold line: EOF")
+
+	for _, tc := range []struct {
+		name   string
+		end    childEnd
+		stderr string
+		want   []string
+	}{
+		{
+			"far binary missing", childEnd{code: 127}, "",
+			[]string{"has no executable oci-distproxy", "/far/oci-distproxy", "exit status 127"},
+		},
+		{
+			"far binary not executable", childEnd{code: 126}, "",
+			[]string{"has no executable oci-distproxy", "exit status 126"},
+		},
+		{"ssh failure", childEnd{code: 255}, "", []string{"ssh failed with exit status 255"}},
+		{"other status", childEnd{code: 125}, "error: lock", []string{"exited with status 125"}},
+		{
+			"exit 0 without a line", childEnd{}, "",
+			[]string{"too old for this command", "/far/oci-distproxy", "--remote-bin"},
+		},
+		{
+			"unknown flag", childEnd{code: 125}, "error: unknown flag: --store-flags-only\n",
+			[]string{"too old for this command", "--remote-bin"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := farHoldError(
+				"store hold on h",
+				"h",
+				"/far/oci-distproxy",
+				tc.end,
+				tc.stderr,
+				lineErr,
+			)
+
+			for _, want := range tc.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("farHoldError = %v, want %q", err, want)
+				}
+			}
+		})
+	}
+}
+
+// TestSshStoreOldFarBinary runs a far oci-distproxy that knows neither
+// --store-flags-only nor store hold.
+func TestSshStoreOldFarBinary(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		script string
+	}{
+		{"unknown flag", "echo 'error: unknown flag: --store-flags-only' >&2\nexit 125\n"},
+		{"unknown command", "echo 'oci-distproxy is a registry'\nexit 0\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeSsh(t)
+			f.remote.farBin = filepath.Join(t.TempDir(), "old-oci-distproxy")
+
+			if err := os.WriteFile(
+				f.remote.farBin,
+				[]byte("#!/bin/sh\n"+tc.script),
+				0o755,
+			); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err := openStore(
+				t.Context(),
+				f.config("fake-host:"+t.TempDir()).Store,
+				f.remote,
+				false,
+				"",
+				io.Discard,
+			)
+			if err == nil || !strings.Contains(err.Error(), "too old for this command") ||
+				!strings.Contains(err.Error(), f.remote.farBin) {
+				t.Errorf("open with an old far binary = %v, want an error naming it too old", err)
+			}
+
+			f.assertGone(t, 1)
+		})
+	}
+}
+
+// TestSshStoreCloseAfterSftpDeath kills the SFTP session of an open store
+// under a fake ssh that behaves like sshd. close reports the dead session,
+// unless the run was interrupted.
+func TestSshStoreCloseAfterSftpDeath(t *testing.T) {
+	for _, interrupted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("interrupted %v", interrupted), func(t *testing.T) {
+			f := newFakeSsh(t)
+			sftpPids := filepath.Join(t.TempDir(), "sftp-pids")
+			t.Setenv(fakessh.EnvSshd, "1")
+			t.Setenv(fakessh.EnvSftpPids, sftpPids)
+
+			far := t.TempDir()
+
+			s, err := openStore(
+				t.Context(),
+				f.config("fake-host:"+far).Store,
+				f.remote,
+				false,
+				"",
+				io.Discard,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			b, err := os.ReadFile(sftpPids)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+				t.Fatal(err)
+			}
+
+			err = s.close(interrupted)
+
+			switch {
+			case interrupted && err != nil:
+				t.Errorf("close after an interrupt = %v, want nil", err)
+			case !interrupted && (err == nil || !strings.Contains(err.Error(), "sftp session")):
+				t.Errorf("close after the death of the SFTP session = %v, want its error", err)
+			}
+
+			f.assertGone(t, 2)
+
+			if err := probeStoreLock(t, far, syscall.LOCK_EX); err != nil {
+				t.Errorf("exclusive probe after close = %v", err)
+			}
+		})
 	}
 }

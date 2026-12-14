@@ -155,6 +155,39 @@ func TestLoadConfigStoreEnv(t *testing.T) {
 	}
 }
 
+func TestLoadConfigStoreFlagsOnly(t *testing.T) {
+	path := writeFile(t, "config.yaml",
+		"store:\n  tar: /from/file.tar\n  layout: flat\n  s3:\n    bucket: b\n"+
+			"podman:\n  bin: /from/file/podman\n")
+
+	cfg, _, err := LoadConfig(LoadConfigOption{
+		Path: path,
+		LookupEnv: lookupIn(map[string]string{
+			"OCI_DISTPROXY_STORE_DIR":       "/from/env",
+			"OCI_DISTPROXY_STORE_URL_WRITE": "true",
+			"OCI_DISTPROXY_SSH_BIN":         "/from/env/ssh",
+		}),
+		Flags: ConfigPartial{
+			Store: und.Defined(StoreConfigPartial{Dir: und.Defined("/from/flag")}),
+		},
+		StoreFlagsOnly: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := (StoreConfig{Dir: "/from/flag", Layout: "registry"}); !reflect.DeepEqual(
+		cfg.Store, want,
+	) {
+		t.Errorf("store = %+v, want %+v", cfg.Store, want)
+	}
+
+	if cfg.Podman.Bin != "/from/file/podman" || cfg.Ssh.Bin != "/from/env/ssh" {
+		t.Errorf("podman.bin = %q, ssh.bin = %q; want the file and the env",
+			cfg.Podman.Bin, cfg.Ssh.Bin)
+	}
+}
+
 func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 	path := writeFile(
 		t,
