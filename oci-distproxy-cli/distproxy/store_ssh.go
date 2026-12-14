@@ -197,6 +197,13 @@ func startFarHold(
 	farDir, err := parseHoldLine(line, readErr)
 	if err != nil {
 		end, stopErr := hold.stop(sshStopGrace)
+
+		// A signal of the terminal reaches ssh as well, and ssh may end
+		// before ctx does.
+		if ctx.Err() != nil {
+			return nil, "", fmt.Errorf("%s: %w", hold.name, context.Cause(ctx))
+		}
+
 		if stopErr != nil {
 			return nil, "", errors.Join(err, stopErr)
 		}
@@ -283,6 +290,13 @@ func startSftp(
 
 	if err != nil {
 		end, stopErr := session.stop(sshStopGrace)
+
+		// A signal of the terminal reaches ssh as well, and ssh may end
+		// before ctx does.
+		if ctx.Err() != nil {
+			return nil, nil, fmt.Errorf("%s: %w", session.name, context.Cause(ctx))
+		}
+
 		if stopErr != nil {
 			return nil, nil, errors.Join(err, stopErr)
 		}
