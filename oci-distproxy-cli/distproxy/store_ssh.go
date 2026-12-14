@@ -102,7 +102,7 @@ func openSshStore(
 	}
 
 	return openedStore{
-		inner:    vrootdriver.New(fsys),
+		inner:    vrootdriver.New(fsys, vrootdriver.WithWriteBufferSize(sshWriteBuffer)),
 		location: fmt.Sprintf("store directory %q on %s", farDir, host),
 		close: func() error {
 			_ = client.Close()
@@ -114,6 +114,13 @@ func openSshStore(
 		},
 	}, nil
 }
+
+// sshWriteBuffer is the write buffer of the driver of an --ssh store. Each
+// SFTP write request costs a round trip to the far node. The client sends
+// the parts of one large write as concurrent requests, up to 64 at a time,
+// so a 4 MiB buffer keeps the requests of a blob upload in flight together
+// in place of one 32 KiB request per round trip.
+const sshWriteBuffer = 4 << 20
 
 // parseSshLocation splits loc, <host>[:<dir>], at its first colon into the
 // host and the dir. dir is empty without a colon.
