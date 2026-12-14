@@ -191,6 +191,11 @@ func TestEmptyStoreLocationFlagRefused(t *testing.T) {
 			[]string{"oras", "cp", "--oras-bin", bin, "--src-dir", t.TempDir(), "--dest-dir", "", image},
 			"--dest-dir", 125,
 		},
+		{[]string{"podman", "push", "--podman-bin", bin, "--ssh", "", image}, "--ssh", 125},
+		{
+			[]string{"skopeo", "copy", "--skopeo-bin", bin, "--src-ssh", "", "--dest-ssh", "h", image},
+			"--src-ssh", 125,
+		},
 		{[]string{"serve", "--s3-bucket", ""}, "--s3-bucket", 1},
 		{[]string{"prune", "--dir", ""}, "--dir", 1},
 	} {

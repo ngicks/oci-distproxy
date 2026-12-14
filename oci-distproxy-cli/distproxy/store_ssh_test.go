@@ -1,0 +1,388 @@
+//go:build linux || darwin
+
+package distproxy
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/ngicks/oci-distproxy/oci-distproxy-cli/internal/fakessh"
+	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
+)
+
+func TestSshStoreReadsAndWritesTheFarDirectory(t *testing.T) {
+	f := newFakeSsh(t)
+	far := filepath.Join(t.TempDir(), "far")
+
+	cfg := f.config("fake-host:" + far)
+
+	s, err := openStore(t.Context(), cfg.Store, f.remote, false, "", io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := t.Context()
+	// Larger than one SFTP write, so that a blob travels in many requests.
+	blob := bytes.Repeat([]byte("0123456789abcdef"), 1<<18)
+
+	w, err := s.inner.Writer(ctx, "/a/blob", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := w.Write(blob); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// PutContent renames over an existing file.
+	for _, content := range []string{"first", "second"} {
+		if err := s.inner.PutContent(ctx, "/a/b/small", []byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := s.inner.GetContent(ctx, "/a/b/small")
+	if err != nil || string(got) != "second" {
+		t.Errorf("GetContent = %q, %v; want second", got, err)
+	}
+
+	r, err := s.inner.Reader(ctx, "/a/blob", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	read, err := io.ReadAll(r)
+	_ = r.Close()
+
+	if err != nil || !bytes.Equal(read, blob[5:]) {
+		t.Errorf("Reader at 5 read %d bytes, %v; want the %d bytes of the blob after 5",
+			len(read), err, len(blob)-5)
+	}
+
+	if err := s.close(); err != nil {
+		t.Fatal(err)
+	}
+
+	onDisk, err := os.ReadFile(filepath.Join(far, "a", "blob"))
+	if err != nil || !bytes.Equal(onDisk, blob) {
+		t.Errorf("far blob holds %d bytes, %v; want %d", len(onDisk), err, len(blob))
+	}
+
+	f.assertGone(t, 2)
+}
+
+// TestSshStoreModesFollowTheUmask checks that a file and a directory created
+// over SFTP get the modes of the umask of the far side, 027 in the fake ssh,
+// and not 0666 and 0777.
+func TestSshStoreModesFollowTheUmask(t *testing.T) {
+	f := newFakeSsh(t)
+	far := t.TempDir()
+
+	s, err := openStore(
+		t.Context(),
+		f.config("fake-host:"+far).Store,
+		f.remote,
+		false,
+		"",
+		io.Discard,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.inner.PutContent(t.Context(), "/dir/file", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string]fs.FileMode{
+		"dir":      fs.ModeDir | 0o750,
+		"dir/file": 0o640,
+	} {
+		info, err := os.Stat(filepath.Join(far, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if info.Mode() != want {
+			t.Errorf("mode of %s = %v, want %v", name, info.Mode(), want)
+		}
+	}
+}
+
+func TestSshStoreStagedStoreOfTheFarNode(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("XDG_CACHE_HOME names the user cache directory on Linux only")
+	}
+
+	f := newFakeSsh(t)
+
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+
+	s, err := openStore(t.Context(), f.config("fake-host").Store, f.remote, false, "", io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.inner.PutContent(t.Context(), "/x", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(filepath.Join(cache, stagedStorePath, "x")); err != nil {
+		t.Errorf("staged store of the far node: %v", err)
+	}
+
+	cfg := f.config("fake-host")
+	cfg.Store.Layout = string(exportlayout.Flat)
+
+	_, err = openStore(t.Context(), cfg.Store, f.remote, false, "", io.Discard)
+	if err == nil ||
+		!strings.Contains(err.Error(), "name a store directory with --ssh fake-host:<dir>") {
+		t.Errorf("staged far store with the flat layout = %v, want a refusal", err)
+	}
+}
+
+func TestSshStoreHoldsTheFarLock(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		readOnly bool
+		// conflict is the probe the store refuses, and fine the probe it
+		// allows.
+		conflict, fine int
+	}{
+		{"writable", false, syscall.LOCK_SH, 0},
+		{"read-only", true, syscall.LOCK_EX, syscall.LOCK_SH},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeSsh(t)
+			far := t.TempDir()
+
+			s, err := openStore(
+				t.Context(),
+				f.config("fake-host:"+far).Store,
+				f.remote,
+				tc.readOnly,
+				"",
+				io.Discard,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := probeStoreLock(t, far, tc.conflict); !errors.Is(err, syscall.EWOULDBLOCK) {
+				t.Errorf("probe beside the store = %v, want EWOULDBLOCK", err)
+			}
+
+			if tc.fine != 0 {
+				if err := probeStoreLock(t, far, tc.fine); err != nil {
+					t.Errorf("probe beside the store = %v, want the lock", err)
+				}
+			}
+
+			if tc.readOnly {
+				if err := s.inner.PutContent(t.Context(), "/x", []byte("x")); err == nil {
+					t.Error("PutContent on a read-only ssh store succeeded")
+				}
+			}
+
+			if err := s.close(); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := probeStoreLock(t, far, syscall.LOCK_EX); err != nil {
+				t.Errorf("exclusive probe after close = %v", err)
+			}
+
+			f.assertGone(t, 2)
+		})
+	}
+}
+
+func TestSshStoreMissingFarBinary(t *testing.T) {
+	f := newFakeSsh(t)
+	f.remote.farBin = filepath.Join(t.TempDir(), "absent", "oci-distproxy")
+
+	var stderr lockedBuffer
+
+	_, err := openStore(
+		t.Context(), f.config("fake-host:"+t.TempDir()).Store, f.remote, false, "", &stderr,
+	)
+	if err == nil || !strings.Contains(err.Error(), "has no executable oci-distproxy") ||
+		!strings.Contains(err.Error(), f.remote.farBin) {
+		t.Errorf("open with a missing far binary = %v, want an error naming it", err)
+	}
+
+	f.assertGone(t, 1)
+}
+
+func TestSshStoreMissingSftpSubsystem(t *testing.T) {
+	f := newFakeSsh(t)
+	t.Setenv(fakessh.EnvNoSftp, "1")
+
+	far := t.TempDir()
+
+	var stderr lockedBuffer
+
+	_, err := openStore(t.Context(), f.config("fake-host:"+far).Store, f.remote, false, "", &stderr)
+	if err == nil || !strings.Contains(err.Error(), "SFTP subsystem") {
+		t.Errorf("open without an SFTP subsystem = %v, want an error naming it", err)
+	}
+
+	if !strings.Contains(stderr.String(), "subsystem request failed") {
+		t.Errorf("stderr = %q, want the message of ssh", stderr.String())
+	}
+
+	f.assertGone(t, 2)
+
+	if err := probeStoreLock(t, far, syscall.LOCK_EX); err != nil {
+		t.Errorf("exclusive probe after the failed open = %v", err)
+	}
+}
+
+func TestSshStoreMissingSsh(t *testing.T) {
+	f := newFakeSsh(t)
+	f.remote.bin = filepath.Join(t.TempDir(), "absent-ssh")
+
+	_, err := openStore(t.Context(), f.config("fake-host").Store, f.remote, false, "", io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "ssh executable") ||
+		!strings.Contains(err.Error(), "ssh.bin") {
+		t.Errorf("open with a missing ssh = %v, want an error naming ssh.bin", err)
+	}
+}
+
+// TestSshStoreInterruptedHold ends ctx while the far store hold waits for
+// the lock of the far directory.
+func TestSshStoreInterruptedHold(t *testing.T) {
+	f := newFakeSsh(t)
+	far := t.TempDir()
+	holdStoreLock(t, far, syscall.LOCK_EX)
+
+	stderr := newNoteWriter()
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cause := errors.New("interrupted by the test")
+
+	opened := make(chan error, 1)
+
+	go func() {
+		s, err := openStore(ctx, f.config("fake-host:"+far).Store, f.remote, false, "", stderr)
+		if err == nil {
+			_ = s.close()
+		}
+
+		opened <- err
+	}()
+
+	<-stderr.written
+	cancel(cause)
+
+	if err := <-opened; !errors.Is(err, cause) {
+		t.Errorf("interrupted open = %v, want the cause of ctx", err)
+	}
+
+	if !strings.Contains(stderr.String(), "waiting for it") {
+		t.Errorf("stderr = %q, want the note of the far wait", stderr.String())
+	}
+
+	f.assertGone(t, 1)
+}
+
+// TestSshStoreInterruptedSftp ends ctx while the SFTP session does not
+// answer.
+func TestSshStoreInterruptedSftp(t *testing.T) {
+	f := newFakeSsh(t)
+	far := t.TempDir()
+
+	ready := filepath.Join(t.TempDir(), "sftp-ready")
+	t.Setenv(fakessh.EnvSftpHang, ready)
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cause := errors.New("interrupted by the test")
+
+	opened := make(chan error, 1)
+
+	go func() {
+		s, err := openStore(ctx, f.config("fake-host:"+far).Store, f.remote, false, "", io.Discard)
+		if err == nil {
+			_ = s.close()
+		}
+
+		opened <- err
+	}()
+
+	if !waitForFile(ready) {
+		t.Fatal("the SFTP session did not start")
+	}
+
+	cancel(cause)
+
+	if err := <-opened; !errors.Is(err, cause) {
+		t.Errorf("interrupted open = %v, want the cause of ctx", err)
+	}
+
+	f.assertGone(t, 2)
+
+	if err := probeStoreLock(t, far, syscall.LOCK_EX); err != nil {
+		t.Errorf("exclusive probe after the interrupted open = %v", err)
+	}
+}
+
+func TestParseSshLocation(t *testing.T) {
+	for _, tc := range []struct {
+		loc, host, dir, err string
+	}{
+		{loc: "host", host: "host"},
+		{loc: "user@host:/srv/store", host: "user@host", dir: "/srv/store"},
+		{loc: "host:rel/store:x", host: "host", dir: "rel/store:x"},
+		{loc: ":/srv", err: "names no host"},
+		{loc: "-oProxyCommand=x:/srv", err: "which ssh would read as an option"},
+		{loc: "host:", err: "the directory after the colon is empty"},
+	} {
+		host, dir, err := parseSshLocation(tc.loc, "src-")
+
+		switch {
+		case tc.err != "":
+			if err == nil || !strings.Contains(err.Error(), tc.err) ||
+				!strings.Contains(err.Error(), "--src-ssh") {
+				t.Errorf("parseSshLocation(%q) = %v, want %q", tc.loc, err, tc.err)
+			}
+		case err != nil || host != tc.host || dir != tc.dir:
+			t.Errorf("parseSshLocation(%q) = %q, %q, %v; want %q, %q",
+				tc.loc, host, dir, err, tc.host, tc.dir)
+		}
+	}
+}
+
+func TestShellQuote(t *testing.T) {
+	got := shellQuote([]string{"/opt/far bin's/oci-distproxy", "store", "--dir=$HOME"})
+	want := `'/opt/far bin'\''s/oci-distproxy' 'store' '--dir=$HOME'`
+
+	if got != want {
+		t.Errorf("shellQuote = %s, want %s", got, want)
+	}
+}

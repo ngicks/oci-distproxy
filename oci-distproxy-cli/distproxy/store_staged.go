@@ -45,7 +45,7 @@ const stagedStorePath = "oci-distproxy/store"
 func (c StoreConfig) withStagedStore(
 	userCacheDir func() (string, error),
 ) (_ StoreConfig, staged bool, err error) {
-	if c.Dir != "" || c.Tar != "" || c.Url != "" || c.S3.Bucket != "" {
+	if c.Dir != "" || c.Tar != "" || c.Url != "" || c.S3.Bucket != "" || c.Ssh != "" {
 		return c, false, nil
 	}
 

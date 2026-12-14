@@ -34,6 +34,7 @@ The value passed to --format has this shape:
   │   │   ├─ .Region     string                            #     Region is the region of the bucket.                                    (store.s3.region)
   │   │   ├─ .Endpoint   string                            #     Endpoint is the url of an S3-compatible service.                       (store.s3.endpoint)
   │   │   └─ .PathStyle  bool                              #     PathStyle puts the bucket in the url path instead of the host name.    (store.s3.path_style)
+  │   ├─ .Ssh       string                                 #   Ssh is a store directory of another node: <host>[:<dir>].                (store.ssh)
   │   └─ .Layout    string                                 #   Layout is the store layout: registry, modified-oci or flat.              (store.layout)
   ├─ .Serve   ServeConfig                                  # Serve configures serve.                                                    (serve)
   │   ├─ .Addr       string                                #   Addr is the listen address.                                              (serve.addr)
@@ -55,6 +56,7 @@ The value passed to --format has this shape:
   │   │   │   ├─ .Region     string                        #       Region is the region of the bucket.                                  (copy.src.s3.region)
   │   │   │   ├─ .Endpoint   string                        #       Endpoint is the url of an S3-compatible service.                     (copy.src.s3.endpoint)
   │   │   │   └─ .PathStyle  bool                          #       PathStyle puts the bucket in the url path instead of the host name.  (copy.src.s3.path_style)
+  │   │   ├─ .Ssh       string                             #     Ssh is a store directory of another node: <host>[:<dir>].              (copy.src.ssh)
   │   │   └─ .Layout    string                             #     Layout is the store layout: registry, modified-oci or flat.            (copy.src.layout)
   │   ├─ .Dest        StoreConfig                          #   Dest locates the destination store.                                      (copy.dest)
   │   │   ├─ .Dir       string                             #     Dir is the store directory.                                            (copy.dest.dir)
@@ -68,6 +70,7 @@ The value passed to --format has this shape:
   │   │   │   ├─ .Region     string                        #       Region is the region of the bucket.                                  (copy.dest.s3.region)
   │   │   │   ├─ .Endpoint   string                        #       Endpoint is the url of an S3-compatible service.                     (copy.dest.s3.endpoint)
   │   │   │   └─ .PathStyle  bool                          #       PathStyle puts the bucket in the url path instead of the host name.  (copy.dest.s3.path_style)
+  │   │   ├─ .Ssh       string                             #     Ssh is a store directory of another node: <host>[:<dir>].              (copy.dest.ssh)
   │   │   └─ .Layout    string                             #     Layout is the store layout: registry, modified-oci or flat.            (copy.dest.layout)
   │   ├─ .SrcRemote   bool                                 #   SrcRemote marks the source as a real remote registry.                    (copy.src_remote)
   │   └─ .DestRemote  bool                                 #   DestRemote marks the destination as a real remote registry.              (copy.dest_remote)
@@ -81,8 +84,12 @@ The value passed to --format has this shape:
   │       ├─ .KeyFile       string                         #     KeyFile is the path of the file that holds the trusted public keys.    (gpg.verify.key_file)
   │       └─ .Fingerprints  []string                       #     Fingerprints are the full fingerprints of the trusted keys.            (gpg.verify.fingerprints)
   │           └─ index .Gpg.Verify.Fingerprints i  string  #       element i; range .Gpg.Verify.Fingerprints                            (gpg.verify.fingerprints[i])
-  └─ .Oras    OrasConfig                                   # Oras configures the oras wrapper.                                          (oras)
-      └─ .Bin  string                                      #   Bin is the oras executable, a name looked up in PATH or a path.          (oras.bin)
+  ├─ .Oras    OrasConfig                                   # Oras configures the oras wrapper.                                          (oras)
+  │   └─ .Bin  string                                      #   Bin is the oras executable, a name looked up in PATH or a path.          (oras.bin)
+  ├─ .Ssh     SshConfig                                    # Ssh configures the ssh command of an --ssh store.                          (ssh)
+  │   └─ .Bin  string                                      #   Bin is the ssh executable, a name looked up in PATH or a path.           (ssh.bin)
+  └─ .Scp     ScpConfig                                    # Scp configures the far node of an --ssh store.                             (scp)
+      └─ .RemoteBin  string                                #   RemoteBin is the oci-distproxy executable on the far node.               (scp.remote_bin)
 Use the Go field names in --format (e.g. {{.Serve.Addr}}); the default JSON
 output uses the keys shown in parentheses.`
 

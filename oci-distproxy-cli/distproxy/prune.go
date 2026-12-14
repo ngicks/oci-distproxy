@@ -33,7 +33,7 @@ type PruneResult struct {
 // s3 store cfg locates, and removes it when yes is true.
 //
 // Prune takes only a store of the layout modified-oci or flat. It refuses
-// a tar or url store, the registry layout, a missing directory and a store
+// a tar, url or ssh store, the registry layout, a missing directory and a store
 // that holds another layout. No server may run on the store
 // while Prune runs. A server keeps its push bookkeeping in memory, so a blob
 // it has just received looks floating.
@@ -104,6 +104,7 @@ func openPruneStore(
 		{"--url", cfg.Url != ""},
 		{"--url-write", cfg.UrlWrite},
 		{"--stage-dir", cfg.StageDir != ""},
+		{"--ssh", cfg.Ssh != ""},
 	} {
 		if o.set {
 			return openedStore{}, fmt.Errorf("%s is set: %w", o.flag, errPruneNeedsDir)

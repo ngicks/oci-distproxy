@@ -130,6 +130,10 @@ func TestStoreHoldRefused(t *testing.T) {
 			"s3", StoreConfig{S3: S3Config{Bucket: "b"}, Layout: "flat"},
 			"--s3-bucket is set: store hold takes a store directory",
 		},
+		{
+			"ssh", StoreConfig{Ssh: "host:/srv/store", Layout: "registry"},
+			"--ssh is set: store hold takes a store directory",
+		},
 		{"two", StoreConfig{Dir: "/d", Tar: "/x.tar", Layout: "flat"}, "--dir and --tar are set"},
 		{"staged with flat", StoreConfig{Layout: "flat"}, "name a store with --dir"},
 	} {

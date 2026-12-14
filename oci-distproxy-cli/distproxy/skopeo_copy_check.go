@@ -80,9 +80,9 @@ func (s copySide) check() error {
 		return nil
 	case len(locations) == 0:
 		return fmt.Errorf(
-			"no %s: set a store with --%s-dir, --%s-tar, --%s-url or --%s-s3-bucket, "+
+			"no %s: set a store with --%s-dir, --%s-tar, --%s-url, --%s-s3-bucket or --%s-ssh, "+
 				"or a remote registry with --%s-remote",
-			s.name, s.flag, s.flag, s.flag, s.flag, s.flag,
+			s.name, s.flag, s.flag, s.flag, s.flag, s.flag, s.flag,
 		)
 	}
 
@@ -100,6 +100,7 @@ func storeLocations(c StoreConfig, flag string) []string {
 
 	for _, l := range []struct{ name, value string }{
 		{"dir", c.Dir}, {"tar", c.Tar}, {"url", redactUrlString(c.Url)}, {"s3-bucket", c.S3.Bucket},
+		{"ssh", c.Ssh},
 	} {
 		if l.value != "" {
 			set = append(set, fmt.Sprintf("--%s-%s=%s", flag, l.name, l.value))
@@ -123,6 +124,8 @@ func sameStore(a, b StoreConfig) bool {
 		return a.S3.Bucket == b.S3.Bucket &&
 			strings.Trim(a.S3.Prefix, "/") == strings.Trim(b.S3.Prefix, "/") &&
 			strings.TrimRight(a.S3.Endpoint, "/") == strings.TrimRight(b.S3.Endpoint, "/")
+	case a.Ssh != "" && b.Ssh != "":
+		return a.Ssh == b.Ssh
 	}
 
 	return false

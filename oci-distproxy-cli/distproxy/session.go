@@ -145,7 +145,14 @@ func startSession(
 	stderr io.Writer,
 	detached bool,
 ) (_ *Session, err error) {
-	store, err := openStore(ctx, cfg.Store, readOnly, flags, stderr)
+	store, err := openStore(
+		ctx,
+		cfg.Store,
+		sshRemote{bin: cfg.Ssh.Bin, farBin: cfg.Scp.RemoteBin},
+		readOnly,
+		flags,
+		stderr,
+	)
 	if err != nil {
 		return nil, err
 	}

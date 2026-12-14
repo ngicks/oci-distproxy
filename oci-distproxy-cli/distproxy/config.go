@@ -56,12 +56,16 @@ type Config struct {
 	Gpg GpgConfig `json:"gpg" yaml:"gpg" envPrefix:"GPG_"`
 	// Oras configures the oras wrapper.
 	Oras OrasConfig `json:"oras" yaml:"oras" envPrefix:"ORAS_"`
+	// Ssh configures the ssh command of an --ssh store.
+	Ssh SshConfig `json:"ssh" yaml:"ssh" envPrefix:"SSH_"`
+	// Scp configures the far node of an --ssh store.
+	Scp ScpConfig `json:"scp" yaml:"scp" envPrefix:"SCP_"`
 	// Unknown captures the keys of a config file that name no field.
 	Unknown map[string]any `json:",embed" yaml:"-"`
 }
 
 // StoreConfig locates the store and names its layout. Exactly one of Dir,
-// Tar, Url and S3.Bucket locates the store.
+// Tar, Url, S3.Bucket and Ssh locates the store.
 type StoreConfig struct {
 	// Dir is the store directory.
 	//
@@ -90,6 +94,13 @@ type StoreConfig struct {
 	StageDir string `json:"stage_dir" yaml:"stage_dir" env:"STAGE_DIR"`
 	// S3 locates a store in an S3-compatible bucket.
 	S3 S3Config `json:"s3" yaml:"s3" envPrefix:"S3_"`
+	// Ssh is a store directory of another node: <host>[:<dir>].
+	// The store is reached over SFTP through the ssh command. Without a dir
+	// it is the staged store of the far node.
+	//
+	//kama:partial:flag name="ssh"
+	//kama:partial:flag usage="<host>[:<dir>]: store directory of another node over ssh"
+	Ssh string `json:"ssh" yaml:"ssh" env:"SSH"`
 	// Layout is the store layout: registry, modified-oci or flat.
 	//
 	//kama:partial:flag name="layout", usage="store layout: registry, modified-oci or flat"
@@ -138,6 +149,12 @@ func DefaultConfig() Config {
 		},
 		Oras: OrasConfig{
 			Bin: "oras",
+		},
+		Ssh: SshConfig{
+			Bin: "ssh",
+		},
+		Scp: ScpConfig{
+			RemoteBin: "oci-distproxy",
 		},
 	}
 }
@@ -200,7 +217,7 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 	cfg.Copy.Dest.Unknown, cfg.Copy.Dest.S3.Unknown = nil, nil
 	cfg.Skopeo.Unknown = nil
 	cfg.Gpg.Unknown, cfg.Gpg.Sign.Unknown, cfg.Gpg.Verify.Unknown = nil, nil, nil
-	cfg.Oras.Unknown = nil
+	cfg.Oras.Unknown, cfg.Ssh.Unknown, cfg.Scp.Unknown = nil, nil, nil
 
 	return cfg, warnings, nil
 }
@@ -257,6 +274,7 @@ func checkStoreLocationFlags(flags ConfigPartial) error {
 			{"tar", section.store.Tar},
 			{"url", section.store.Url},
 			{"s3-bucket", section.store.S3.Value().Bucket},
+			{"ssh", section.store.Ssh},
 		} {
 			if location.value.IsDefined() && location.value.Value() == "" {
 				return fmt.Errorf(
@@ -286,6 +304,8 @@ func unknownKeys(path string, p ConfigPartial) []error {
 		paths,
 		unknownkey.Paths(p.Gpg.Value().Verify.Value().Unknown, "gpg", "verify")...)
 	paths = append(paths, unknownkey.Paths(p.Oras.Value().Unknown, "oras")...)
+	paths = append(paths, unknownkey.Paths(p.Ssh.Value().Unknown, "ssh")...)
+	paths = append(paths, unknownkey.Paths(p.Scp.Value().Unknown, "scp")...)
 
 	warnings := make([]error, 0, len(paths))
 	for _, k := range paths {

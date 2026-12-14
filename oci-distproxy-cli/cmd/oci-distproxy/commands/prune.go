@@ -50,11 +50,11 @@ removed.`,
 	(&distproxy.StoreConfigPartial{}).RegisterFlags(cmd.Flags())
 	(&distproxy.S3ConfigPartial{}).RegisterFlags(cmd.Flags())
 
-	// prune refuses a tar or url store. The flags stay registered so that
-	// Prune names them in its refusal, and are hidden so that the help
+	// prune refuses a tar, url or ssh store. The flags stay registered so
+	// that Prune names them in its refusal, and are hidden so that the help
 	// offers only what prune takes. MarkHidden fails only for a flag that
 	// RegisterFlags did not add, which is a bug of this file.
-	for _, name := range []string{"tar", "url", "url-write", "stage-dir"} {
+	for _, name := range []string{"tar", "url", "url-write", "stage-dir", "ssh"} {
 		if err := cmd.Flags().MarkHidden(name); err != nil {
 			panic(err)
 		}

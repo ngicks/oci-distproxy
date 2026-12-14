@@ -148,6 +148,7 @@ func TestPruneRefuses(t *testing.T) {
 			want: []string{"--tar is set"},
 		},
 		{"url", StoreConfig{Url: "http://h/", Layout: "flat"}, []string{"--url is set", "--dir"}},
+		{"ssh", StoreConfig{Ssh: "host:/srv", Layout: "flat"}, []string{"--ssh is set", "--dir"}},
 		{
 			name: "url-write",
 			cfg:  StoreConfig{Dir: flat, UrlWrite: true, Layout: "flat"},

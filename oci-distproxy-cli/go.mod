@@ -6,8 +6,10 @@ require (
 	github.com/ngicks/go-common/atomicsignal v0.0.2
 	github.com/ngicks/go-fsys-helper/tarfs v0.0.4-0.20261115192526-4e496cb4e8cc
 	github.com/ngicks/go-fsys-helper/vroot v0.0.2
+	github.com/ngicks/go-fsys-helper/vroot-adapter/sftpfs v0.0.0-20261214003329-bddd6b874231
 	github.com/ngicks/kama/kamalib v0.0.0-20261128183000-0391ced116ed
 	github.com/ngicks/option v0.0.5
+	github.com/pkg/sftp/v2 v2.0.0-alpha2
 	github.com/spf13/cobra v1.10.2
 )
 

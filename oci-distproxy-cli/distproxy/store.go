@@ -19,7 +19,7 @@ import (
 
 var errNoStore = errors.New(
 	"no store: set --dir, store.dir in the config file, or " + EnvPrefix + "STORE_DIR, " +
-		"or serve a store with --tar, --url or --s3-bucket",
+		"or serve a store with --tar, --url, --s3-bucket or --ssh",
 )
 
 // storeFlags is the prefix of the store flags that error messages name. The
@@ -59,14 +59,17 @@ type openedStore struct {
 // openStore opens the store cfg locates. A store opened with readOnly is not
 // changed on disk, and neither a directory store nor a stage directory is
 // then created. Error messages name the store flags with the prefix flags.
-// The caller calls close of the result when done.
+// The caller calls close of the result when done. remote runs the ssh
+// command of an --ssh store.
 //
 // A store directory stays locked until close, shared with readOnly and
 // exclusive without it. The note about a wait for the lock goes to stderr,
-// and the end of ctx ends the wait. See lockStoreDir.
+// and the end of ctx ends the wait. See lockStoreDir. The far node holds the
+// same lock for an --ssh store.
 func openStore(
 	ctx context.Context,
 	cfg StoreConfig,
+	remote sshRemote,
 	readOnly bool,
 	flags storeFlags,
 	stderr io.Writer,
@@ -87,6 +90,8 @@ func openStore(
 		s, err = openUrlStore(cfg.Url, layout, cfg.UrlWrite && !readOnly, cfg.StageDir, flags)
 	case cfg.S3.Bucket != "":
 		s, err = openS3Store(ctx, cfg.S3)
+	case cfg.Ssh != "":
+		s, err = openSshStore(ctx, cfg.Ssh, layout, remote, readOnly, flags, stderr)
 	}
 
 	if err != nil {
@@ -146,13 +151,13 @@ func (c StoreConfig) validate(flags storeFlags) (exportlayout.Layout, error) {
 		return "", err
 	}
 
-	dir, tar, url, bucket := flags.flag("dir"), flags.flag("tar"), flags.flag("url"),
-		flags.flag("s3-bucket")
+	dir, tar, url, bucket, ssh := flags.flag("dir"), flags.flag("tar"), flags.flag("url"),
+		flags.flag("s3-bucket"), flags.flag("ssh")
 
 	var set []string
 
 	for _, l := range []struct{ flag, value string }{
-		{dir, c.Dir}, {tar, c.Tar}, {url, c.Url}, {bucket, c.S3.Bucket},
+		{dir, c.Dir}, {tar, c.Tar}, {url, c.Url}, {bucket, c.S3.Bucket}, {ssh, c.Ssh},
 	} {
 		if l.value != "" {
 			set = append(set, l.flag)
@@ -163,11 +168,11 @@ func (c StoreConfig) validate(flags storeFlags) (exportlayout.Layout, error) {
 	case len(set) == 0 && flags == "":
 		return "", errNoStore
 	case len(set) == 0:
-		return "", fmt.Errorf("no store: set %s, %s, %s or %s", dir, tar, url, bucket)
+		return "", fmt.Errorf("no store: set %s, %s, %s, %s or %s", dir, tar, url, bucket, ssh)
 	case len(set) > 1:
 		return "", fmt.Errorf(
-			"%s are set: set only one of %s, %s, %s and %s",
-			strings.Join(set, " and "), dir, tar, url, bucket,
+			"%s are set: set only one of %s, %s, %s, %s and %s",
+			strings.Join(set, " and "), dir, tar, url, bucket, ssh,
 		)
 	}
 

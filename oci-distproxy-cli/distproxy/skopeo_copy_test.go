@@ -63,7 +63,7 @@ func TestSkopeoCopyRefused(t *testing.T) {
 			run:  SkopeoCopyRun{Refs: good},
 			want: []string{
 				"source store: --src-dir and --src-tar are set: " +
-					"set only one of --src-dir, --src-tar, --src-url and --src-s3-bucket",
+					"set only one of --src-dir, --src-tar, --src-url, --src-s3-bucket and --src-ssh",
 			},
 		},
 		{
@@ -72,7 +72,7 @@ func TestSkopeoCopyRefused(t *testing.T) {
 			run:  SkopeoCopyRun{Refs: good},
 			want: []string{
 				"destination store: --dest-dir and --dest-tar are set: " +
-					"set only one of --dest-dir, --dest-tar, --dest-url and --dest-s3-bucket",
+					"set only one of --dest-dir, --dest-tar, --dest-url, --dest-s3-bucket and --dest-ssh",
 			},
 		},
 		{

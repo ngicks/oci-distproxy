@@ -65,6 +65,7 @@ func TestWithStagedStore(t *testing.T) {
 			"s3", StoreConfig{S3: S3Config{Bucket: "b"}, Layout: "flat"},
 			StoreConfig{S3: S3Config{Bucket: "b"}, Layout: "flat"},
 		},
+		{"ssh", StoreConfig{Ssh: "host", Layout: "flat"}, StoreConfig{Ssh: "host", Layout: "flat"}},
 		{
 			"other store option", StoreConfig{StageDir: "/stage", Layout: "registry"},
 			StoreConfig{Dir: staged, StageDir: "/stage", Layout: "registry"},

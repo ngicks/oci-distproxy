@@ -4,7 +4,7 @@
 //	merge_nested: "recursive"
 //	option_file: null
 //	package_option_file: null
-// generated: 2026-12-07T15:07:54Z
+// generated: 2026-12-14T22:02:29Z
 
 package distproxy
 
@@ -25,6 +25,8 @@ type ConfigPartial struct {
 	Skopeo  und.Und[SkopeoConfigPartial] `json:"skopeo,omitzero" yaml:"skopeo,omitempty" envPrefix:"SKOPEO_"`
 	Gpg     und.Und[GpgConfigPartial]    `json:"gpg,omitzero" yaml:"gpg,omitempty" envPrefix:"GPG_"`
 	Oras    und.Und[OrasConfigPartial]   `json:"oras,omitzero" yaml:"oras,omitempty" envPrefix:"ORAS_"`
+	Ssh     und.Und[SshConfigPartial]    `json:"ssh,omitzero" yaml:"ssh,omitempty" envPrefix:"SSH_"`
+	Scp     und.Und[ScpConfigPartial]    `json:"scp,omitzero" yaml:"scp,omitempty" envPrefix:"SCP_"`
 	Unknown map[string]any               `json:",embed" yaml:"-"`
 }
 
@@ -40,6 +42,8 @@ func (p *ConfigPartial) FromValue(v Config) {
 	p.Skopeo = kamaPartialFromTarget_1ad561f3a0_e5d457b122(v.Skopeo)
 	p.Gpg = kamaPartialFromTarget_1552033c08_ddecfcf42d(v.Gpg)
 	p.Oras = kamaPartialFromTarget_1f6de0b9bc_35ba1f69e3(v.Oras)
+	p.Ssh = kamaPartialFromTarget_88a32df32d_506d75e7af(v.Ssh)
+	p.Scp = kamaPartialFromTarget_70f645a90a_8cef84d27d(v.Scp)
 	p.Unknown = v.Unknown
 }
 
@@ -56,6 +60,8 @@ func (p ConfigPartial) ToValue() Config {
 	v.Skopeo = p.Skopeo.Value().ToValue()
 	v.Gpg = p.Gpg.Value().ToValue()
 	v.Oras = p.Oras.Value().ToValue()
+	v.Ssh = p.Ssh.Value().ToValue()
+	v.Scp = p.Scp.Value().ToValue()
 	v.Unknown = p.Unknown
 	return v
 }
@@ -72,6 +78,8 @@ func (p ConfigPartial) Merge(r ConfigPartial) ConfigPartial {
 	p.Skopeo = kamaPartialMergeRecursive_b3513b4d28_e5d457b122(p.Skopeo, r.Skopeo)
 	p.Gpg = kamaPartialMergeRecursive_d804b416ef_ddecfcf42d(p.Gpg, r.Gpg)
 	p.Oras = kamaPartialMergeRecursive_b1812d8a5f_35ba1f69e3(p.Oras, r.Oras)
+	p.Ssh = kamaPartialMergeRecursive_769372cb71_506d75e7af(p.Ssh, r.Ssh)
+	p.Scp = kamaPartialMergeRecursive_7a7b8f0f31_8cef84d27d(p.Scp, r.Scp)
 	if r.Unknown != nil {
 		p.Unknown = r.Unknown
 	}
@@ -98,6 +106,7 @@ type StoreConfigPartial struct {
 	UrlWrite und.Und[bool]            `json:"url_write,omitzero" yaml:"url_write,omitempty" env:"URL_WRITE"`
 	StageDir und.Und[string]          `json:"stage_dir,omitzero" yaml:"stage_dir,omitempty" env:"STAGE_DIR"`
 	S3       und.Und[S3ConfigPartial] `json:"s3,omitzero" yaml:"s3,omitempty" envPrefix:"S3_"`
+	Ssh      und.Und[string]          `json:"ssh,omitzero" yaml:"ssh,omitempty" env:"SSH"`
 	Layout   und.Und[string]          `json:"layout,omitzero" yaml:"layout,omitempty" env:"LAYOUT"`
 	Unknown  map[string]any           `json:",embed" yaml:"-"`
 }
@@ -113,6 +122,7 @@ func (p *StoreConfigPartial) FromValue(v StoreConfig) {
 	p.UrlWrite = und.Defined(v.UrlWrite)
 	p.StageDir = und.Defined(v.StageDir)
 	p.S3 = kamaPartialFromTarget_c3276fb151_b913331a0b(v.S3)
+	p.Ssh = und.Defined(v.Ssh)
 	p.Layout = und.Defined(v.Layout)
 	p.Unknown = v.Unknown
 }
@@ -129,6 +139,7 @@ func (p StoreConfigPartial) ToValue() StoreConfig {
 	v.UrlWrite = p.UrlWrite.Value()
 	v.StageDir = p.StageDir.Value()
 	v.S3 = p.S3.Value().ToValue()
+	v.Ssh = p.Ssh.Value()
 	v.Layout = p.Layout.Value()
 	v.Unknown = p.Unknown
 	return v
@@ -155,6 +166,9 @@ func (p StoreConfigPartial) Merge(r StoreConfigPartial) StoreConfigPartial {
 		p.StageDir = r.StageDir
 	}
 	p.S3 = kamaPartialMergeRecursive_2614123a4c_b913331a0b(p.S3, r.S3)
+	if !r.Ssh.IsUndefined() {
+		p.Ssh = r.Ssh
+	}
 	if !r.Layout.IsUndefined() {
 		p.Layout = r.Layout
 	}
@@ -185,6 +199,7 @@ func (p *StoreConfigPartial) RegisterFlags(f PartialFlagSet) {
 	f.StringP("url", "", "", "base url of a flat store on an http file server, read-only by default")
 	f.BoolP("url-write", "", false, "write to the http file server of a flat store")
 	f.StringP("stage-dir", "", "", "local directory for --url-write uploads, sized for the largest layer")
+	f.StringP("ssh", "", "", "<host>[:<dir>]: store directory of another node over ssh")
 	f.StringP("layout", "", "", "store layout: registry, modified-oci or flat")
 }
 
@@ -229,6 +244,13 @@ func (p *StoreConfigPartial) FromFlagSet(f PartialFlagSet) error {
 			return fmt.Errorf("flag --%s: %w", "stage-dir", err)
 		}
 		p.StageDir = und.Defined(v)
+	}
+	if f.Changed("ssh") {
+		v, err := f.GetString("ssh")
+		if err != nil {
+			return fmt.Errorf("flag --%s: %w", "ssh", err)
+		}
+		p.Ssh = und.Defined(v)
 	}
 	if f.Changed("layout") {
 		v, err := f.GetString("layout")
