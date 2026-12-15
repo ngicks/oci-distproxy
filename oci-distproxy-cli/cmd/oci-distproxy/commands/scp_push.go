@@ -16,8 +16,8 @@ equivalent of oci-distproxy podman push --ssh <host> <ref>, which writes the
 image into the staged store of the far node over SFTP. The far node then
 runs the equivalent of oci-distproxy podman pull <ref>... through ssh from
 its staged store.
-Each ref needs its full name with a registry host and a tag, such as
-docker.io/example/app:v1. The options after -- pass to podman push of this
+Each ref needs its full name with a registry host and a tag or a digest,
+such as docker.io/example/app:v1. The options after -- pass to podman push of this
 node.
 
 The exit code is the exit code of the podman that failed, on either node. A

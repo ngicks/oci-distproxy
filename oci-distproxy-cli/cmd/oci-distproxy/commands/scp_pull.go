@@ -16,8 +16,8 @@ equivalent of oci-distproxy podman push <ref> for each ref through ssh,
 which saves the image into its staged store. This node then runs the
 equivalent of oci-distproxy podman pull --ssh <host> <ref>..., which reads
 the far staged store over SFTP. Each ref needs its full name with a
-registry host, such as docker.io/library/ubuntu:24.04. The options after --
-pass to podman pull of this node.
+registry host and a tag or a digest, such as docker.io/library/ubuntu:24.04.
+The options after -- pass to podman pull of this node.
 
 A partial pull of the zstd:chunked layers needs the overlay storage driver
 and enable_partial_images = "true" in the storage.conf of this node. When

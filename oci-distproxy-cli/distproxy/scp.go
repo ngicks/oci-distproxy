@@ -17,7 +17,7 @@ type ScpRun struct {
 	// Host is the far node as ssh takes it, such as a Host of the ssh
 	// configuration of the user or user@host.
 	Host string
-	// Refs are the images to copy, each by full name with an optional tag.
+	// Refs are the images to copy, each by full name with a tag or a digest.
 	Refs []string
 	// Args are options of the podman of this node: of podman pull for
 	// ScpPull and of podman push for ScpPush. The far podman gets none.
@@ -150,11 +150,20 @@ func checkScp(cfg Config, run ScpRun) (scpFar, error) {
 	}
 
 	// The far oci-distproxy would read a ref that starts with - as one of its
-	// options. The far wrapper checks every other property of a ref itself,
-	// so a ref reaches it as the user wrote it.
+	// options. podman reads a ref without tag and digest as the tag latest,
+	// which names whatever image holds that tag on each node. The far wrapper
+	// checks every other property of a ref itself, so a ref that does not
+	// parse here reaches it as the user wrote it.
 	for _, ref := range run.Refs {
 		if strings.HasPrefix(ref, "-") {
 			return scpFar{}, fmt.Errorf("image ref %q starts with -", ref)
+		}
+
+		if r, err := parseImageRef(ref); err == nil && r.bare() {
+			return scpFar{}, fmt.Errorf(
+				"image ref %q has no tag and no digest: give a tag or a digest, such as %s",
+				ref, fullNameExample,
+			)
 		}
 	}
 

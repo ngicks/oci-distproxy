@@ -545,7 +545,7 @@ oci-distproxy scp push build-host docker.io/example/app:v1 docker.io/example/db:
 
 - Each push writes `zstd:chunked` layers, as `oci-distproxy podman push` does.
 - Write the host as ssh takes it. A host with a colon fails, because scp always uses the staged store of the far node.
-- Each ref needs its full name with a registry host, such as `docker.io/example/app:v1`. A ref without a tag names the tag `latest`.
+- Each ref needs its full name with a registry host and a tag or a digest, such as `docker.io/example/app:v1`. A ref without tag and digest fails.
 - The options after `--` go to the podman of this node. `scp pull` passes them to `podman pull`, and `scp push` passes them to `podman push`. The far podman gets no option.
 - The far staged store keeps the images after the run. This node uses no staged store of its own.
 - The far node takes the lock of its staged store in each step and releases it at the end of the step. Another process may change the far staged store between two steps.
@@ -555,7 +555,7 @@ oci-distproxy scp push build-host docker.io/example/app:v1 docker.io/example/db:
 
 - Exit code 0 means every ref was copied.
 - A podman that fails on either node ends the run. The exit code is the exit code of that podman.
-- Exit code 125 means a failure of the wrapper on either node. A missing ssh or podman, a failure of ssh, a far node without oci-distproxy or with one too old for scp and a host with a colon are failures of the wrapper.
+- Exit code 125 means a failure of the wrapper on either node. A missing ssh or podman, a failure of ssh, a far node without oci-distproxy or with one too old for scp, a host with a colon and a ref without tag and digest are failures of the wrapper.
 - An interrupt during a step of the far node exits with 125.
 - An interrupt during the podman of this node exits with the exit code of that podman, such as 130 after Ctrl-C.
 

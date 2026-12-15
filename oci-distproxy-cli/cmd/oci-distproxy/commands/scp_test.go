@@ -229,6 +229,13 @@ func TestScpWrapperFailuresExitWith125(t *testing.T) {
 			want: "set --ssh-bin or ssh.bin",
 		},
 		{
+			name: "ref without tag and digest",
+			args: func(f fakeSsh) []string {
+				return []string{"--ssh-bin", f.bin, "fake-host", "docker.io/example/app"}
+			},
+			want: `image ref "docker.io/example/app" has no tag and no digest`,
+		},
+		{
 			name: "host with a directory",
 			args: func(f fakeSsh) []string {
 				return []string{
