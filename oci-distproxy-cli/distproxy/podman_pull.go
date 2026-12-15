@@ -27,7 +27,7 @@ type PodmanPullRun struct {
 	Stdout io.Writer
 	Stderr io.Writer
 	// UserCacheDir returns the user cache directory, which holds the staged
-	// store. It is os.UserCacheDir when nil.
+	// store when staged.dir is empty. It is os.UserCacheDir when nil.
 	UserCacheDir func() (string, error)
 }
 
@@ -109,7 +109,7 @@ func podmanPull(
 
 	var err error
 
-	cfg.Store, _, err = cfg.Store.withStagedStore(run.UserCacheDir)
+	cfg.Store, _, err = cfg.Store.withStagedStore(cfg.Staged.Dir, run.UserCacheDir)
 	if err != nil {
 		return 0, fmt.Errorf("podman pull: %w", err)
 	}

@@ -24,9 +24,11 @@ that waits for the lock prints one note to stderr. The EOF of stdin or an
 interrupt ends the wait, and hold then exits with 125.
 
 Without a store flag and without a store in the config file or the
-environment, hold uses the staged store of oci-distproxy podman push. hold
-creates a missing store directory unless --read-only is set. hold takes a
-store directory only. A tar, url, s3 or ssh store is refused.
+environment, hold uses the staged store of oci-distproxy podman push: the
+directory of staged.dir (OCI_DISTPROXY_STAGED_DIR), else oci-distproxy/store
+below the user cache directory. hold creates a missing store directory
+unless --read-only is set. hold takes a store directory only. A tar, url, s3
+or ssh store is refused.
 
 A failure of hold exits with 125.`,
 		Example: `  oci-distproxy store hold --dir ./store

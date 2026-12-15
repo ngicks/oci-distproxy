@@ -12,13 +12,13 @@ import (
 func TestStagedStoreDir(t *testing.T) {
 	cache := t.TempDir()
 
-	got, err := StagedStoreDir(func() (string, error) { return cache, nil })
+	got, err := StagedStoreDir("", func() (string, error) { return cache, nil })
 	if want := filepath.Join(cache, "oci-distproxy", "store"); err != nil || got != want {
 		t.Errorf("StagedStoreDir = %q, %v; want %q", got, err, want)
 	}
 
 	errCache := errors.New("no cache directory")
-	if _, err := StagedStoreDir(func() (string, error) { return "", errCache }); !errors.Is(
+	if _, err := StagedStoreDir("", func() (string, error) { return "", errCache }); !errors.Is(
 		err,
 		errCache,
 	) {
@@ -34,9 +34,34 @@ func TestStagedStoreDirDefaultsToUserCacheDir(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
 
-	got, err := StagedStoreDir(nil)
+	got, err := StagedStoreDir("", nil)
 	if want := filepath.Join(cache, "oci-distproxy", "store"); err != nil || got != want {
-		t.Errorf("StagedStoreDir(nil) = %q, %v; want %q", got, err, want)
+		t.Errorf("StagedStoreDir(\"\", nil) = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestStagedStoreDirConfigured(t *testing.T) {
+	work := t.TempDir()
+	t.Chdir(work)
+
+	failingCache := func() (string, error) { return "", errors.New("no cache directory") }
+
+	for _, tc := range []struct {
+		name, configured, want string
+	}{
+		{"absolute", filepath.Join(work, "abs"), filepath.Join(work, "abs")},
+		{"relative", filepath.Join("rel", "staged"), filepath.Join(work, "rel", "staged")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := StagedStoreDir(tc.configured, failingCache)
+			if err != nil || got != tc.want {
+				t.Errorf("StagedStoreDir(%q) = %q, %v; want %q", tc.configured, got, err, tc.want)
+			}
+
+			if _, err := os.Stat(tc.want); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("StagedStoreDir created %s: %v", tc.want, err)
+			}
+		})
 	}
 }
 
@@ -72,7 +97,7 @@ func TestWithStagedStore(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, isStaged, err := tc.in.withStagedStore(userCacheDir)
+			got, isStaged, err := tc.in.withStagedStore("", userCacheDir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -89,7 +114,7 @@ func TestWithStagedStore(t *testing.T) {
 		})
 	}
 
-	_, _, err := StoreConfig{Layout: "flat"}.withStagedStore(userCacheDir)
+	_, _, err := StoreConfig{Layout: "flat"}.withStagedStore("", userCacheDir)
 	if err == nil || !strings.Contains(err.Error(), staged) ||
 		!strings.Contains(err.Error(), "--dir") {
 		t.Errorf("withStagedStore with the layout flat = %v, want an error naming %s and --dir",
@@ -99,6 +124,62 @@ func TestWithStagedStore(t *testing.T) {
 	if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("withStagedStore created %s: %v", staged, err)
 	}
+}
+
+func TestWithStagedStoreConfiguredDir(t *testing.T) {
+	cache, configured := t.TempDir(), filepath.Join(t.TempDir(), "staged")
+	userCacheDir := func() (string, error) { return cache, nil }
+
+	got, isStaged, err := StoreConfig{}.withStagedStore(configured, userCacheDir)
+	if err != nil || !isStaged || got.Dir != configured || got.Layout != "registry" {
+		t.Errorf("withStagedStore(%q) = %+v, %t, %v; want the staged store %s",
+			configured, got, isStaged, err, configured)
+	}
+
+	got, isStaged, err = StoreConfig{Dir: "/srv/store", Layout: "flat"}.withStagedStore(
+		configured, userCacheDir,
+	)
+	if err != nil || isStaged || got.Dir != "/srv/store" {
+		t.Errorf("withStagedStore of a store directory = %+v, %t, %v; want /srv/store",
+			got, isStaged, err)
+	}
+
+	assertEmptyDir(t, cache)
+
+	if _, err := os.Stat(configured); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("withStagedStore created %s: %v", configured, err)
+	}
+}
+
+func TestPodmanPushStagedStoreConfiguredDir(t *testing.T) {
+	isolateTempDir(t)
+	bin, out := fakePodman(t)
+	cache, staged := t.TempDir(), filepath.Join(t.TempDir(), "a", "staged")
+
+	cfg := DefaultConfig()
+	cfg.Podman.Bin = bin
+	cfg.Staged.Dir = staged
+
+	code, err := PodmanPush(t.Context(), cfg, PodmanPushRun{
+		Image:        "docker.io/example/app:v1",
+		UserCacheDir: func() (string, error) { return cache, nil },
+	})
+	if err != nil || code != 0 {
+		t.Fatalf("PodmanPush = %d, %v", code, err)
+	}
+
+	if n := fakeCalls(t, out); n != 1 {
+		t.Errorf("podman ran %d times, want 1", n)
+	}
+
+	for _, dir := range []string{filepath.Dir(staged), staged} {
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+			t.Errorf("%s: %v, %v; want a directory of the mode 0700", dir, info, err)
+		}
+	}
+
+	assertEmptyDir(t, cache)
 }
 
 func TestPodmanPushStagedStore(t *testing.T) {

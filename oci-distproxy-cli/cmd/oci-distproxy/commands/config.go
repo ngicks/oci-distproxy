@@ -36,6 +36,8 @@ The value passed to --format has this shape:
   │   │   └─ .PathStyle  bool                              #     PathStyle puts the bucket in the url path instead of the host name.    (store.s3.path_style)
   │   ├─ .Ssh       string                                 #   Ssh is a store directory of another node: <host>[:<dir>].                (store.ssh)
   │   └─ .Layout    string                                 #   Layout is the store layout: registry, modified-oci or flat.              (store.layout)
+  ├─ .Staged  StagedConfig                                 # Staged locates the staged store.                                           (staged)
+  │   └─ .Dir  string                                      #   Dir is the staged store directory.                                       (staged.dir)
   ├─ .Serve   ServeConfig                                  # Serve configures serve.                                                    (serve)
   │   ├─ .Addr       string                                #   Addr is the listen address.                                              (serve.addr)
   │   ├─ .ReadOnly   bool                                  #   ReadOnly rejects every write.                                            (serve.read_only)

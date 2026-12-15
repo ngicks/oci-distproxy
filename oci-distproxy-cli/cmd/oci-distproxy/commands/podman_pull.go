@@ -21,6 +21,7 @@ The options after -- pass to podman pull.
 
 Without a store flag and without a store in the config file or the
 environment, pull reads the staged store. The staged store is the directory
+of staged.dir (OCI_DISTPROXY_STAGED_DIR), else the directory
 oci-distproxy/store below the user cache directory, in the registry layout.
 On Linux the user cache directory is $XDG_CACHE_HOME, else ~/.cache. pull
 never creates the staged store.

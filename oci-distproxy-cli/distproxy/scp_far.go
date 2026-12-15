@@ -21,7 +21,7 @@ type ScpFarRun struct {
 	// Stderr is the standard error of podman.
 	Stderr io.Writer
 	// UserCacheDir returns the user cache directory, which holds the staged
-	// store. It is os.UserCacheDir when nil.
+	// store when staged.dir is empty. It is os.UserCacheDir when nil.
 	UserCacheDir func() (string, error)
 }
 
@@ -38,7 +38,8 @@ type ScpFarLine struct {
 // PodmanPush does, and returns the exit code of the podman that failed.
 //
 // The staged store is the store whatever cfg.Store says, because the other
-// node reads the staged store. The other settings of cfg apply.
+// node reads the staged store. cfg.Staged locates it. The other settings of
+// cfg apply.
 //
 // The EOF of run.Stdin ends the run as the end of ctx does. podman then gets
 // SIGTERM at once.

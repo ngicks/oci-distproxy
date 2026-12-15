@@ -73,7 +73,8 @@ func scpFarArgs(cmd *cobra.Command, args []string) error {
 
 // runScpFar runs run with the refs of args. The far side takes no store from
 // the config file or the environment, because it always uses the staged
-// store.
+// store. The staged section stays, so staged.dir of this node locates the
+// staged store.
 func runScpFar(
 	cmd *cobra.Command,
 	args []string,

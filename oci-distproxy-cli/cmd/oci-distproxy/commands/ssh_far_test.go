@@ -259,6 +259,83 @@ func TestFarStoreSettingsLeaveTheFarStore(t *testing.T) {
 	}
 }
 
+// TestFarStagedDir gives the far node staged.dir and store.dir in its config
+// file. --ssh <host> and scp use the far staged.dir and leave store.dir and
+// the far user cache directory alone. --ssh <host>:<dir> still uses <dir>.
+func TestFarStagedDir(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("XDG_CACHE_HOME names the user cache directory of the far node on Linux only")
+	}
+
+	for _, run := range []struct {
+		name string
+		// args returns the command line and the store directory of the far
+		// node it must create.
+		args func(f fakeSsh, podman, staged, dir string) ([]string, string)
+	}{
+		{"--ssh host", func(f fakeSsh, podman, staged, _ string) ([]string, string) {
+			return []string{
+				"podman", "push", "--podman-bin", podman, "--ssh", "fake-host",
+				"--ssh-bin", f.bin, "--remote-bin", f.farBin, "docker.io/example/app:v1",
+			}, staged
+		}},
+		{"--ssh host:dir", func(f fakeSsh, podman, _, dir string) ([]string, string) {
+			return []string{
+				"podman", "push", "--podman-bin", podman, "--ssh", "fake-host:" + dir,
+				"--ssh-bin", f.bin, "--remote-bin", f.farBin, "docker.io/example/app:v1",
+			}, dir
+		}},
+		{"scp pull", func(f fakeSsh, podman, staged, _ string) ([]string, string) {
+			return []string{
+				"scp", "pull", "--podman-bin", podman, "--ssh-bin", f.bin,
+				"--remote-bin", f.farBin, "fake-host", "docker.io/example/app:v1",
+			}, staged
+		}},
+		{"scp push", func(f fakeSsh, podman, staged, _ string) ([]string, string) {
+			return []string{
+				"scp", "push", "--podman-bin", podman, "--ssh-bin", f.bin,
+				"--remote-bin", f.farBin, "fake-host", "docker.io/example/app:v1",
+			}, staged
+		}},
+	} {
+		t.Run(run.name, func(t *testing.T) {
+			f := newFakeSsh(t)
+			farCache, root := t.TempDir(), t.TempDir()
+			staged, decoy := filepath.Join(root, "staged"), filepath.Join(root, "decoy")
+			dir := filepath.Join(t.TempDir(), "far")
+			local, _ := scpPodman(t, "vfs", 0)
+			far, _ := scpPodman(t, "vfs", 0)
+			farConfig := writeFarConfig(t,
+				"staged:\n  dir: "+staged+"\nstore:\n  dir: "+decoy+"\n")
+
+			// The far node must never run the podman of the user.
+			t.Setenv(fakessh.EnvFar, "OCI_DISTPROXY_CONF="+farConfig+
+				"\nXDG_CACHE_HOME="+farCache+"\nOCI_DISTPROXY_PODMAN_BIN="+far)
+
+			args, want := run.args(f, local, staged, dir)
+
+			code, stderr := executeScp(t, args...)
+			if code != 0 {
+				t.Fatalf("%q = %d; stderr:\n%s", args, code, stderr)
+			}
+
+			if info, err := os.Stat(want); err != nil || !info.IsDir() {
+				t.Errorf("the far store directory %s: %v, want a directory", want, err)
+			}
+
+			for _, other := range []string{staged, decoy, dir} {
+				if _, err := os.Stat(other); other != want && !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("a command created %s: %v", other, err)
+				}
+			}
+
+			if entries, err := os.ReadDir(farCache); err != nil || len(entries) != 0 {
+				t.Errorf("the far user cache directory holds %v, %v; want nothing", entries, err)
+			}
+		})
+	}
+}
+
 // TestScpOldFarBinary runs scp against far binaries that know neither scp
 // far nor --store-flags-only of store hold: one prints the help of its
 // parent command and exits with 0, as an old oci-distproxy does, and one

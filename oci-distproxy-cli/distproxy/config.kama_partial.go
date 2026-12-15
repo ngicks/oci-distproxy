@@ -4,7 +4,7 @@
 //	merge_nested: "recursive"
 //	option_file: null
 //	package_option_file: null
-// generated: 2026-12-14T22:02:29Z
+// generated: 2026-12-15T09:08:57Z
 
 package distproxy
 
@@ -19,6 +19,7 @@ import (
 //kama:generated kama:partial
 type ConfigPartial struct {
 	Store   und.Und[StoreConfigPartial]  `json:"store,omitzero" yaml:"store,omitempty" envPrefix:"STORE_"`
+	Staged  und.Und[StagedConfigPartial] `json:"staged,omitzero" yaml:"staged,omitempty" envPrefix:"STAGED_"`
 	Serve   und.Und[ServeConfigPartial]  `json:"serve,omitzero" yaml:"serve,omitempty" envPrefix:"SERVE_"`
 	Podman  und.Und[PodmanConfigPartial] `json:"podman,omitzero" yaml:"podman,omitempty" envPrefix:"PODMAN_"`
 	Copy    und.Und[CopyConfigPartial]   `json:"copy,omitzero" yaml:"copy,omitempty" envPrefix:"COPY_"`
@@ -36,6 +37,7 @@ type ConfigPartial struct {
 //kama:generated kama:partial
 func (p *ConfigPartial) FromValue(v Config) {
 	p.Store = kamaPartialFromTarget_1d916723d1_12ae5840e7(v.Store)
+	p.Staged = kamaPartialFromTarget_07842aa4f7_e60d5503d0(v.Staged)
 	p.Serve = kamaPartialFromTarget_ff7c9c5dd0_250f6fc4b3(v.Serve)
 	p.Podman = kamaPartialFromTarget_e3085fc182_00b8c0ce16(v.Podman)
 	p.Copy = kamaPartialFromTarget_c8837973f5_0b3b19a08f(v.Copy)
@@ -54,6 +56,7 @@ func (p *ConfigPartial) FromValue(v Config) {
 func (p ConfigPartial) ToValue() Config {
 	var v Config
 	v.Store = p.Store.Value().ToValue()
+	v.Staged = p.Staged.Value().ToValue()
 	v.Serve = p.Serve.Value().ToValue()
 	v.Podman = p.Podman.Value().ToValue()
 	v.Copy = p.Copy.Value().ToValue()
@@ -72,6 +75,7 @@ func (p ConfigPartial) ToValue() Config {
 //kama:generated kama:partial
 func (p ConfigPartial) Merge(r ConfigPartial) ConfigPartial {
 	p.Store = kamaPartialMergeRecursive_32811d8dcc_12ae5840e7(p.Store, r.Store)
+	p.Staged = kamaPartialMergeRecursive_ba8485aad5_e60d5503d0(p.Staged, r.Staged)
 	p.Serve = kamaPartialMergeRecursive_b31064dfe8_250f6fc4b3(p.Serve, r.Serve)
 	p.Podman = kamaPartialMergeRecursive_b1e20205b0_00b8c0ce16(p.Podman, r.Podman)
 	p.Copy = kamaPartialMergeRecursive_9b7255fbb5_0b3b19a08f(p.Copy, r.Copy)
@@ -260,6 +264,58 @@ func (p *StoreConfigPartial) FromFlagSet(f PartialFlagSet) error {
 		p.Layout = und.Defined(v)
 	}
 	return nil
+}
+
+// StagedConfigPartial is the partial variant of StagedConfig.
+//
+//kama:generated kama:partial
+type StagedConfigPartial struct {
+	Dir     und.Und[string] `json:"dir,omitzero" yaml:"dir,omitempty" env:"DIR"`
+	Unknown map[string]any  `json:",embed" yaml:"-"`
+}
+
+// FromValue sets every field of p to the partial form of the field of v.
+// A nil pointer, slice or map and a none option become null.
+//
+//kama:generated kama:partial
+func (p *StagedConfigPartial) FromValue(v StagedConfig) {
+	p.Dir = und.Defined(v.Dir)
+	p.Unknown = v.Unknown
+}
+
+// ToValue returns the value p describes. An undefined or null field
+// gives the zero value of the field.
+//
+//kama:generated kama:partial
+func (p StagedConfigPartial) ToValue() StagedConfig {
+	var v StagedConfig
+	v.Dir = p.Dir.Value()
+	v.Unknown = p.Unknown
+	return v
+}
+
+// Merge returns p with the fields of r merged onto it. An undefined
+// field of r keeps the field of p. Merge writes to neither p nor r.
+//
+//kama:generated kama:partial
+func (p StagedConfigPartial) Merge(r StagedConfigPartial) StagedConfigPartial {
+	if !r.Dir.IsUndefined() {
+		p.Dir = r.Dir
+	}
+	if r.Unknown != nil {
+		p.Unknown = r.Unknown
+	}
+	return p
+}
+
+// ApplyTo returns v with the change p describes applied. It is
+// FromValue of v merged with p, converted back with ToValue.
+//
+//kama:generated kama:partial
+func (p StagedConfigPartial) ApplyTo(v StagedConfig) StagedConfig {
+	var base StagedConfigPartial
+	base.FromValue(v)
+	return base.Merge(p).ToValue()
 }
 
 // ServeConfigPartial is the partial variant of ServeConfig.
