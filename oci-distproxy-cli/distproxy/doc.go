@@ -16,6 +16,8 @@
 //	oci-distproxy oras <command> [flags] <ref> [args...] [-- oras-options...]
 //	                                               run an oras command against a store
 //	oci-distproxy config [--format tmpl]           print the resolved configuration
+//	oci-distproxy store hold [flags] [--read-only] hold the lock of a store directory
+//	oci-distproxy version                          print the version of the binary
 //
 // The global flag is --config.
 //

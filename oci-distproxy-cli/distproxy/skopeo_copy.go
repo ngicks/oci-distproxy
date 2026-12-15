@@ -136,18 +136,16 @@ func skopeoCopy(
 		return 0, fmt.Errorf("skopeo copy: %w", context.Cause(ctx))
 	}
 
-	// The source starts first: a writable directory store is created on
-	// start, and a source that fails would leave it behind.
-	for _, side := range []*copySide{&src, &dest} {
-		if err := side.start(ctx, cfg, stderr); err != nil {
-			return 0, fmt.Errorf("skopeo copy: %w", err)
-		}
-
-		defer func() {
-			if cerr := side.close(); cerr != nil {
+	defer func() {
+		for _, side := range []*copySide{&dest, &src} {
+			if cerr := side.close(ctx); cerr != nil {
 				err = errors.Join(err, fmt.Errorf("skopeo copy: %w", cerr))
 			}
-		}()
+		}
+	}()
+
+	if err := startCopySides(ctx, cfg, stderr, &src, &dest); err != nil {
+		return 0, fmt.Errorf("skopeo copy: %w", err)
 	}
 
 	if run.All {

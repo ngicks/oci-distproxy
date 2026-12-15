@@ -24,7 +24,7 @@ type Session struct {
 	addr    net.Addr
 	handler http.Handler
 	group   *errgroup.Group
-	close   func() error
+	close   func(interrupted bool) error
 }
 
 // SessionOption configures StartSession.
@@ -43,25 +43,36 @@ type SessionOption struct {
 	// extension, and the server takes no writes there. A session for such a
 	// copy therefore leaves it unset.
 	Signatures bool
-	// Stderr receives the warnings about the store and the registry's
-	// warnings and errors. Nil discards them.
+	// Stderr receives the warnings about the store, the note about a wait for
+	// the lock of a store directory, and the registry's warnings and errors.
+	// Nil discards them.
 	Stderr io.Writer
 	// flags names the store flags in error messages. A side of a copy sets
 	// it, because the flags of the source and the destination carry a
 	// prefix.
 	flags storeFlags
+	// detached keeps the session serving after ctx ended, until Close. ctx
+	// then bounds the open of the store only, which includes the wait for
+	// the lock of a store directory. A wrapper whose child may still use the
+	// store while it handles an interrupt sets it.
+	detached bool
 }
 
 // StartSession opens the store of cfg and serves it on a random port of
-// 127.0.0.1 until Close is called or ctx ends. With opt.NoListen it serves
-// the store through Handler only.
+// 127.0.0.1 until Close is called. With opt.NoListen it serves the store
+// through Handler only.
+//
+// The end of ctx ends the open of the store and a wait for the lock of a
+// store directory. After the open, the end of ctx stops the server as well.
+// A session that a wrapper of this package starts for a child process keeps
+// serving instead, until Close.
 //
 // A session is private to one run of a wrapper. A listening session hands
 // its address to a child process, and a session of SessionOption.NoListen
 // serves the wrapper in process. StartSession ignores cfg.Serve.Addr: a fixed
 // address could collide with a running serve or with a second wrapper run,
-// and any address but loopback would expose the store to the network. The write-once setting
-// comes from cfg.Serve.WriteOnce.
+// and any address but loopback would expose the store to the network. The
+// write-once setting comes from cfg.Serve.WriteOnce.
 //
 // The caller calls Close to release the store, also after ctx ended.
 func StartSession(ctx context.Context, cfg Config, opt SessionOption) (*Session, error) {
@@ -72,7 +83,7 @@ func StartSession(ctx context.Context, cfg Config, opt SessionOption) (*Session,
 
 	s, err := startSession(
 		ctx, cfg, opt.ReadOnly || cfg.Serve.ReadOnly, !opt.NoListen, opt.Signatures, "127.0.0.1:0",
-		opt.flags, stderr,
+		opt.flags, stderr, opt.detached,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("start session: %w", err)
@@ -104,7 +115,14 @@ func (s *Session) Handler() http.Handler {
 // serving, of the shutdown and of closing the store, and the same error on
 // every later call.
 func (s *Session) Close() error {
-	return s.close()
+	return s.close(false)
+}
+
+// closeAfter is Close at the end of a run whose context is ctx. An ended ctx
+// marks an interrupt, and the store then takes the end of its own programs
+// by the same interrupt as a clean end. See openSshStore.
+func (s *Session) closeAfter(ctx context.Context) error {
+	return s.close(ctx.Err() != nil)
 }
 
 // The values of server.Start, which keeps them unexported.
@@ -118,7 +136,8 @@ const (
 // serves the signatures extension when signatures is set.
 // It writes the warnings about the store to stderr. Its errors name the
 // store and carry no prefix of the caller. They name the store flags with
-// the prefix flags.
+// the prefix flags. With detached it serves after ctx ended, until Close.
+// ctx then bounds the open of the store only.
 //
 // server.Start does not expose its handler, and a second server.New on the
 // same driver would keep a second copy of the registry's in-memory state.
@@ -131,19 +150,33 @@ func startSession(
 	addr string,
 	flags storeFlags,
 	stderr io.Writer,
+	detached bool,
 ) (_ *Session, err error) {
-	store, err := openStore(ctx, cfg.Store, readOnly, flags)
+	store, err := openStore(
+		ctx,
+		cfg.Store,
+		sshRemote{bin: cfg.Ssh.Bin, farBin: cfg.Scp.RemoteBin},
+		readOnly,
+		flags,
+		stderr,
+	)
 	if err != nil {
 		return nil, err
 	}
 
+	openCtx := ctx
+
 	defer func() {
 		if err != nil {
-			if cerr := store.close(); cerr != nil {
+			if cerr := store.close(openCtx.Err() != nil); cerr != nil {
 				err = errors.Join(err, fmt.Errorf("close %s: %w", store.location, cerr))
 			}
 		}
 	}()
+
+	if detached {
+		ctx = context.WithoutCancel(ctx)
+	}
 
 	// Errors of clients arrive at debug level, so warn level shows faults of
 	// the server without a line per missing image. The export driver warns
@@ -200,20 +233,30 @@ func startSession(
 		s.group = serveHandler(serveCtx, ln, handler)
 	}
 
-	s.close = sync.OnceValue(func() error {
-		cancel()
+	var (
+		closeOnce sync.Once
+		closeErr  error
+	)
 
-		// The store closes after the server stopped, so no request reads a
-		// closed store.
-		serveErr := s.group.Wait()
-		closeErr := closeStore(store)
+	s.close = func(interrupted bool) error {
+		closeOnce.Do(func() {
+			cancel()
 
-		if serveErr != nil {
-			return fmt.Errorf("%s: %w", store.location, serveErr)
-		}
+			// The store closes after the server stopped, so no request reads
+			// a closed store.
+			serveErr := s.group.Wait()
+			storeErr := closeStore(store, interrupted)
+
+			if serveErr != nil {
+				closeErr = fmt.Errorf("%s: %w", store.location, serveErr)
+				return
+			}
+
+			closeErr = storeErr
+		})
 
 		return closeErr
-	})
+	}
 
 	return s, nil
 }
@@ -264,8 +307,8 @@ func serveHandler(ctx context.Context, ln net.Listener, handler http.Handler) *e
 	return group
 }
 
-func closeStore(store openedStore) error {
-	if err := store.close(); err != nil {
+func closeStore(store openedStore, interrupted bool) error {
+	if err := store.close(interrupted); err != nil {
 		return fmt.Errorf("close %s: %w", store.location, err)
 	}
 

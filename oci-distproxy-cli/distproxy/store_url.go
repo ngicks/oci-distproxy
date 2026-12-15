@@ -66,7 +66,7 @@ func openUrlStore(
 			inner:    httpdriver.New(u, nil),
 			location: location,
 			readOnly: true,
-			close:    func() error { return nil },
+			close:    func(bool) error { return nil },
 		}, nil
 	}
 
@@ -78,7 +78,7 @@ func openUrlStore(
 	return openedStore{
 		inner:    stageddriver.New(stage.driver, httpdriver.New(u, nil, httpdriver.WithWrite())),
 		location: location,
-		close:    stage.close,
+		close:    func(bool) error { return stage.close() },
 	}, nil
 }
 

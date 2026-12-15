@@ -53,18 +53,20 @@ func PodmanWrapperError(err error) error {
 	return &ExitCodeError{Code: PodmanWrapperFailure, Err: err}
 }
 
-// SkopeoWrapperFailure is the exit code of the skopeo, gpg and oras commands
-// when the wrapper itself fails. It equals PodmanWrapperFailure, so every
-// wrapper reports its own failures alike. For skopeo copy, gpg sign, gpg
-// verify and oras cp, exit code 1 means that a ref failed.
+// SkopeoWrapperFailure is the exit code of the skopeo, gpg, oras and store
+// hold commands when the wrapper itself fails. It equals
+// PodmanWrapperFailure, so every wrapper reports its own failures alike. For
+// skopeo copy, gpg sign, gpg verify and oras cp, exit code 1 means that a
+// ref failed.
 const SkopeoWrapperFailure = PodmanWrapperFailure
 
 // SkopeoExit turns the result of distproxy.SkopeoCopy, distproxy.GpgSign,
-// distproxy.GpgVerify, distproxy.OrasCopy or distproxy.OrasRunCommand into
-// the error of its command: nil for exit code 0, an ExitCodeError without
-// Err for any other exit code, because the run or oras reported the failure
-// already, and an ExitCodeError with SkopeoWrapperFailure for an error of
-// the wrapper.
+// distproxy.GpgVerify, distproxy.OrasCopy, distproxy.OrasRunCommand or
+// distproxy.StoreHold into the error of its command: nil for exit code 0, an
+// ExitCodeError without Err for any other exit code, because the run or oras
+// reported the failure already, and an ExitCodeError with
+// SkopeoWrapperFailure for an error of the wrapper. store hold passes the
+// exit code 0 with the error of distproxy.StoreHold.
 func SkopeoExit(exitCode int, err error) error {
 	switch {
 	case err != nil:
@@ -77,7 +79,7 @@ func SkopeoExit(exitCode int, err error) error {
 }
 
 // SkopeoWrapperError marks err as a failure of a wrapper of skopeo or oras
-// itself.
+// itself, or as a failure of store hold.
 func SkopeoWrapperError(err error) error {
 	return &ExitCodeError{Code: SkopeoWrapperFailure, Err: err}
 }

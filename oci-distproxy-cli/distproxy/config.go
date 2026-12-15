@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ngicks/kama/kamalib/pkg/unknownkey"
+	"github.com/ngicks/option/und"
 )
 
 const (
@@ -55,12 +56,16 @@ type Config struct {
 	Gpg GpgConfig `json:"gpg" yaml:"gpg" envPrefix:"GPG_"`
 	// Oras configures the oras wrapper.
 	Oras OrasConfig `json:"oras" yaml:"oras" envPrefix:"ORAS_"`
+	// Ssh configures the ssh command of an --ssh store.
+	Ssh SshConfig `json:"ssh" yaml:"ssh" envPrefix:"SSH_"`
+	// Scp configures the far node of an --ssh store.
+	Scp ScpConfig `json:"scp" yaml:"scp" envPrefix:"SCP_"`
 	// Unknown captures the keys of a config file that name no field.
 	Unknown map[string]any `json:",embed" yaml:"-"`
 }
 
 // StoreConfig locates the store and names its layout. Exactly one of Dir,
-// Tar, Url and S3.Bucket locates the store.
+// Tar, Url, S3.Bucket and Ssh locates the store.
 type StoreConfig struct {
 	// Dir is the store directory.
 	//
@@ -89,6 +94,13 @@ type StoreConfig struct {
 	StageDir string `json:"stage_dir" yaml:"stage_dir" env:"STAGE_DIR"`
 	// S3 locates a store in an S3-compatible bucket.
 	S3 S3Config `json:"s3" yaml:"s3" envPrefix:"S3_"`
+	// Ssh is a store directory of another node: <host>[:<dir>].
+	// The store is reached over SFTP through the ssh command. Without a dir
+	// it is the staged store of the far node.
+	//
+	//kama:partial:flag name="ssh"
+	//kama:partial:flag usage="<host>[:<dir>]: store directory of another node over ssh"
+	Ssh string `json:"ssh" yaml:"ssh" env:"SSH"`
 	// Layout is the store layout: registry, modified-oci or flat.
 	//
 	//kama:partial:flag name="layout", usage="store layout: registry, modified-oci or flat"
@@ -138,6 +150,12 @@ func DefaultConfig() Config {
 		Oras: OrasConfig{
 			Bin: "oras",
 		},
+		Ssh: SshConfig{
+			Bin: "ssh",
+		},
+		Scp: ScpConfig{
+			RemoteBin: "oci-distproxy",
+		},
 	}
 }
 
@@ -149,6 +167,11 @@ type LoadConfigOption struct {
 	Path string
 	// Flags is the layer of the explicitly set flags.
 	Flags ConfigPartial
+	// StoreFlagsOnly takes the store from the defaults and Flags only. The
+	// store of the config file and of the environment is left out. A program
+	// that another node starts sets it, so that the store the other node
+	// names is the store it gets.
+	StoreFlagsOnly bool
 	// LookupEnv reads the environment. It is os.LookupEnv when nil.
 	LookupEnv func(key string) (string, bool)
 }
@@ -182,6 +205,14 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 		return Config{}, nil, err
 	}
 
+	if err := checkStoreLocationFlags(opt.Flags); err != nil {
+		return Config{}, nil, err
+	}
+
+	if opt.StoreFlagsOnly {
+		file.Store, env.Store = und.Undefined[StoreConfigPartial](), und.Undefined[StoreConfigPartial]()
+	}
+
 	var base ConfigPartial
 	base.FromValue(DefaultConfig())
 
@@ -195,7 +226,7 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 	cfg.Copy.Dest.Unknown, cfg.Copy.Dest.S3.Unknown = nil, nil
 	cfg.Skopeo.Unknown = nil
 	cfg.Gpg.Unknown, cfg.Gpg.Sign.Unknown, cfg.Gpg.Verify.Unknown = nil, nil, nil
-	cfg.Oras.Unknown = nil
+	cfg.Oras.Unknown, cfg.Ssh.Unknown, cfg.Scp.Unknown = nil, nil, nil
 
 	return cfg, warnings, nil
 }
@@ -229,6 +260,43 @@ func checkFlagLists(flags ConfigPartial) error {
 	)
 }
 
+// checkStoreLocationFlags refuses a store location flag that is set to the
+// empty string. An unset shell variable in --dir "$STORE" gives such a
+// value, and the empty location would select the store of a lower layer or
+// the staged store without a word.
+func checkStoreLocationFlags(flags ConfigPartial) error {
+	copyFlags := flags.Copy.Value()
+
+	for _, section := range []struct {
+		flags storeFlags
+		store StoreConfigPartial
+	}{
+		{"", flags.Store.Value()},
+		{"src-", copyFlags.Src.Value()},
+		{"dest-", copyFlags.Dest.Value()},
+	} {
+		for _, location := range []struct {
+			name  string
+			value und.Und[string]
+		}{
+			{"dir", section.store.Dir},
+			{"tar", section.store.Tar},
+			{"url", section.store.Url},
+			{"s3-bucket", section.store.S3.Value().Bucket},
+			{"ssh", section.store.Ssh},
+		} {
+			if location.value.IsDefined() && location.value.Value() == "" {
+				return fmt.Errorf(
+					"%s: the value is empty: give a store location or leave the flag out",
+					section.flags.flag(location.name),
+				)
+			}
+		}
+	}
+
+	return nil
+}
+
 func unknownKeys(path string, p ConfigPartial) []error {
 	paths := unknownkey.Paths(p.Unknown)
 	paths = append(paths, storeUnknownKeys(p.Store.Value(), "store")...)
@@ -245,6 +313,8 @@ func unknownKeys(path string, p ConfigPartial) []error {
 		paths,
 		unknownkey.Paths(p.Gpg.Value().Verify.Value().Unknown, "gpg", "verify")...)
 	paths = append(paths, unknownkey.Paths(p.Oras.Value().Unknown, "oras")...)
+	paths = append(paths, unknownkey.Paths(p.Ssh.Value().Unknown, "ssh")...)
+	paths = append(paths, unknownkey.Paths(p.Scp.Value().Unknown, "scp")...)
 
 	warnings := make([]error, 0, len(paths))
 	for _, k := range paths {

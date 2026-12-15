@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/prune"
@@ -32,7 +33,7 @@ type PruneResult struct {
 // s3 store cfg locates, and removes it when yes is true.
 //
 // Prune takes only a store of the layout modified-oci or flat. It refuses
-// a tar or url store, the registry layout, a missing directory and a store
+// a tar, url or ssh store, the registry layout, a missing directory and a store
 // that holds another layout. No server may run on the store
 // while Prune runs. A server keeps its push bookkeeping in memory, so a blob
 // it has just received looks floating.
@@ -44,14 +45,22 @@ type PruneResult struct {
 // The result carries the plan whenever Prune got as far as making one. On
 // an error the outcome is PruneIncomplete when files may have been removed,
 // and PruneReported when nothing was changed.
-func Prune(ctx context.Context, cfg StoreConfig, yes bool) (res PruneResult, err error) {
-	s, err := openPruneStore(ctx, cfg)
+//
+// Prune holds the exclusive lock of a store directory while it runs. The
+// note about a wait for the lock goes to stderr, and nil discards it.
+func Prune(
+	ctx context.Context,
+	cfg StoreConfig,
+	yes bool,
+	stderr io.Writer,
+) (res PruneResult, err error) {
+	s, err := openPruneStore(ctx, cfg, stderr)
 	if err != nil {
 		return PruneResult{}, fmt.Errorf("prune: %w", err)
 	}
 
 	defer func() {
-		if cerr := s.close(); cerr != nil && err == nil {
+		if cerr := s.close(false); cerr != nil && err == nil {
 			err = fmt.Errorf("prune: close %s: %w", s.location, cerr)
 		}
 	}()
@@ -82,7 +91,11 @@ var errPruneNeedsDir = errors.New(
 // openPruneStore opens the raw inner driver of the store directory or the
 // s3 store cfg locates. The store is neither created nor wrapped read-only,
 // because prune lists a store that must exist and removes files from it.
-func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
+func openPruneStore(
+	ctx context.Context,
+	cfg StoreConfig,
+	stderr io.Writer,
+) (_ openedStore, err error) {
 	for _, o := range []struct {
 		flag string
 		set  bool
@@ -91,6 +104,7 @@ func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
 		{"--url", cfg.Url != ""},
 		{"--url-write", cfg.UrlWrite},
 		{"--stage-dir", cfg.StageDir != ""},
+		{"--ssh", cfg.Ssh != ""},
 	} {
 		if o.set {
 			return openedStore{}, fmt.Errorf("%s is set: %w", o.flag, errPruneNeedsDir)
@@ -117,7 +131,7 @@ func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
 
 	var s openedStore
 	if cfg.Dir != "" {
-		s, err = openDirStore(cfg.Dir, false, false)
+		s, err = openDirStore(ctx, cfg.Dir, false, false, stderr)
 	} else {
 		s, err = openS3Store(ctx, cfg.S3)
 	}
@@ -127,6 +141,13 @@ func openPruneStore(ctx context.Context, cfg StoreConfig) (openedStore, error) {
 	}
 
 	s.layout = layout
+
+	// A refused store releases its lock at once.
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, s.close(false))
+		}
+	}()
 
 	detected, ok, err := exportlayout.Detect(ctx, s.inner)
 

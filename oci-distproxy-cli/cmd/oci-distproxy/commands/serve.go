@@ -26,6 +26,7 @@ func serveCmd(parent *cobra.Command, flagConfig *string) {
 	// its nested partial types.
 	(&distproxy.S3ConfigPartial{}).RegisterFlags(cmd.Flags())
 	(&distproxy.ServeConfigPartial{}).RegisterFlags(cmd.Flags())
+	registerSshFlags(cmd.Flags())
 
 	parent.AddCommand(cmd)
 }
@@ -41,12 +42,17 @@ func runServe(cmd *cobra.Command, _ []string, flagConfig string) error {
 		return err
 	}
 
+	flags := distproxy.ConfigPartial{
+		Store: und.Defined(store),
+		Serve: und.Defined(serve),
+	}
+	if err := readSshFlags(cmd.Flags(), &flags); err != nil {
+		return err
+	}
+
 	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
-		Path: flagConfig,
-		Flags: distproxy.ConfigPartial{
-			Store: und.Defined(store),
-			Serve: und.Defined(serve),
-		},
+		Path:  flagConfig,
+		Flags: flags,
 	})
 	if err != nil {
 		return err

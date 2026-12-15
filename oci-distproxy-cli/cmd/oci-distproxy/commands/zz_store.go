@@ -38,12 +38,70 @@ func readStoreFlags(f distproxy.PartialFlagSet) (distproxy.StoreConfigPartial, e
 	return store, nil
 }
 
-// registerPodmanFlags defines the store, s3 and podman flags of a podman
-// command, and makes a flag error a failure of the wrapper. podmanConfig
-// reads the flags back through FromFlagSet. RegisterFlags keeps nothing of
-// its receiver.
+// registerSshFlags defines the flags of the ssh and scp sections, which an
+// --ssh store reads. A copy command defines them once for both sides.
+// RegisterFlags keeps nothing of its receiver.
+func registerSshFlags(f distproxy.PartialFlagSet) {
+	(&distproxy.SshConfigPartial{}).RegisterFlags(f)
+	(&distproxy.ScpConfigPartial{}).RegisterFlags(f)
+}
+
+// readSshFlags reads the flags of registerSshFlags back from f into the ssh
+// and scp sections of flags.
+func readSshFlags(f distproxy.PartialFlagSet, flags *distproxy.ConfigPartial) error {
+	var ssh distproxy.SshConfigPartial
+	if err := ssh.FromFlagSet(f); err != nil {
+		return err
+	}
+
+	var scp distproxy.ScpConfigPartial
+	if err := scp.FromFlagSet(f); err != nil {
+		return err
+	}
+
+	flags.Ssh, flags.Scp = und.Defined(ssh), und.Defined(scp)
+
+	return nil
+}
+
+// storeConfig loads the config of a command with the store flags of cmd on
+// top, and writes the warnings to the stderr of cmd. With storeFlagsOnly the
+// store comes from the flags alone.
+func storeConfig(
+	cmd *cobra.Command,
+	flagConfig string,
+	storeFlagsOnly bool,
+) (distproxy.Config, error) {
+	store, err := storeFlags(cmd)
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
+		Path:           flagConfig,
+		Flags:          distproxy.ConfigPartial{Store: und.Defined(store)},
+		StoreFlagsOnly: storeFlagsOnly,
+	})
+	if err != nil {
+		return distproxy.Config{}, err
+	}
+
+	cli.Warnings(cmd.ErrOrStderr(), warnings)
+
+	if err := cfg.Validate(); err != nil {
+		return distproxy.Config{}, err
+	}
+
+	return cfg, nil
+}
+
+// registerPodmanFlags defines the store, s3, ssh and podman flags of a
+// podman command, and makes a flag error a failure of the wrapper.
+// podmanConfig reads the flags back through FromFlagSet. RegisterFlags keeps
+// nothing of its receiver.
 func registerPodmanFlags(cmd *cobra.Command) {
 	registerStoreFlags(cmd.Flags())
+	registerSshFlags(cmd.Flags())
 	(&distproxy.PodmanConfigPartial{}).RegisterFlags(cmd.Flags())
 
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
@@ -62,9 +120,9 @@ func podmanConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, erro
 	return loadPodmanConfig(cmd, flagConfig, podman, distproxy.ConfigPartial{})
 }
 
-// loadPodmanConfig loads the config of a podman command with the store flags
-// of cmd, podman and the other sections of flags on top, and writes the
-// warnings to the stderr of cmd.
+// loadPodmanConfig loads the config of a podman command with the store and
+// ssh flags of cmd, podman and the other sections of flags on top, and
+// writes the warnings to the stderr of cmd.
 func loadPodmanConfig(
 	cmd *cobra.Command,
 	flagConfig string,
@@ -78,6 +136,10 @@ func loadPodmanConfig(
 
 	flags.Store = und.Defined(store)
 	flags.Podman = und.Defined(podman)
+
+	if err := readSshFlags(cmd.Flags(), &flags); err != nil {
+		return distproxy.Config{}, err
+	}
 
 	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
 		Path:  flagConfig,
@@ -111,6 +173,7 @@ func splitAtDash(cmd *cobra.Command, args []string) (before, after []string) {
 // skopeoCopyConfig reads them back.
 func registerSkopeoCopyFlags(cmd *cobra.Command) {
 	registerCopyFlags(cmd)
+	registerSshFlags(cmd.Flags())
 	(&distproxy.SkopeoConfigPartial{}).RegisterFlags(cmd.Flags())
 
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
@@ -132,12 +195,17 @@ func skopeoCopyConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, 
 		return distproxy.Config{}, err
 	}
 
+	flags := distproxy.ConfigPartial{
+		Copy:   und.Defined(copyPartial),
+		Skopeo: und.Defined(skopeo),
+	}
+	if err := readSshFlags(cmd.Flags(), &flags); err != nil {
+		return distproxy.Config{}, err
+	}
+
 	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
-		Path: flagConfig,
-		Flags: distproxy.ConfigPartial{
-			Copy:   und.Defined(copyPartial),
-			Skopeo: und.Defined(skopeo),
-		},
+		Path:  flagConfig,
+		Flags: flags,
 	})
 	if err != nil {
 		return distproxy.Config{}, err
@@ -157,6 +225,7 @@ func skopeoCopyConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, 
 // reads them back.
 func registerOrasCopyFlags(cmd *cobra.Command) {
 	registerCopyFlags(cmd)
+	registerSshFlags(cmd.Flags())
 	(&distproxy.OrasConfigPartial{}).RegisterFlags(cmd.Flags())
 
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
@@ -177,12 +246,17 @@ func orasCopyConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, er
 		return distproxy.Config{}, err
 	}
 
+	flags := distproxy.ConfigPartial{
+		Copy: und.Defined(copyPartial),
+		Oras: und.Defined(oras),
+	}
+	if err := readSshFlags(cmd.Flags(), &flags); err != nil {
+		return distproxy.Config{}, err
+	}
+
 	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
-		Path: flagConfig,
-		Flags: distproxy.ConfigPartial{
-			Copy: und.Defined(copyPartial),
-			Oras: und.Defined(oras),
-		},
+		Path:  flagConfig,
+		Flags: flags,
 	})
 	if err != nil {
 		return distproxy.Config{}, err
@@ -197,11 +271,12 @@ func orasCopyConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, er
 	return cfg, nil
 }
 
-// registerGpgFlags defines the store, s3 and skopeo flags of a gpg command
-// and the flags of its own gpg section, and makes a flag error a failure of
-// the wrapper. gpgConfig reads them back.
+// registerGpgFlags defines the store, s3, ssh and skopeo flags of a gpg
+// command and the flags of its own gpg section, and makes a flag error a
+// failure of the wrapper. gpgConfig reads them back.
 func registerGpgFlags(cmd *cobra.Command, gpg flagRegisterer) {
 	registerStoreFlags(cmd.Flags())
+	registerSshFlags(cmd.Flags())
 	(&distproxy.SkopeoConfigPartial{}).RegisterFlags(cmd.Flags())
 	gpg.RegisterFlags(cmd.Flags())
 
@@ -240,16 +315,21 @@ func gpgConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, error) 
 		return distproxy.Config{}, err
 	}
 
+	flags := distproxy.ConfigPartial{
+		Store:  und.Defined(store),
+		Skopeo: und.Defined(skopeo),
+		Gpg: und.Defined(distproxy.GpgConfigPartial{
+			Sign:   und.Defined(sign),
+			Verify: und.Defined(verify),
+		}),
+	}
+	if err := readSshFlags(cmd.Flags(), &flags); err != nil {
+		return distproxy.Config{}, err
+	}
+
 	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
-		Path: flagConfig,
-		Flags: distproxy.ConfigPartial{
-			Store:  und.Defined(store),
-			Skopeo: und.Defined(skopeo),
-			Gpg: und.Defined(distproxy.GpgConfigPartial{
-				Sign:   und.Defined(sign),
-				Verify: und.Defined(verify),
-			}),
-		},
+		Path:  flagConfig,
+		Flags: flags,
 	})
 	if err != nil {
 		return distproxy.Config{}, err
@@ -264,11 +344,12 @@ func gpgConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, error) 
 	return cfg, nil
 }
 
-// registerOrasStoreFlags defines the store, s3 and oras flags of a
+// registerOrasStoreFlags defines the store, s3, ssh and oras flags of a
 // single-store oras command, and makes a flag error a failure of the
 // wrapper. orasStoreConfig reads them back.
 func registerOrasStoreFlags(cmd *cobra.Command) {
 	registerStoreFlags(cmd.Flags())
+	registerSshFlags(cmd.Flags())
 	(&distproxy.OrasConfigPartial{}).RegisterFlags(cmd.Flags())
 
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
@@ -290,12 +371,17 @@ func orasStoreConfig(cmd *cobra.Command, flagConfig string) (distproxy.Config, e
 		return distproxy.Config{}, err
 	}
 
+	flags := distproxy.ConfigPartial{
+		Store: und.Defined(store),
+		Oras:  und.Defined(oras),
+	}
+	if err := readSshFlags(cmd.Flags(), &flags); err != nil {
+		return distproxy.Config{}, err
+	}
+
 	cfg, warnings, err := distproxy.LoadConfig(distproxy.LoadConfigOption{
-		Path: flagConfig,
-		Flags: distproxy.ConfigPartial{
-			Store: und.Defined(store),
-			Oras:  und.Defined(oras),
-		},
+		Path:  flagConfig,
+		Flags: flags,
 	})
 	if err != nil {
 		return distproxy.Config{}, err

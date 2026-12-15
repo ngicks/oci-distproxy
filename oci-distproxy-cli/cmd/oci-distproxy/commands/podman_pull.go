@@ -19,6 +19,12 @@ Each ref needs its full name with a registry host, such as
 docker.io/library/ubuntu:24.04. A ref without tag and digest pulls :latest.
 The options after -- pass to podman pull.
 
+Without a store flag and without a store in the config file or the
+environment, pull reads the staged store. The staged store is the directory
+oci-distproxy/store below the user cache directory, in the registry layout.
+On Linux the user cache directory is $XDG_CACHE_HOME, else ~/.cache. pull
+never creates the staged store.
+
 --all pulls every tag of the store. It takes no ref and needs the flat or the
 modified-oci layout. Manifests without a tag are not pulled.
 

@@ -87,6 +87,12 @@ func TestLoadConfigLayers(t *testing.T) {
 		Oras: OrasConfig{
 			Bin: "oras",
 		},
+		Ssh: SshConfig{
+			Bin: "ssh",
+		},
+		Scp: ScpConfig{
+			RemoteBin: "oci-distproxy",
+		},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("cfg = %+v, want %+v", cfg, want)
@@ -149,6 +155,39 @@ func TestLoadConfigStoreEnv(t *testing.T) {
 	}
 }
 
+func TestLoadConfigStoreFlagsOnly(t *testing.T) {
+	path := writeFile(t, "config.yaml",
+		"store:\n  tar: /from/file.tar\n  layout: flat\n  s3:\n    bucket: b\n"+
+			"podman:\n  bin: /from/file/podman\n")
+
+	cfg, _, err := LoadConfig(LoadConfigOption{
+		Path: path,
+		LookupEnv: lookupIn(map[string]string{
+			"OCI_DISTPROXY_STORE_DIR":       "/from/env",
+			"OCI_DISTPROXY_STORE_URL_WRITE": "true",
+			"OCI_DISTPROXY_SSH_BIN":         "/from/env/ssh",
+		}),
+		Flags: ConfigPartial{
+			Store: und.Defined(StoreConfigPartial{Dir: und.Defined("/from/flag")}),
+		},
+		StoreFlagsOnly: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := (StoreConfig{Dir: "/from/flag", Layout: "registry"}); !reflect.DeepEqual(
+		cfg.Store, want,
+	) {
+		t.Errorf("store = %+v, want %+v", cfg.Store, want)
+	}
+
+	if cfg.Podman.Bin != "/from/file/podman" || cfg.Ssh.Bin != "/from/env/ssh" {
+		t.Errorf("podman.bin = %q, ssh.bin = %q; want the file and the env",
+			cfg.Podman.Bin, cfg.Ssh.Bin)
+	}
+}
+
 func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 	path := writeFile(
 		t,
@@ -160,7 +199,9 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 			"skopeo:\n  bin: /opt/skopeo\n  flavour: 1\n"+
 			"gpg:\n  keyring: 1\n  sign:\n    key: ABC\n    agent: 1\n"+
 			"  verify:\n    keys: 1\n"+
-			"oras:\n  bin: /opt/oras\n  cache: 1\n",
+			"oras:\n  bin: /opt/oras\n  cache: 1\n"+
+			"ssh:\n  bin: /opt/ssh\n  port: 1\n"+
+			"scp:\n  remote_bin: /opt/oci-distproxy\n  mode: 1\n",
 	)
 
 	cfg, warnings, err := LoadConfig(LoadConfigOption{Path: path, LookupEnv: lookupIn(nil)})
@@ -204,6 +245,8 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 		"gpg.sign":     cfg.Gpg.Sign.Unknown,
 		"gpg.verify":   cfg.Gpg.Verify.Unknown,
 		"oras":         cfg.Oras.Unknown,
+		"ssh":          cfg.Ssh.Unknown,
+		"scp":          cfg.Scp.Unknown,
 	} {
 		if unknown != nil {
 			t.Errorf("resolved config carries unknown keys in %q: %v", name, unknown)
@@ -225,7 +268,7 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 	want := []string{
 		"nope", "store.extra", "serve.bogus", "serve.dir", "podman.colour",
 		"copy.remote", "copy.src.odd", "copy.src.s3.zone", "copy.dest.s3.key", "skopeo.flavour",
-		"gpg.keyring", "gpg.sign.agent", "gpg.verify.keys", "oras.cache",
+		"gpg.keyring", "gpg.sign.agent", "gpg.verify.keys", "oras.cache", "ssh.port", "scp.mode",
 	}
 	if !reflect.DeepEqual(keys, want) {
 		t.Errorf("warned keys = %v, want %v", keys, want)
@@ -365,6 +408,50 @@ skopeo:
 	}
 }
 
+func TestLoadConfigSshLayers(t *testing.T) {
+	path := writeFile(t, "config.yaml", `store:
+  ssh: file-host
+ssh:
+  bin: /file/ssh
+scp:
+  remote_bin: /file/oci-distproxy
+copy:
+  src:
+    ssh: file-src:/srv/store
+`)
+
+	cfg, warnings, err := LoadConfig(LoadConfigOption{
+		Path: path,
+		LookupEnv: lookupIn(map[string]string{
+			"OCI_DISTPROXY_STORE_SSH":     "env-host:/srv/store",
+			"OCI_DISTPROXY_SSH_BIN":       "/env/ssh",
+			"OCI_DISTPROXY_COPY_DEST_SSH": "env-dest",
+		}),
+		Flags: ConfigPartial{
+			Scp: und.Defined(ScpConfigPartial{RemoteBin: und.Defined("/flag/oci-distproxy")}),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v, want none", warnings)
+	}
+
+	for name, got := range map[string][2]string{
+		"store.ssh":      {cfg.Store.Ssh, "env-host:/srv/store"},
+		"copy.src.ssh":   {cfg.Copy.Src.Ssh, "file-src:/srv/store"},
+		"copy.dest.ssh":  {cfg.Copy.Dest.Ssh, "env-dest"},
+		"ssh.bin":        {cfg.Ssh.Bin, "/env/ssh"},
+		"scp.remote_bin": {cfg.Scp.RemoteBin, "/flag/oci-distproxy"},
+	} {
+		if got[0] != got[1] {
+			t.Errorf("%s = %q, want %q", name, got[0], got[1])
+		}
+	}
+}
+
 func TestLoadConfigGpgLayers(t *testing.T) {
 	path := writeFile(t, "config.yaml", `gpg:
   sign:
@@ -475,6 +562,61 @@ func TestLoadConfigEmptyFingerprintsRefused(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "--fingerprint: the value names no") {
 			t.Errorf("flag %v: err = %v, want the flag refused", flag, err)
 		}
+	}
+}
+
+func TestLoadConfigEmptyStoreLocationFlagRefused(t *testing.T) {
+	for _, tc := range []struct {
+		flags ConfigPartial
+		want  string
+	}{
+		{ConfigPartial{Store: und.Defined(StoreConfigPartial{Dir: und.Defined("")})}, "--dir"},
+		{ConfigPartial{Store: und.Defined(StoreConfigPartial{Tar: und.Defined("")})}, "--tar"},
+		{ConfigPartial{Store: und.Defined(StoreConfigPartial{Url: und.Defined("")})}, "--url"},
+		{ConfigPartial{Store: und.Defined(StoreConfigPartial{
+			S3: und.Defined(S3ConfigPartial{Bucket: und.Defined("")}),
+		})}, "--s3-bucket"},
+		{ConfigPartial{Store: und.Defined(StoreConfigPartial{Ssh: und.Defined("")})}, "--ssh"},
+		{ConfigPartial{Copy: und.Defined(CopyConfigPartial{
+			Src: und.Defined(StoreConfigPartial{Dir: und.Defined("")}),
+		})}, "--src-dir"},
+		{ConfigPartial{Copy: und.Defined(CopyConfigPartial{
+			Dest: und.Defined(StoreConfigPartial{Dir: und.Defined("")}),
+		})}, "--dest-dir"},
+	} {
+		_, _, err := LoadConfig(LoadConfigOption{
+			Path:      filepath.Join(t.TempDir(), "absent.yaml"),
+			LookupEnv: lookupIn(nil),
+			Flags:     tc.flags,
+		})
+		if err == nil || !strings.HasPrefix(err.Error(), tc.want+": the value is empty") {
+			t.Errorf("%s \"\": err = %v, want the flag refused", tc.want, err)
+		}
+	}
+}
+
+func TestLoadConfigEmptyEnvKeepsFile(t *testing.T) {
+	path := writeFile(
+		t,
+		"config.yaml",
+		"store:\n  dir: /file/store\ncopy:\n  src:\n    dir: /file/src\n",
+	)
+
+	cfg, _, err := LoadConfig(LoadConfigOption{
+		Path: path,
+		LookupEnv: lookupIn(map[string]string{
+			"OCI_DISTPROXY_STORE_DIR":    "",
+			"OCI_DISTPROXY_COPY_SRC_DIR": "",
+			"OCI_DISTPROXY_STORE_TAR":    "",
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Store.Dir != "/file/store" || cfg.Store.Tar != "" || cfg.Copy.Src.Dir != "/file/src" {
+		t.Errorf("store = %+v, copy.src = %+v; want the directories of the file",
+			cfg.Store, cfg.Copy.Src)
 	}
 }
 

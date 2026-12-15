@@ -73,7 +73,7 @@ func TestPodmanPullBatches(t *testing.T) {
 	limit := pullBatchLimit{refs: 2, bytes: 1 << 20}
 	run := PodmanPullRun{All: true, Args: []string{"-q"}, Stderr: io.Discard}
 
-	code, err := podmanPull(t.Context(), cfg, run, limit)
+	code, err := podmanPull(t.Context(), cfg, run, limit, 0)
 	if err != nil || code != 0 {
 		t.Fatalf("podmanPull = %d, %v", code, err)
 	}
@@ -101,7 +101,7 @@ func TestPodmanPullBatches(t *testing.T) {
 
 	t.Setenv("FAKE_PODMAN_FAIL_CALL", "1")
 
-	code, err = podmanPull(t.Context(), cfg, run, limit)
+	code, err = podmanPull(t.Context(), cfg, run, limit, 0)
 	if err != nil || code != 9 {
 		t.Errorf("podmanPull with a failing first run = %d, %v; want 9, nil", code, err)
 	}

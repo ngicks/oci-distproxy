@@ -89,7 +89,7 @@ func TestStoreFlagsInMessages(t *testing.T) {
 			flags: "",
 			want: messages{
 				twoLocations: "--dir and --tar are set: " +
-					"set only one of --dir, --tar, --url and --s3-bucket",
+					"set only one of --dir, --tar, --url, --s3-bucket and --ssh",
 				urlWrite: "--url-write is set without --url: " +
 					"--url-write writes to the file server of --url",
 				stageDir: "--stage-dir is set without --url-write: " +
@@ -110,14 +110,14 @@ func TestStoreFlagsInMessages(t *testing.T) {
 			flags: "src-",
 			want: messages{
 				twoLocations: "--src-dir and --src-tar are set: " +
-					"set only one of --src-dir, --src-tar, --src-url and --src-s3-bucket",
+					"set only one of --src-dir, --src-tar, --src-url, --src-s3-bucket and --src-ssh",
 				urlWrite: "--src-url-write is set without --src-url: " +
 					"--src-url-write writes to the file server of --src-url",
 				stageDir: "--src-stage-dir is set without --src-url-write: " +
 					"the stage directory serves --src-url-write only",
 				s3Prefix: "--src-s3-prefix is set without --src-s3-bucket: " +
 					"set --src-s3-bucket to use an s3 store",
-				noStore: "no store: set --src-dir, --src-tar, --src-url or --src-s3-bucket",
+				noStore: "no store: set --src-dir, --src-tar, --src-url, --src-s3-bucket or --src-ssh",
 				layout: `store directory "d" holds the layout "flat" and the configured layout ` +
 					`is "registry": set --src-layout flat`,
 				writable: "a url store without --src-url-write is read-only: " +

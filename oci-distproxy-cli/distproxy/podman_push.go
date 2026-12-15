@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 )
 
 // PodmanPushRun is one run of podman push through PodmanPush.
@@ -22,6 +23,9 @@ type PodmanPushRun struct {
 	// Stdout and Stderr are the standard streams of podman, as in PodmanRun.
 	Stdout io.Writer
 	Stderr io.Writer
+	// UserCacheDir returns the user cache directory, which holds the staged
+	// store. It is os.UserCacheDir when nil.
+	UserCacheDir func() (string, error)
 }
 
 // PodmanPush pushes a local image of podman into the store of cfg and
@@ -47,17 +51,52 @@ type PodmanPushRun struct {
 //
 // A store that takes no write is refused before anything starts: a config
 // with serve.read_only, a tar store, and a url store without url_write.
+//
+// A cfg without a store location pushes into the staged store of
+// StagedStoreDir, which is created when missing. A missing podman and a
+// remote podman leave no staged store behind.
 func PodmanPush(ctx context.Context, cfg Config, run PodmanPushRun) (exitCode int, err error) {
+	return podmanPush(ctx, cfg, run, 0)
+}
+
+// podmanPush is PodmanPush with the termGrace of podmanPlan.
+func podmanPush(
+	ctx context.Context,
+	cfg Config,
+	run PodmanPushRun,
+	termGrace time.Duration,
+) (exitCode int, err error) {
+	var staged bool
+
+	cfg.Store, staged, err = cfg.Store.withStagedStore(run.UserCacheDir)
+	if err != nil {
+		return 0, fmt.Errorf("podman push: %w", err)
+	}
+
 	image, err := checkPush(cfg, run)
 	if err != nil {
 		return 0, fmt.Errorf("podman push: %w", err)
 	}
 
-	return runPodman(ctx, cfg, PodmanRun{Stdout: run.Stdout, Stderr: run.Stderr}, podmanPlan{
+	plan := podmanPlan{
 		args: func(addr string, _ podmanFiles, _ *Session) ([][]string, error) {
 			return [][]string{pushArgs(addr, image, run.Args)}, nil
 		},
-	})
+		termGrace: termGrace,
+	}
+
+	// A push that podman refuses to run leaves no staged store behind.
+	if staged {
+		plan.prepare = func() error {
+			if err := createStagedStore(cfg.Store.Dir); err != nil {
+				return fmt.Errorf("podman push: %w", err)
+			}
+
+			return nil
+		}
+	}
+
+	return runPodman(ctx, cfg, PodmanRun{Stdout: run.Stdout, Stderr: run.Stderr}, plan)
 }
 
 // pushCompressionDefaults keep layers small and let podman pull them in

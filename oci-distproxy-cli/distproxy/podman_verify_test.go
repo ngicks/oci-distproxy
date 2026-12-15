@@ -246,7 +246,7 @@ func TestPodmanPullVerifyBatches(t *testing.T) {
 
 			tc.run.Stderr = io.Discard
 
-			code, err := podmanPull(t.Context(), cfg, tc.run, limit)
+			code, err := podmanPull(t.Context(), cfg, tc.run, limit, 0)
 			if err != nil || code != 0 {
 				t.Fatalf("podmanPull --verify = %d, %v", code, err)
 			}

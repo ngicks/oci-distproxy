@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -80,9 +81,9 @@ func (s copySide) check() error {
 		return nil
 	case len(locations) == 0:
 		return fmt.Errorf(
-			"no %s: set a store with --%s-dir, --%s-tar, --%s-url or --%s-s3-bucket, "+
+			"no %s: set a store with --%s-dir, --%s-tar, --%s-url, --%s-s3-bucket or --%s-ssh, "+
 				"or a remote registry with --%s-remote",
-			s.name, s.flag, s.flag, s.flag, s.flag, s.flag,
+			s.name, s.flag, s.flag, s.flag, s.flag, s.flag, s.flag,
 		)
 	}
 
@@ -100,6 +101,7 @@ func storeLocations(c StoreConfig, flag string) []string {
 
 	for _, l := range []struct{ name, value string }{
 		{"dir", c.Dir}, {"tar", c.Tar}, {"url", redactUrlString(c.Url)}, {"s3-bucket", c.S3.Bucket},
+		{"ssh", c.Ssh},
 	} {
 		if l.value != "" {
 			set = append(set, fmt.Sprintf("--%s-%s=%s", flag, l.name, l.value))
@@ -123,9 +125,32 @@ func sameStore(a, b StoreConfig) bool {
 		return a.S3.Bucket == b.S3.Bucket &&
 			strings.Trim(a.S3.Prefix, "/") == strings.Trim(b.S3.Prefix, "/") &&
 			strings.TrimRight(a.S3.Endpoint, "/") == strings.TrimRight(b.S3.Endpoint, "/")
+	case a.Ssh != "" && b.Ssh != "":
+		return sameSshStore(a.Ssh, b.Ssh)
 	}
 
 	return false
+}
+
+// sameSshStore compares two <host>[:<dir>] locations as far as this node can
+// tell without a connection: the host exactly and the cleaned dir. Only the
+// far node resolves an alias of the host, a relative dir or a symlink, so
+// such a pair compares different.
+func sameSshStore(a, b string) bool {
+	hostA, dirA, _ := strings.Cut(a, ":")
+	hostB, dirB, _ := strings.Cut(b, ":")
+
+	return hostA == hostB && cleanFarDir(dirA) == cleanFarDir(dirB)
+}
+
+// cleanFarDir cleans a dir of an --ssh location with the slash of the far
+// node. The empty dir names the staged store and stays empty.
+func cleanFarDir(dir string) string {
+	if dir == "" {
+		return ""
+	}
+
+	return path.Clean(dir)
 }
 
 // samePath compares the resolved forms of a and b, so that two paths to one

@@ -138,6 +138,10 @@ type podmanPlan struct {
 	// and args names it with --signature-policy. The session then serves the
 	// signatures extension, which a signedBy requirement of the policy reads.
 	policy func() ([]byte, error)
+	// prepare, when not nil, runs once the checks of podman and the policy
+	// passed and before the session starts. It may create what the session
+	// opens.
+	prepare func() error
 }
 
 func runPodman(
@@ -162,19 +166,29 @@ func runPodman(
 		}
 	}
 
+	if plan.prepare != nil {
+		if err := plan.prepare(); err != nil {
+			return 0, err
+		}
+	}
+
 	// The session serves until podman exited, also after ctx ended, because
-	// podman may still pull while it handles the interrupt.
+	// podman may still pull while it handles the interrupt. StartSession
+	// still gets ctx, so that an interrupt ends a wait for the lock of the
+	// store directory.
 	sess, err := StartSession(
-		context.WithoutCancel(ctx),
+		ctx,
 		cfg,
-		SessionOption{ReadOnly: plan.readOnly, Signatures: policy != nil, Stderr: run.Stderr},
+		SessionOption{
+			ReadOnly: plan.readOnly, Signatures: policy != nil, Stderr: run.Stderr, detached: true,
+		},
 	)
 	if err != nil {
 		return 0, fmt.Errorf("podman: %w", err)
 	}
 
 	defer func() {
-		if cerr := sess.Close(); cerr != nil && err == nil {
+		if cerr := sess.closeAfter(ctx); cerr != nil && err == nil {
 			err = fmt.Errorf("podman: %w", cerr)
 		}
 	}()

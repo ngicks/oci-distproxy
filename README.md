@@ -2,7 +2,7 @@
 
 oci-distproxy serves a prepared image store as a catch-all OCI registry from a single binary.
 The binary embeds the reference distribution registry `github.com/distribution/distribution/v3` as a library.
-A store is a directory, a tar file, a plain HTTP file server or an S3-compatible bucket, and it holds one of three layouts.
+A store is a directory, a directory of another node over ssh, a tar file, a plain HTTP file server or an S3-compatible bucket, and it holds one of three layouts.
 The server reads a file server store read-only by default and writes a flat store to it with `--url-write`.
 The server never contacts an upstream registry.
 
@@ -14,10 +14,14 @@ Available today:
 - The server reads an export store from a tar file or from a plain HTTP file server.
 - `--url-write` writes a flat store to a plain HTTP file server.
 - `--s3-bucket` serves a store of every layout from an S3-compatible bucket.
+- `--ssh <host>[:<dir>]` opens a store directory of another node over ssh and SFTP.
 - The referrers API, write-once and read-only work on every layout.
 - `oci-distproxy prune` cleans up what an interrupted push left in an export store in a directory or a bucket.
 - `oci-distproxy podman -- <podman command>` runs podman against a store through an in-process server on a random port.
 - `oci-distproxy podman pull` loads images of a store into podman, and `oci-distproxy podman push` stores a podman image.
+- `oci-distproxy podman push` and `oci-distproxy podman pull` use a staged store in the user cache directory when no store is named.
+- `oci-distproxy scp pull` and `oci-distproxy scp push` copy podman images between this node and another node over ssh.
+- Every process that uses a store directory holds its lock, and `oci-distproxy store hold` holds that lock for another program.
 - `oci-distproxy skopeo copy` copies images and their referrers from or to a store with skopeo.
 - `oci-distproxy gpg sign` signs images of a store with a GnuPG key, and `oci-distproxy gpg verify` checks their signatures.
 - `oci-distproxy podman pull --verify` makes podman check those signatures during a pull.
@@ -33,6 +37,8 @@ just work
 cd oci-distproxy-cli
 go build -o ~/.local/bin/oci-distproxy ./cmd/oci-distproxy
 ```
+
+`oci-distproxy version` prints the module version of the binary. A binary built in a checkout prints the vcs revision, with `+dirty` for a modified tree.
 
 Serve a store directory. `serve` creates the directory when it is missing. The address `127.0.0.1:0` picks a random port, and the server prints the chosen address on stderr.
 The server speaks plain HTTP. Push a multi-arch image with skopeo, and pull it back with skopeo or podman:
@@ -68,17 +74,18 @@ A registry host given as an IPv6 address has no alias.
 Exactly one of these options locates the store:
 
 - `--dir <path>` names a store directory.
+- `--ssh <host>[:<dir>]` names a store directory of another node over ssh. See [SSH stores](#ssh-stores).
 - `--tar <file>` names a tar file that holds an export store. See [Tar stores](#tar-stores).
 - `--url <base>` names the base URL of a flat store on a plain HTTP file server. See [HTTP file servers](#http-file-servers).
 - `--s3-bucket <bucket>` names an S3-compatible bucket, and `--s3-prefix` names the key prefix of the store. See [S3 stores](#s3-stores).
 
 `--layout` names the layout of the store. The default is `registry`.
 
-| Layout | Class | Directory | S3 bucket | Tar file | HTTP file server |
-| --- | --- | --- | --- | --- | --- |
-| `registry` | durable | read-write | read-write | no | no |
-| `modified-oci` | export | read-write | read-write | read-only | no |
-| `flat` | export | read-write | read-write | read-only | read-only, or read-write with `--url-write` |
+| Layout | Class | Directory | Directory over ssh | S3 bucket | Tar file | HTTP file server |
+| --- | --- | --- | --- | --- | --- | --- |
+| `registry` | durable | read-write | read-write | read-write | no | no |
+| `modified-oci` | export | read-write | read-write | read-write | read-only | no |
+| `flat` | export | read-write | read-write | read-write | read-only | read-only, or read-write with `--url-write` |
 
 The server detects the layout a store holds and refuses to start when it differs from `--layout`.
 The error reads `store directory "./flat" holds the layout "flat" and the configured layout is "modified-oci": set --layout flat`.
@@ -143,6 +150,37 @@ It maps a repository name and a subject digest to the referrer digests under `re
 
 The server reads `refset.json` once at start and rewrites the whole file on every change of a ref or a referrer. An unknown top-level key produces the warning `warning: ocidir: unknown key in refset.json: "futureKey"`, and the server starts.
 
+## Store directory lock
+
+Every process that uses a store directory holds a lock on it while the store is open.
+A process that reads takes a shared lock, and a process that writes takes an exclusive lock.
+Many readers run together. A writer runs alone.
+
+- `serve`, `prune`, `gpg sign`, `gpg verify`, `scp` and every wrapper of podman, skopeo and oras take the lock.
+- The lock is `flock(2)` on the directory itself. No lock file enters the store.
+- A process that finds the lock taken prints one note that names the directory on standard error and waits. An interrupt ends the wait. A wrapper and `store hold` then exit with 125. `serve` and `prune` then exit with 1.
+- `skopeo copy` and `oras cp` lock their two store directories in the order of their paths. Two copies in opposite directions therefore both finish. A copy locks a destination directory that it creates after its source. Two copies in opposite directions can then wait for each other until an interrupt.
+- The path order covers local store directories only. A copy with an ssh side locks its source first.
+- A copy waits for its own lock until an interrupt when its source and its destination are two mounts of one directory or two other paths that the wrapper cannot recognise as one directory.
+- The wrapper compares two ssh stores by the host as written and by the cleaned directory. Only the far node resolves a relative directory, a symlink or a second name of the host such as `user@host` for `host`. The wrapper does not recognise such a pair as one store.
+- The wrapper does not recognise the host alone and the host with the path of the far staged store as one store. It does not recognise an ssh store of this node and a store directory of this node as one store either.
+- Tar, URL and S3 stores take no lock. An ssh store takes the lock of the store directory on the far node. The far oci-distproxy holds that lock until the store closes. See [SSH stores](#ssh-stores).
+- The lock works on Linux and macOS. flock on a directory over NFS depends on the server.
+
+`oci-distproxy store hold` takes the lock and holds it for another program.
+
+```sh
+$ oci-distproxy store hold --dir ./store
+{"version":"v0.1.0","dir":"/home/user/store"}
+```
+
+- It prints one line of JSON on standard output once it holds the lock. The line holds the output of `oci-distproxy version` and the absolute store directory.
+- It holds the lock until its standard input reaches end of file or an interrupt arrives, and then exits with 0.
+- The end of file of its standard input also ends a wait for the lock. It then exits with 125.
+- It takes the exclusive lock. `--read-only` takes the shared lock.
+- Without a store flag it holds the staged store. See [Staged store](#staged-store). It creates a missing directory unless `--read-only` is set.
+- It refuses a tar, URL, S3 or ssh store. A failure exits with 125.
+
 ## Export layouts are not durable forms
 
 `modified-oci` and `flat` are export forms. Use `registry` for a store that must survive interrupted pushes and restarts in every detail.
@@ -154,6 +192,75 @@ The server reads `refset.json` once at start and rewrites the whole file on ever
 - One process writes a store. Two writers overwrite each other's changes.
 - The server refuses a ref whose `imageLayoutVersion` it does not know. A flat store then fails at start with an error that names the ref and the version. A `modified-oci` store fails the request that reads the ref.
 - An interrupted push leaves blobs that no ref reaches. `oci-distproxy prune` removes them.
+
+## SSH stores
+
+`--ssh <host>[:<dir>]` opens a store directory of another node over ssh.
+The registry server runs on this node and reads and writes the far directory over SFTP. Nothing is mounted.
+
+```sh
+oci-distproxy podman push --ssh build-host:oci-store docker.io/example/app:v1
+oci-distproxy podman pull --ssh build-host:oci-store docker.io/example/app:v1
+```
+
+Every command with store flags takes `--ssh`. `skopeo copy` and `oras cp` take `--src-ssh` and `--dest-ssh`.
+`prune` and `store hold` refuse an ssh store.
+
+Two ssh commands carry each ssh store:
+
+1. `ssh <host> <command>` runs the oci-distproxy of the far node. It takes the lock of the far directory and prints the absolute directory. It creates a missing directory for a store that takes writes. It holds the lock until the store closes.
+2. `ssh -s <host> sftp` starts the SFTP subsystem of the far node. The store reads and writes the far directory through it.
+
+The wrapper runs the `ssh` command of the system and passes it no option other than `-s`.
+Every setting of `~/.ssh/config` therefore applies, such as `User`, `Port`, `IdentityFile` and `ProxyJump`.
+
+### Location
+
+- The first colon splits the host from the directory. `build-host:/srv/oci-store` names an absolute directory.
+- A relative directory starts at the login directory of the far user. `build-host:oci-store` names `oci-store` in that directory.
+- The far node does not expand `~`. `build-host:~/oci-store` names a directory `~` inside the login directory. Write `build-host:oci-store` instead.
+- `--ssh build-host` without a directory names the staged store of the far node. See [Staged store](#staged-store). The staged store has the layout `registry`. Another layout needs a directory.
+- Write the host as ssh takes it, such as a `Host` of `~/.ssh/config` or `user@build-host`.
+- `--ssh` takes no `ssh://` URL and no port. `ssh://build-host/srv` names the host `ssh`. Put a port into a `Host` entry of `~/.ssh/config`.
+- A bracketed IPv6 address fails. Give the address a `Host` alias in `~/.ssh/config`.
+- A host that starts with `-` fails. An empty directory after the colon fails.
+
+### Far node
+
+The far node needs these parts:
+
+- oci-distproxy of the same version as this node. The two nodes talk through hidden commands of oci-distproxy, and these commands may change between versions. A far oci-distproxy without them fails with an error that names it too old.
+- The SFTP subsystem in the sshd of the far node, such as `Subsystem sftp internal-sftp` in `sshd_config`.
+- podman for `scp`. An ssh store alone needs no far podman.
+
+The far oci-distproxy uses the staged store or the directory that `--ssh` names. It ignores the store settings of its own config file and environment.
+Its other settings apply, such as `podman.bin` and `podman.verify`.
+Files and directories that the store creates get the modes of the umask of the far SFTP server.
+
+### Programs
+
+- `--ssh-bin` or `ssh.bin` names the ssh executable of this node. The default is `ssh` from `PATH`.
+- `--remote-bin` or `scp.remote_bin` names the oci-distproxy executable of the far node. The default is `oci-distproxy`.
+- The login shell of the far user looks up a `--remote-bin` without a slash in its `PATH`. A relative path starts at the login directory of the far user.
+
+```sh
+oci-distproxy podman pull --ssh build-host:oci-store --remote-bin bin/oci-distproxy docker.io/example/app:v1
+```
+
+### Failures and interrupts
+
+- A store that does not open is a failure of the wrapper. A wrapper exits with 125. `serve` exits with 1.
+- ssh prints its own messages above the error of the wrapper.
+- An interrupt from the terminal ends both ssh commands together with the wrapper. sshd sends no signal to the far oci-distproxy. The far oci-distproxy ends when its connection closes and releases the lock.
+- The exit code after an interrupt is the same as for a local store.
+
+A far node without oci-distproxy and a far node without the SFTP subsystem fail as follows:
+
+```text
+error: podman: start session: store hold on build-host: the far node build-host has no executable oci-distproxy "oci-distproxy" (exit status 127): install oci-distproxy there or set --remote-bin or scp.remote_bin
+subsystem request failed on channel 0
+error: podman: start session: sftp session on build-host: no SFTP session (exit status 255): the far node may have no SFTP subsystem: EOF
+```
 
 ## S3 stores
 
@@ -321,9 +428,10 @@ The report changes nothing. With `--yes` prune removes the listed files and the 
 The summary line then reads `removed 4 files, 2.1 KiB (2128 bytes)`. A clean store reports `nothing to remove`. `--yes` is a flag only. No config key or environment variable sets it.
 
 Prune works offline. Stop every server on the store before running it, because a blob that a running server has just received looks unused.
+Prune holds the exclusive lock of a store directory, so it waits for every server on the same directory to stop. An S3 store has no lock.
 Prune handles a directory or an S3 store of the layout `modified-oci` or `flat`. The default layout is `registry`, so pass `--layout`.
 It refuses the `registry` layout with `store layout "registry" is not supported`.
-It refuses a tar store with `--tar is set: prune needs a store it can list and write`. A URL store fails the same way with `--url is set`, with or without `--url-write`.
+It refuses a tar store with `--tar is set: prune needs a store it can list and write`. A URL store fails the same way with `--url is set`, with or without `--url-write`. An ssh store fails the same way with `--ssh is set`.
 Prune also refuses a store where a reachable manifest names a blob by a non-sha256 digest that the pool lacks, a ref directory whose name lies outside the path alphabet of the storage driver, and a `refset.json` that is a directory.
 Earlier versions left the first kind of store, and pushing the image again with this version mends it. A refused run reports `nothing changed` and leaves the store as it is.
 
@@ -397,6 +505,103 @@ oci-distproxy podman push --dir ./store docker.io/example/app:v1
 - The wrapper adds `--remove-signatures` to every push. The default applies to every image. An image that `--verify` checked gets it too.
 - podman keeps the signatures of an image that it pulled with a signature check. podman refuses a push that recompresses a compressed layer of such an image. The new layer digests would invalidate the signatures. The store keeps its own signatures as referrers.
 - A `--remove-signatures` or `--remove-signatures=<bool>` option after `--` turns the default off.
+
+### Staged store
+
+`oci-distproxy podman push` and `oci-distproxy podman pull` use the staged store when no store flag, no store key of the config file and no store variable of the environment names a store.
+
+```sh
+oci-distproxy podman push docker.io/example/app:v1
+oci-distproxy podman pull docker.io/example/app:v1
+```
+
+- The staged store is the store directory `oci-distproxy/store` below the user cache directory. On Linux that is `${XDG_CACHE_HOME:-$HOME/.cache}/oci-distproxy/store`.
+- The staged store has the layout `registry`. A layout other than `registry` without a store location fails. Name a store with `--dir` to use another layout.
+- `podman push` creates the staged store when it is missing. `podman pull` never creates it. A push that fails because podman is missing or remote creates nothing.
+- An empty store location flag never selects the staged store. It fails instead.
+- The staged store stays after a run, so a later push reuses the layers it holds.
+- `oci-distproxy store hold` uses the staged store too. `--ssh <host>` without a directory names the staged store of the far node. `scp pull` and `scp push` use the staged store of the far node. Every other command still needs a named store.
+
+## Scp
+
+`oci-distproxy scp pull` and `oci-distproxy scp push` copy images between the podman storage of this node and the podman storage of another node over ssh.
+No registry needs to be reachable from both nodes. The images travel through the staged store of the far node. See [SSH stores](#ssh-stores) for the ssh side and the needs of the far node.
+
+```sh
+oci-distproxy scp pull build-host docker.io/example/app:v1
+oci-distproxy scp push build-host docker.io/example/app:v1 docker.io/example/db:v2 -- --quiet
+```
+
+`scp pull <host> <ref>...` runs these steps in order:
+
+1. The far node pushes each ref from its podman storage into its staged store, as `oci-distproxy podman push` does there.
+2. This node prints a note when its podman pulls whole layers. See [Partial pull](#partial-pull).
+3. This node pulls every ref from the far staged store into its podman storage, as `oci-distproxy podman pull --ssh <host>` does.
+
+`scp push <host> <ref>...` runs these steps in order:
+
+1. This node pushes each ref from its podman storage into the far staged store, as `oci-distproxy podman push --ssh <host>` does.
+2. The far node pulls every ref from its staged store into its podman storage, as `oci-distproxy podman pull` does there.
+
+- Each push writes `zstd:chunked` layers, as `oci-distproxy podman push` does.
+- Write the host as ssh takes it. A host with a colon fails, because scp always uses the staged store of the far node.
+- Each ref needs its full name with a registry host and a tag or a digest, such as `docker.io/example/app:v1`. A ref without tag and digest fails.
+- The options after `--` go to the podman of this node. `scp pull` passes them to `podman pull`, and `scp push` passes them to `podman push`. The far podman gets no option.
+- The far staged store keeps the images after the run. This node uses no staged store of its own.
+- The far node takes the lock of its staged store in each step and releases it at the end of the step. Another process may change the far staged store between two steps.
+- `scp` takes `--ssh-bin`, `--remote-bin` and `--podman-bin`. It takes no store flag.
+
+### Exit codes and interrupts
+
+- Exit code 0 means every ref was copied.
+- A podman that fails on either node ends the run. The exit code is the exit code of that podman.
+- Exit code 125 means a failure of the wrapper on either node. A missing ssh or podman, a failure of ssh, a far node without oci-distproxy or with one too old for scp, a host with a colon and a ref without tag and digest are failures of the wrapper.
+- An interrupt during a step of the far node exits with 125.
+- An interrupt during the podman of this node exits with the exit code of that podman, such as 130 after Ctrl-C.
+
+Ctrl-C reaches the podman of this node and every ssh command of the run. sshd sends no signal to the far oci-distproxy.
+The far oci-distproxy sees the end of its connection, stops its podman with SIGTERM and releases the lock of its staged store. Run the command again after an interrupt.
+
+### Partial pull
+
+A partial pull fetches only the parts of a `zstd:chunked` layer that the pulling node lacks.
+The pulling node needs the storage driver `overlay` and `enable_partial_images = "true"` in the `pull_options` of its `storage.conf`. Otherwise podman pulls whole layers.
+This node pulls in `scp pull`. The far node pulls in `scp push`.
+
+```toml
+[storage]
+driver = "overlay"
+
+[storage.options]
+pull_options = {enable_partial_images = "true"}
+```
+
+`scp pull` prints one note when the storage driver of the podman of this node is not `overlay`:
+
+```text
+note: podman of this node uses the storage driver "vfs" and pulls whole layers: a partial pull needs the driver overlay and enable_partial_images = "true" in the pull_options of storage.conf
+```
+
+`podman info` does not show `enable_partial_images`. An overlay node with partial pull turned off therefore gets no note. `scp push` prints no note. scp never edits `storage.conf`.
+
+### Connections and passwords
+
+Each command opens several ssh connections. An ssh store opens two. `scp pull` opens three. `scp push` opens two per ref and one more.
+ssh asks for a password or a passphrase on the terminal, because the wrapper leaves the terminal to ssh. Each connection asks again.
+A key agent or a shared connection in `~/.ssh/config` avoids the repeated prompts:
+
+```sshconfig
+Host build-host
+  ControlMaster auto
+  ControlPath ~/.ssh/cm-%C
+  ControlPersist 60s
+```
+
+### Limits
+
+- `podman.verify` of a node applies to the pull on that node. That pull is the pull of this node in `scp pull` and the pull of the far node in `scp push`. scp copies no signature, so the far staged store holds none. A node with `podman.verify` turned on therefore fails the pull.
+- `scp pull` checks `podman.verify` of this node only after the far node pushed the refs.
+- The wrapper does not recognise every pair of names for one store. See [Store directory lock](#store-directory-lock).
 
 ## Skopeo copy
 
@@ -769,6 +974,8 @@ Each layer overrides the one before it:
 The `--config` flag names the config file. Without it, the `OCI_DISTPROXY_CONF` environment variable names the file.
 Without both, the server reads the first of `config.yaml`, `config.yml` and `config.json` in `oci-distproxy` under the user config directory, such as `~/.config/oci-distproxy/config.yaml` on Linux.
 A missing config file is no error. A key without a value keeps the value of the lower layer.
+A string variable set to the empty string counts as unset. An empty boolean variable and an empty list variable fail.
+A store location flag with an empty value fails, such as `--dir ""` from an unset shell variable in `--dir "$STORE"`. This applies to `--dir`, `--tar`, `--url`, `--s3-bucket` and `--ssh` and to their `--src-` and `--dest-` forms. The wrappers and `store hold` exit with 125 for it.
 An unknown key produces a warning such as `warning: oci-distproxy: unknown config key: ./config.yaml: serve.colour`.
 
 ```yaml
@@ -795,6 +1002,7 @@ serve:
 | `store.s3.region` | `OCI_DISTPROXY_STORE_S3_REGION` | `--s3-region` |
 | `store.s3.endpoint` | `OCI_DISTPROXY_STORE_S3_ENDPOINT` | `--s3-endpoint` |
 | `store.s3.path_style` | `OCI_DISTPROXY_STORE_S3_PATH_STYLE` | `--s3-path-style` |
+| `store.ssh` | `OCI_DISTPROXY_STORE_SSH` | `--ssh` |
 | `store.layout` | `OCI_DISTPROXY_STORE_LAYOUT` | `--layout` |
 | `serve.addr` | `OCI_DISTPROXY_SERVE_ADDR` | `--addr` |
 | `serve.read_only` | `OCI_DISTPROXY_SERVE_READ_ONLY` | `--read-only` |
@@ -807,12 +1015,15 @@ serve:
 | `copy.dest_remote` | `OCI_DISTPROXY_COPY_DEST_REMOTE` | `--dest-remote` |
 | `skopeo.bin` | `OCI_DISTPROXY_SKOPEO_BIN` | `--skopeo-bin` |
 | `oras.bin` | `OCI_DISTPROXY_ORAS_BIN` | `--oras-bin` |
+| `ssh.bin` | `OCI_DISTPROXY_SSH_BIN` | `--ssh-bin` |
+| `scp.remote_bin` | `OCI_DISTPROXY_SCP_REMOTE_BIN` | `--remote-bin` |
 | `gpg.sign.key` | `OCI_DISTPROXY_GPG_SIGN_KEY` | `--key` |
 | `gpg.sign.passphrase_file` | `OCI_DISTPROXY_GPG_SIGN_PASSPHRASE_FILE` | `--passphrase-file` |
 | `gpg.verify.key_file` | `OCI_DISTPROXY_GPG_VERIFY_KEY_FILE` | `--key-file` |
 | `gpg.verify.fingerprints` | `OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS` | `--fingerprint` |
 
 `serve`, `prune`, `podman`, `gpg` and the single-store `oras` commands share the `store` section. `prune` takes the `--dir`, `--layout` and S3 flags.
+`scp pull` and `scp push` read no store setting. They read `ssh.bin`, `scp.remote_bin` and the `podman` section.
 `OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS` takes a comma-separated list.
 `skopeo copy` and `oras cp` read `copy.src` and `copy.dest` with the keys of the `store` section. For example, `copy.dest.s3.bucket` is `OCI_DISTPROXY_COPY_DEST_S3_BUCKET` and `--dest-s3-bucket`.
 The AWS SDK reads its own variables, for example `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE` and `AWS_SHARED_CREDENTIALS_FILE`. oci-distproxy neither reads nor prints them.

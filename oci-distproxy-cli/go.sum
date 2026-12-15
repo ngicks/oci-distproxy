@@ -13,6 +13,8 @@ github.com/ngicks/go-fsys-helper/tarfs v0.0.4-0.20261115192526-4e496cb4e8cc h1:F
 github.com/ngicks/go-fsys-helper/tarfs v0.0.4-0.20261115192526-4e496cb4e8cc/go.mod h1:9NWSp6fGX7O9daEIIXRHaz+Atc6zoUq769Twqv+RPx0=
 github.com/ngicks/go-fsys-helper/vroot v0.0.2 h1:V2rA0lP3hAX1/ZIfWsPQy/nY6Cvnb1YSZioFXA27ZEg=
 github.com/ngicks/go-fsys-helper/vroot v0.0.2/go.mod h1:OoQS0gOug8ZAEPPNeMLvxDCn/S7tQhvWzgQvtZw2bXE=
+github.com/ngicks/go-fsys-helper/vroot-adapter/sftpfs v0.0.0-20261214003329-bddd6b874231 h1:9SwbFoJ0J6KcCf/51O6Ixa/m7bx8QBwPzdNXgiSCRQg=
+github.com/ngicks/go-fsys-helper/vroot-adapter/sftpfs v0.0.0-20261214003329-bddd6b874231/go.mod h1:CVWf1MARR41+MjQz8GlreXPA1gEyR6La5YSj42908RM=
 github.com/ngicks/kama/kamalib v0.0.0-20261128183000-0391ced116ed h1:BMKgiWgVIkT6qF/sDiu/VfsgFKTUmY4rihNPAQvuli0=
 github.com/ngicks/kama/kamalib v0.0.0-20261128183000-0391ced116ed/go.mod h1:aeiWEnapXVxRXuMMsaWj1dgBKVtiNjzVtWWpb+XG9Wg=
 github.com/ngicks/opiter v0.0.0-20261125032700-03a99644b6ce h1:QiJLmLu2V0JgzRrWM5JjgeRhOvYeP97BTc3gQ3BtG0E=
@@ -21,6 +23,8 @@ github.com/ngicks/option v0.0.5 h1:uOGEJjePFZA6Q3DBdXfjEbI/cPlqkn8/yrXbeudZ+d4=
 github.com/ngicks/option v0.0.5/go.mod h1:lcx5EV1gvJjLPgHdDeY2MKyWOvw8UpwJyaL+dC0kn2Q=
 github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdDPYVpY=
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
+github.com/pkg/sftp/v2 v2.0.0-alpha2 h1:BNLMebIYmcTEqlM30TFEaIc3ICpeaPVCeDniARthgo4=
+github.com/pkg/sftp/v2 v2.0.0-alpha2/go.mod h1:NQGCL1FI3e1+y0jBDDMVz7VOVZod/yZ6EiPyGEhixdg=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=
 github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiTUUS4=

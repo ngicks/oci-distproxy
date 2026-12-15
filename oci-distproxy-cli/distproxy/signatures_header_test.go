@@ -46,7 +46,7 @@ func TestSessionsSignaturesHeader(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				defer func() { _ = side.close() }()
+				defer func() { _ = side.close(t.Context()) }()
 
 				return signaturesHeader(side.sess.Addr())
 			},

@@ -18,7 +18,7 @@ func TestCopyFlagsRegisterBothSides(t *testing.T) {
 	for _, side := range []string{"src-", "dest-"} {
 		for _, name := range []string{
 			"dir", "tar", "url", "url-write", "stage-dir", "layout",
-			"s3-bucket", "s3-prefix", "s3-region", "s3-endpoint", "s3-path-style",
+			"s3-bucket", "s3-prefix", "s3-region", "s3-endpoint", "s3-path-style", "ssh",
 		} {
 			f := cmd.Flags().Lookup(side + name)
 			if f == nil {
@@ -38,7 +38,7 @@ func TestCopyFlagsRegisterBothSides(t *testing.T) {
 		}
 	}
 
-	for _, name := range []string{"dir", "s3-bucket", "src-src-dir"} {
+	for _, name := range []string{"dir", "s3-bucket", "src-src-dir", "src-ssh-bin", "ssh-bin"} {
 		if cmd.Flags().Lookup(name) != nil {
 			t.Errorf("flag --%s is defined", name)
 		}

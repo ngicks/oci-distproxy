@@ -22,6 +22,12 @@ docker.io/example/app:v1, and a tag or none for :latest. The options after
 -- pass to podman push. A registry host with a port goes into the store
 under an alias: registry.corp:5000/app:v1 becomes registry.corp_5000/app:v1.
 
+Without a store flag and without a store in the config file or the
+environment, push writes into the staged store. The staged store is the
+directory oci-distproxy/store below the user cache directory, in the
+registry layout. On Linux the user cache directory is $XDG_CACHE_HOME, else
+~/.cache. push creates the staged store when it is missing.
+
 Without --compression-format and --compression-level after --, push adds
 --compression-format zstd:chunked --compression-level 20. Either option
 turns both defaults off, and podman keeps its own default for the other one.

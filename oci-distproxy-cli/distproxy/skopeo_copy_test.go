@@ -63,7 +63,7 @@ func TestSkopeoCopyRefused(t *testing.T) {
 			run:  SkopeoCopyRun{Refs: good},
 			want: []string{
 				"source store: --src-dir and --src-tar are set: " +
-					"set only one of --src-dir, --src-tar, --src-url and --src-s3-bucket",
+					"set only one of --src-dir, --src-tar, --src-url, --src-s3-bucket and --src-ssh",
 			},
 		},
 		{
@@ -72,7 +72,7 @@ func TestSkopeoCopyRefused(t *testing.T) {
 			run:  SkopeoCopyRun{Refs: good},
 			want: []string{
 				"destination store: --dest-dir and --dest-tar are set: " +
-					"set only one of --dest-dir, --dest-tar, --dest-url and --dest-s3-bucket",
+					"set only one of --dest-dir, --dest-tar, --dest-url, --dest-s3-bucket and --dest-ssh",
 			},
 		},
 		{
@@ -144,6 +144,24 @@ func TestSkopeoCopyRefused(t *testing.T) {
 			},
 			run:  SkopeoCopyRun{Refs: good},
 			want: []string{"the same store", "--src-s3-bucket=b"},
+		},
+		{
+			name: "same far directory",
+			cfg: func(c *Config) {
+				c.Copy.Src = StoreConfig{Ssh: "h:/d", Layout: "flat"}
+				c.Copy.Dest = StoreConfig{Ssh: "h:/d/./", Layout: "flat"}
+			},
+			run:  SkopeoCopyRun{Refs: good},
+			want: []string{"the same store", "--src-ssh=h:/d"},
+		},
+		{
+			name: "same far staged store",
+			cfg: func(c *Config) {
+				c.Copy.Src = StoreConfig{Ssh: "h", Layout: "registry"}
+				c.Copy.Dest = StoreConfig{Ssh: "h", Layout: "registry"}
+			},
+			run:  SkopeoCopyRun{Refs: good},
+			want: []string{"the same store", "--src-ssh=h"},
 		},
 		{
 			name: "all from remote",
@@ -1078,4 +1096,25 @@ func cancelWhenStarted(t *testing.T, out string) context.Context {
 	}()
 
 	return ctx
+}
+
+func TestSameSshStore(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"h:/d", "h:/d/", true},
+		{"h:/d", "h:/x/../d", true},
+		{"h:d", "h:./d", true},
+		{"h", "h", true},
+		{"h", "h:/d", false},
+		{"h:/d", "g:/d", false},
+		// Only the far node resolves these, so they stay apart.
+		{"u@h:/d", "h:/d", false},
+		{"h:d", "h:/home/u/d", false},
+	} {
+		if got := sameSshStore(tc.a, tc.b); got != tc.want {
+			t.Errorf("sameSshStore(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
 }

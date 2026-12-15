@@ -3,7 +3,6 @@
 package vrootdriver
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -44,12 +43,41 @@ type baseEmbed struct {
 // New returns a Driver that stores registry content in fsys.
 //
 // A read-only fsys makes every mutating method return an error.
-func New(fsys vroot.Fs[vroot.File]) *Driver {
-	return &Driver{baseEmbed{base.Base{StorageDriver: &driver{fsys: fsys}}}}
+func New(fsys vroot.Fs[vroot.File], opts ...Option) *Driver {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+
+	return &Driver{baseEmbed{base.Base{StorageDriver: &driver{
+		fsys:            fsys,
+		writeBufferSize: o.writeBufferSize,
+	}}}}
+}
+
+// Option configures a Driver.
+type Option func(*options)
+
+// WithWriteBufferSize sets the size of the buffer of each writer of the
+// Driver. Without it, or with a size of 0 or less, the buffer has the size of
+// bufio.NewWriter. The buffer of a writer grows with the data it holds, so a
+// small file costs no buffer of the full size.
+//
+// The registry writes a blob in small pieces. A file system whose every
+// write costs a round trip, such as one over SFTP, gets the pieces in large
+// writes through a large buffer, and may send the parts of one write at
+// once.
+func WithWriteBufferSize(size int) Option {
+	return func(o *options) { o.writeBufferSize = size }
+}
+
+type options struct {
+	writeBufferSize int
 }
 
 type driver struct {
-	fsys vroot.Fs[vroot.File]
+	fsys            vroot.Fs[vroot.File]
+	writeBufferSize int
 }
 
 func (d *driver) Name() string {
@@ -157,7 +185,7 @@ func (d *driver) Writer(
 		fsys:    d.fsys,
 		subPath: subPath,
 		file:    f,
-		bw:      bufio.NewWriter(f),
+		bw:      newWriteBuffer(f, d.writeBufferSize),
 		size:    size,
 	}, nil
 }

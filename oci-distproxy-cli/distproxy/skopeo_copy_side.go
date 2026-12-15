@@ -2,8 +2,11 @@ package distproxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 
 	"github.com/distribution/reference"
 	ocidigest "github.com/opencontainers/go-digest"
@@ -64,6 +67,57 @@ type copySide struct {
 	sess     *Session
 }
 
+// startCopySides serves the store sides of a copy. The caller closes both
+// sides, also after an error.
+//
+// Two copies in opposite directions between two store directories would
+// each hold the lock of one directory and wait for the other. A copy
+// therefore locks two existing store directories in the order of their
+// resolved paths. copyStartOrder names the one exception.
+func startCopySides(ctx context.Context, cfg Config, stderr io.Writer, src, dest *copySide) error {
+	first, second := copyStartOrder(src, dest)
+
+	if err := first.start(ctx, cfg, stderr); err != nil {
+		return err
+	}
+
+	return second.start(ctx, cfg, stderr)
+}
+
+// copyStartOrder returns the side to start first and the side to start
+// second.
+func copyStartOrder(src, dest *copySide) (first, second *copySide) {
+	if !src.lockedDir() || !dest.lockedDir() {
+		return src, dest
+	}
+
+	// A destination directory that does not exist yet starts after the
+	// source. The start of a writable directory store creates the directory,
+	// and a source that fails would leave it behind. This order ignores the
+	// paths. Two opposite copies can therefore wait for each other until an
+	// interrupt when one of them creates its destination during the run.
+	if _, err := os.Stat(dest.store.Dir); errors.Is(err, fs.ErrNotExist) {
+		return src, dest
+	}
+
+	srcPath, srcErr := resolvePath(src.store.Dir)
+	destPath, destErr := resolvePath(dest.store.Dir)
+
+	// A path that does not resolve keeps the source first. The open of its
+	// store fails on the same path anyway.
+	if srcErr == nil && destErr == nil && destPath < srcPath {
+		return dest, src
+	}
+
+	return src, dest
+}
+
+// lockedDir reports whether s is a store directory, whose session holds the
+// lock of the directory.
+func (s *copySide) lockedDir() bool {
+	return !s.remote && s.store.Dir != ""
+}
+
 // start serves the store of a store side.
 func (s *copySide) start(ctx context.Context, cfg Config, stderr io.Writer) error {
 	if s.remote {
@@ -75,10 +129,17 @@ func (s *copySide) start(ctx context.Context, cfg Config, stderr io.Writer) erro
 
 	// The session serves until the child that copies exited, also after ctx
 	// ended, because the child may still copy while it handles the interrupt.
+	// StartSession still gets ctx, so that an interrupt ends a wait for the
+	// lock of the store directory.
 	sess, err := StartSession(
-		context.WithoutCancel(ctx),
+		ctx,
 		sideCfg,
-		SessionOption{ReadOnly: s.readOnly, Stderr: stderr, flags: s.storeFlags()},
+		SessionOption{
+			ReadOnly: s.readOnly,
+			Stderr:   stderr,
+			flags:    s.storeFlags(),
+			detached: true,
+		},
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", s.name, err)
@@ -89,12 +150,17 @@ func (s *copySide) start(ctx context.Context, cfg Config, stderr io.Writer) erro
 	return nil
 }
 
-func (s *copySide) close() error {
+// close closes the session of s at the end of a run whose context is ctx,
+// and a later close does nothing.
+func (s *copySide) close(ctx context.Context) error {
 	if s.sess == nil {
 		return nil
 	}
 
-	if err := s.sess.Close(); err != nil {
+	sess := s.sess
+	s.sess = nil
+
+	if err := sess.closeAfter(ctx); err != nil {
 		return fmt.Errorf("%s: %w", s.name, err)
 	}
 
