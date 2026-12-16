@@ -38,7 +38,8 @@ type sshRemote struct {
 // with readOnly and exclusive without it, and prints the absolute
 // directory. Without readOnly it also creates a missing directory. The store
 // of the config file and the environment of the far node does not change
-// the directory: store hold gets --store-flags-only. The
+// the directory: store hold gets --store-flags-only. The staged.dir of the
+// far node still locates its staged store. The
 // second runs the SFTP subsystem, and the store reads and writes the far
 // directory through it. The wrapper passes ssh no option that changes the
 // connection, so every setting of the ssh configuration of the user applies.

@@ -8,13 +8,24 @@ import (
 	"github.com/ngicks/oci-distproxy/oci-distproxy-lib/layout/exportlayout"
 )
 
-// StagedStoreDir returns the directory of the staged store:
-// <user cache dir>/oci-distproxy/store. userCacheDir returns the user cache
-// directory. A nil userCacheDir is os.UserCacheDir.
+// StagedStoreDir returns the directory of the staged store: the absolute
+// form of configured, or <user cache dir>/oci-distproxy/store when
+// configured is empty. A relative configured resolves against the working
+// directory. userCacheDir returns the user cache directory. A nil
+// userCacheDir is os.UserCacheDir.
 //
 // podman push, podman pull and store hold use the staged store when no
 // store is configured. It is a store directory in the registry layout.
-func StagedStoreDir(userCacheDir func() (string, error)) (string, error) {
+func StagedStoreDir(configured string, userCacheDir func() (string, error)) (string, error) {
+	if configured != "" {
+		dir, err := filepath.Abs(configured)
+		if err != nil {
+			return "", fmt.Errorf("staged store: %w", err)
+		}
+
+		return dir, nil
+	}
+
 	if userCacheDir == nil {
 		userCacheDir = os.UserCacheDir
 	}
@@ -32,7 +43,8 @@ func StagedStoreDir(userCacheDir func() (string, error)) (string, error) {
 const stagedStorePath = "oci-distproxy/store"
 
 // withStagedStore returns c with the staged store as its store directory
-// when c sets no store location, and reports whether it did. A c with a
+// when c sets no store location, and reports whether it did. stagedDir and
+// userCacheDir locate the staged store as for StagedStoreDir. A c with a
 // location is returned as it is.
 //
 // The other store options stay, so validate still refuses an option of
@@ -43,13 +55,14 @@ const stagedStorePath = "oci-distproxy/store"
 // store holds the registry layout and an export driver of another layout
 // would refuse it or write a second layout beside it.
 func (c StoreConfig) withStagedStore(
+	stagedDir string,
 	userCacheDir func() (string, error),
 ) (_ StoreConfig, staged bool, err error) {
 	if c.Dir != "" || c.Tar != "" || c.Url != "" || c.S3.Bucket != "" || c.Ssh != "" {
 		return c, false, nil
 	}
 
-	dir, err := StagedStoreDir(userCacheDir)
+	dir, err := StagedStoreDir(stagedDir, userCacheDir)
 	if err != nil {
 		return StoreConfig{}, false, err
 	}

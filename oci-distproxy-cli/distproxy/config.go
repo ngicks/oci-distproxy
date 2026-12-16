@@ -44,6 +44,8 @@ var ErrUnknownKey = errors.New("oci-distproxy: unknown config key")
 type Config struct {
 	// Store locates the store and names its layout.
 	Store StoreConfig `json:"store" yaml:"store" envPrefix:"STORE_"`
+	// Staged locates the staged store.
+	Staged StagedConfig `json:"staged" yaml:"staged" envPrefix:"STAGED_"`
 	// Serve configures serve.
 	Serve ServeConfig `json:"serve" yaml:"serve" envPrefix:"SERVE_"`
 	// Podman configures the podman wrapper.
@@ -109,6 +111,20 @@ type StoreConfig struct {
 	Unknown map[string]any `json:",embed" yaml:"-"`
 }
 
+// StagedConfig locates the staged store, the store of the commands that
+// fall back to it when no store location is configured.
+//
+// It is a section of its own, apart from store, because the far side of an
+// --ssh store and of scp drops the store section of its config and still
+// uses its staged store.
+type StagedConfig struct {
+	// Dir is the staged store directory.
+	// Empty selects <user cache dir>/oci-distproxy/store.
+	Dir string `json:"dir" yaml:"dir" env:"DIR"`
+	// Unknown captures the keys of a config file that name no field.
+	Unknown map[string]any `json:",embed" yaml:"-"`
+}
+
 // ServeConfig configures the serve subcommand.
 type ServeConfig struct {
 	// Addr is the listen address.
@@ -170,7 +186,8 @@ type LoadConfigOption struct {
 	// StoreFlagsOnly takes the store from the defaults and Flags only. The
 	// store of the config file and of the environment is left out. A program
 	// that another node starts sets it, so that the store the other node
-	// names is the store it gets.
+	// names is the store it gets. The staged section stays, so that the
+	// staged store of the other node is the one its own config names.
 	StoreFlagsOnly bool
 	// LookupEnv reads the environment. It is os.LookupEnv when nil.
 	LookupEnv func(key string) (string, bool)
@@ -221,6 +238,7 @@ func LoadConfig(opt LoadConfigOption) (Config, []error, error) {
 	// The unknown keys are reported as warnings above; the resolved config
 	// does not carry them on.
 	cfg.Unknown, cfg.Store.Unknown, cfg.Store.S3.Unknown = nil, nil, nil
+	cfg.Staged.Unknown = nil
 	cfg.Serve.Unknown, cfg.Podman.Unknown = nil, nil
 	cfg.Copy.Unknown, cfg.Copy.Src.Unknown, cfg.Copy.Src.S3.Unknown = nil, nil, nil
 	cfg.Copy.Dest.Unknown, cfg.Copy.Dest.S3.Unknown = nil, nil
@@ -300,6 +318,7 @@ func checkStoreLocationFlags(flags ConfigPartial) error {
 func unknownKeys(path string, p ConfigPartial) []error {
 	paths := unknownkey.Paths(p.Unknown)
 	paths = append(paths, storeUnknownKeys(p.Store.Value(), "store")...)
+	paths = append(paths, unknownkey.Paths(p.Staged.Value().Unknown, "staged")...)
 	paths = append(paths, unknownkey.Paths(p.Serve.Value().Unknown, "serve")...)
 	paths = append(paths, unknownkey.Paths(p.Podman.Value().Unknown, "podman")...)
 

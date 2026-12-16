@@ -19,7 +19,7 @@ Available today:
 - `oci-distproxy prune` cleans up what an interrupted push left in an export store in a directory or a bucket.
 - `oci-distproxy podman -- <podman command>` runs podman against a store through an in-process server on a random port.
 - `oci-distproxy podman pull` loads images of a store into podman, and `oci-distproxy podman push` stores a podman image.
-- `oci-distproxy podman push` and `oci-distproxy podman pull` use a staged store in the user cache directory when no store is named.
+- `oci-distproxy podman push` and `oci-distproxy podman pull` use a staged store when no store is named. `staged.dir` names its directory, and the user cache directory holds it by default.
 - `oci-distproxy scp pull` and `oci-distproxy scp push` copy podman images between this node and another node over ssh.
 - Every process that uses a store directory holds its lock, and `oci-distproxy store hold` holds that lock for another program.
 - `oci-distproxy skopeo copy` copies images and their referrers from or to a store with skopeo.
@@ -233,7 +233,8 @@ The far node needs these parts:
 - The SFTP subsystem in the sshd of the far node, such as `Subsystem sftp internal-sftp` in `sshd_config`.
 - podman for `scp`. An ssh store alone needs no far podman.
 
-The far oci-distproxy uses the staged store or the directory that `--ssh` names. It ignores the store settings of its own config file and environment.
+The far oci-distproxy uses its staged store or the directory that `--ssh` names. It ignores the store settings of its own config file and environment, such as `store.dir`.
+The `staged.dir` of the far node names its staged store. See [Staged store](#staged-store). `--ssh <host>:<dir>` ignores it.
 Its other settings apply, such as `podman.bin` and `podman.verify`.
 Files and directories that the store creates get the modes of the umask of the far SFTP server.
 
@@ -515,12 +516,19 @@ oci-distproxy podman push docker.io/example/app:v1
 oci-distproxy podman pull docker.io/example/app:v1
 ```
 
-- The staged store is the store directory `oci-distproxy/store` below the user cache directory. On Linux that is `${XDG_CACHE_HOME:-$HOME/.cache}/oci-distproxy/store`.
+```yaml
+staged:
+  dir: /data/oci-distproxy/staged
+```
+
+- The `staged.dir` key of the config file or the `OCI_DISTPROXY_STAGED_DIR` environment variable names the directory of the staged store. The variable wins over the key. A relative directory starts at the working directory. No flag names it.
+- Without `staged.dir` the staged store is the store directory `oci-distproxy/store` below the user cache directory. On Linux that is `${XDG_CACHE_HOME:-$HOME/.cache}/oci-distproxy/store`.
+- A command picks its store in this order: a store location such as `--dir` or `store.dir`, then `staged.dir`, then `oci-distproxy/store` below the user cache directory.
 - The staged store has the layout `registry`. A layout other than `registry` without a store location fails. Name a store with `--dir` to use another layout.
 - `podman push` creates the staged store when it is missing. `podman pull` never creates it. A push that fails because podman is missing or remote creates nothing.
 - An empty store location flag never selects the staged store. It fails instead.
 - The staged store stays after a run, so a later push reuses the layers it holds.
-- `oci-distproxy store hold` uses the staged store too. `--ssh <host>` without a directory names the staged store of the far node. `scp pull` and `scp push` use the staged store of the far node. Every other command still needs a named store.
+- `oci-distproxy store hold` uses the staged store too. `--ssh <host>` without a directory names the staged store of the far node. `scp pull` and `scp push` use the staged store of the far node. The far node locates its staged store by its own `staged.dir`. Every other command still needs a named store.
 
 ## Scp
 
@@ -547,6 +555,7 @@ oci-distproxy scp push build-host docker.io/example/app:v1 docker.io/example/db:
 - Write the host as ssh takes it. A host with a colon fails, because scp always uses the staged store of the far node.
 - Each ref needs its full name with a registry host and a tag or a digest, such as `docker.io/example/app:v1`. A ref without tag and digest fails.
 - The options after `--` go to the podman of this node. `scp pull` passes them to `podman pull`, and `scp push` passes them to `podman push`. The far podman gets no option.
+- The far node uses the staged store of its own `staged.dir`, or the default location without it. It ignores its own store settings, such as `store.dir`. See [Staged store](#staged-store).
 - The far staged store keeps the images after the run. This node uses no staged store of its own.
 - The far node takes the lock of its staged store in each step and releases it at the end of the step. Another process may change the far staged store between two steps.
 - `scp` takes `--ssh-bin`, `--remote-bin` and `--podman-bin`. It takes no store flag.
@@ -1004,6 +1013,7 @@ serve:
 | `store.s3.path_style` | `OCI_DISTPROXY_STORE_S3_PATH_STYLE` | `--s3-path-style` |
 | `store.ssh` | `OCI_DISTPROXY_STORE_SSH` | `--ssh` |
 | `store.layout` | `OCI_DISTPROXY_STORE_LAYOUT` | `--layout` |
+| `staged.dir` | `OCI_DISTPROXY_STAGED_DIR` | none |
 | `serve.addr` | `OCI_DISTPROXY_SERVE_ADDR` | `--addr` |
 | `serve.read_only` | `OCI_DISTPROXY_SERVE_READ_ONLY` | `--read-only` |
 | `serve.write_once` | `OCI_DISTPROXY_SERVE_WRITE_ONCE` | `--write-once` |
@@ -1024,6 +1034,7 @@ serve:
 
 `serve`, `prune`, `podman`, `gpg` and the single-store `oras` commands share the `store` section. `prune` takes the `--dir`, `--layout` and S3 flags.
 `scp pull` and `scp push` read no store setting. They read `ssh.bin`, `scp.remote_bin` and the `podman` section.
+The far node of `scp` and of `--ssh <host>` reads `staged.dir` and no store setting.
 `OCI_DISTPROXY_GPG_VERIFY_FINGERPRINTS` takes a comma-separated list.
 `skopeo copy` and `oras cp` read `copy.src` and `copy.dest` with the keys of the `store` section. For example, `copy.dest.s3.bucket` is `OCI_DISTPROXY_COPY_DEST_S3_BUCKET` and `--dest-s3-bucket`.
 The AWS SDK reads its own variables, for example `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE` and `AWS_SHARED_CREDENTIALS_FILE`. oci-distproxy neither reads nor prints them.

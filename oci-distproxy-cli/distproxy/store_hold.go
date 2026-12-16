@@ -24,7 +24,7 @@ type StoreHoldRun struct {
 	// Stderr receives the note about a wait for the lock. Nil discards it.
 	Stderr io.Writer
 	// UserCacheDir returns the user cache directory, which holds the staged
-	// store. It is os.UserCacheDir when nil.
+	// store when staged.dir is empty. It is os.UserCacheDir when nil.
 	UserCacheDir func() (string, error)
 }
 
@@ -52,7 +52,7 @@ type StoreHoldLine struct {
 // The end of ctx or the EOF of run.Stdin during the wait for the lock
 // returns an error that wraps the cause.
 func StoreHold(ctx context.Context, cfg Config, run StoreHoldRun) (err error) {
-	dir, staged, err := storeHoldDir(cfg.Store, run)
+	dir, staged, err := storeHoldDir(cfg.Store, cfg.Staged.Dir, run)
 	if err != nil {
 		return fmt.Errorf("store hold: %w", err)
 	}
@@ -107,9 +107,14 @@ func StoreHold(ctx context.Context, cfg Config, run StoreHoldRun) (err error) {
 }
 
 // storeHoldDir returns the absolute store directory of c, or of the staged
-// store when c locates no store, and reports whether it is the staged store.
-func storeHoldDir(c StoreConfig, run StoreHoldRun) (dir string, staged bool, err error) {
-	c, staged, err = c.withStagedStore(run.UserCacheDir)
+// store in stagedDir when c locates no store, and reports whether it is the
+// staged store.
+func storeHoldDir(
+	c StoreConfig,
+	stagedDir string,
+	run StoreHoldRun,
+) (dir string, staged bool, err error) {
+	c, staged, err = c.withStagedStore(stagedDir, run.UserCacheDir)
 	if err != nil {
 		return "", false, err
 	}

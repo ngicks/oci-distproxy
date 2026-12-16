@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -188,11 +189,54 @@ func TestLoadConfigStoreFlagsOnly(t *testing.T) {
 	}
 }
 
+func TestLoadConfigStagedDir(t *testing.T) {
+	file := "staged:\n  dir: /from/file/staged\nstore:\n  dir: /from/file/store\n"
+
+	for _, tc := range []struct {
+		name string
+		file string
+		env  map[string]string
+		want string
+	}{
+		{"file", file, nil, "/from/file/staged"},
+		{
+			"env over file", file,
+			map[string]string{"OCI_DISTPROXY_STAGED_DIR": "/from/env/staged"}, "/from/env/staged",
+		},
+		{
+			"empty env keeps file", file,
+			map[string]string{"OCI_DISTPROXY_STAGED_DIR": ""}, "/from/file/staged",
+		},
+		{"neither", "store:\n  dir: /from/file/store\n", nil, ""},
+	} {
+		for _, storeFlagsOnly := range []bool{false, true} {
+			t.Run(
+				tc.name+" store flags only "+strconv.FormatBool(storeFlagsOnly),
+				func(t *testing.T) {
+					cfg, warnings, err := LoadConfig(LoadConfigOption{
+						Path:           writeFile(t, "config.yaml", tc.file),
+						LookupEnv:      lookupIn(tc.env),
+						StoreFlagsOnly: storeFlagsOnly,
+					})
+					if err != nil || len(warnings) != 0 {
+						t.Fatalf("LoadConfig = %v, %v", warnings, err)
+					}
+
+					if cfg.Staged.Dir != tc.want {
+						t.Errorf("staged.dir = %q, want %q", cfg.Staged.Dir, tc.want)
+					}
+				},
+			)
+		}
+	}
+}
+
 func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 	path := writeFile(
 		t,
 		"config.yaml",
-		"nope: 1\nstore:\n  dir: /x\n  extra: 1\nserve:\n  dir: /old\n  bogus: 1\n"+
+		"nope: 1\nstore:\n  dir: /x\n  extra: 1\nstaged:\n  dir: /s\n  size: 1\n"+
+			"serve:\n  dir: /old\n  bogus: 1\n"+
 			"podman:\n  bin: /opt/podman\n  colour: 1\n"+
 			"copy:\n  src:\n    dir: /src\n    odd: 1\n    s3:\n      zone: 1\n"+
 			"  dest:\n    s3:\n      key: 1\n  remote: 1\n"+
@@ -233,6 +277,7 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 		"":             cfg.Unknown,
 		"store":        cfg.Store.Unknown,
 		"store.s3":     cfg.Store.S3.Unknown,
+		"staged":       cfg.Staged.Unknown,
 		"serve":        cfg.Serve.Unknown,
 		"podman":       cfg.Podman.Unknown,
 		"copy":         cfg.Copy.Unknown,
@@ -266,7 +311,7 @@ func TestLoadConfigUnknownKeyWarns(t *testing.T) {
 	// serve.dir moved to store.dir, so a config file written for the old
 	// key gets a warning instead of a silently ignored store directory.
 	want := []string{
-		"nope", "store.extra", "serve.bogus", "serve.dir", "podman.colour",
+		"nope", "store.extra", "staged.size", "serve.bogus", "serve.dir", "podman.colour",
 		"copy.remote", "copy.src.odd", "copy.src.s3.zone", "copy.dest.s3.key", "skopeo.flavour",
 		"gpg.keyring", "gpg.sign.agent", "gpg.verify.keys", "oras.cache", "ssh.port", "scp.mode",
 	}
